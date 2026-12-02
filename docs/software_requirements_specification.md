@@ -138,6 +138,16 @@ All mutating financial requests (`SR-3.1` to `SR-3.5`) **shall** execute inside 
   * **Input:** Account ID.
   * **Action:** Backend executes a read-consistent query returning current balance $B$, account type, Trust Tier, effective available funds, and paginated ledger history in $< 1.5\text{s}$.
   * **Exceptions:** Expired/invalid session $\rightarrow$ `ERR_UNAUTHORIZED_ACCESS`; accessing another user’s account $\rightarrow$ `ERR_FORBIDDEN_RESOURCE` + security audit log.
+* **SR-3.4 [Atomic Monetary Transfer]:**
+  * **Preconditions:** Authenticated `ACTIVE` user; Source and Destination accounts `ACTIVE`; valid idempotency key.
+  * **Input:** Source Account ID, Destination Account ID, Amount $M > \$0.00$, Reference Note, Idempotency Key.
+  * **Action:** Validate $\text{Source} \ne \text{Destination}$; acquire row locks in deterministic sorted Account ID order (preventing deadlocks); verify daily transfer cap ($\le \$5,000.00/\text{day}$; transfers $> \$2,500.00$ require step-up MFA confirmation); verify sufficient funds/floor/overdraft on Source; atomically debit Source ($-M$) and credit Destination ($+M$); append paired double-entry ledger records; commit.
+  * **Exceptions:** Self-transfer $\rightarrow$ `ERR_SELF_TRANSFER_NOT_ALLOWED`; missing/frozen destination $\rightarrow$ `ERR_INVALID_DESTINATION_ACCOUNT`; insufficient balance $\rightarrow$ rollback & `ERR_INSUFFICIENT_FUNDS`; lock contention timeout $\rightarrow$ rollback & `ERR_CONCURRENT_TX_CONFLICT`.
+* **SR-3.5 [Bill & Merchant Payment]:**
+  * **Preconditions:** Authenticated `ACTIVE` user; valid registered Biller/Merchant ID; valid idempotency key.
+  * **Input:** Source Account ID, Merchant/Biller ID, Invoice Reference, Payment Amount $P > \$0.00$, Idempotency Key.
+  * **Action:** Validate merchant registry and balance/overdraft constraints; place an atomic `PENDING_SETTLEMENT` ledger hold on Source for $P + \text{Fee}$; invoke `External Payment Gateway` via TLS 1.3 with a $5\text{-second}$ timeout; on gateway `SETTLED` confirmation, finalize debit and write immutable audit log; on decline or timeout, execute compensating atomic release of hold.
+  * **Exceptions:** Unknown/inactive merchant $\rightarrow$ `ERR_INVALID_MERCHANT`; insufficient funds $\rightarrow$ `ERR_INSUFFICIENT_FUNDS`; gateway declines card/bill $\rightarrow$ release hold & `ERR_PAYMENT_DECLINED`; gateway timeout/5xx $\rightarrow$ release hold (or mark `PENDING_RECONCILIATION` with automated status polling) & return `ERR_PAYMENT_GATEWAY_TIMEOUT`.
 
 ### 4.2 Account Management Logic
 * **SR-2.1 [Current Account Overdraft]:** The system **shall** permit negative balances on Current Accounts up to a pre-configured overdraft limit $L_{\text{max}} = \$500.00$. Any withdrawal that would result in a Current Account balance below $-\$500.00$ **shall** be rejected.
