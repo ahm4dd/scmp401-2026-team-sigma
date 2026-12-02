@@ -47,16 +47,13 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 
 ## 2. Stakeholders & Reader Perspectives
 
-Different stakeholders read the SRS for distinct purposes across the Software Development Life Cycle (SDLC):
-
 | Reader Category | Primary Stakeholders | Document Purpose & Focus |
 | :--- | :--- | :--- |
-| **Client Managers** | Course Instructor (Dr. Bestoon Hussien), Evaluators | Verifies that the system meets educational, architectural, and business objectives. |
-| **System End-Users** | Bank Customers, Bank Tellers | Reads User Requirements (UR-1 to UR-5) to confirm system capabilities and daily workflow usability. |
-| **System Architects & Developers** | Team SIGMA Engineering Team (4th-Year Computer Engineering) | Uses System Requirements (SR-1.1 to SR-3.3) as an unambiguous technical blueprint for TypeScript (Node.js / NestJS / Express) implementation. |
-| **System Test Engineers** | Quality Assurance Lead, Automated TypeScript (Jest) Test Suite | Designs automated unit, integration, and acceptance test cases directly from verifiable specifications. |
-| **Agile Project Leads** | Product Owner (Natheer Nihad), ScrumMaster (Ahmed Adil) | Uses specifications to prioritize the Product Backlog, plan sprints, and track requirements traceability. |
-
+| **Client Managers** | Dr. Bestoon Hussien, Course Evaluators | Audits architectural soundness, risk controls, IEEE 830 compliance, and rubric alignment. |
+| **System End-Users** | Bank Customers, Authorized Bank Staff, Admins | Validates daily workflows (banking, recovery, reporting) via User Requirements and Use Cases. |
+| **System Architects & Developers** | Team SIGMA Engineers | Uses System & Domain Requirements as the exact contract for backend APIs, risk math, and database schemas. |
+| **System Test Engineers** | QA Lead & Automated Test Suite (Jest) | Derives unit, concurrency, failure-injection, and load tests directly from verifiable specs and RTM. |
+| **Agile Project Leads** | Product Owner, ScrumMaster | Prioritizes Product Backlog items, manages change impact, and tracks sprint completion. |
 ---
 
 ## 3. User Requirements Definition
