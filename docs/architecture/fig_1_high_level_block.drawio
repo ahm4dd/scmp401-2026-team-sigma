@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-02T00:00:00.000Z" agent="Team-SIGMA-ArchGen" version="24.7.0" type="device">
+  <diagram id="diag-1" name="High-Level Architecture">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="box_11" value="&lt;b&gt;HIGH-LEVEL ARCHITECTURAL BLOCK DIAGRAM — SECURE WEB-BASED BANKING SYSTEM&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Team SIGMA | Hybrid Pattern: Modular Monolith + Hexagonal Ports &amp;amp; Adapters + Transactional Outbox EDA&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0F172A;strokeColor=#334155;fontColor=#F8FAFC;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="1460" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_12" value="&lt;b&gt;ZONE 1: PUBLIC / UNTRUSTED CLIENT LAYER&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#F8FAFC;strokeColor=#64748B;dashed=1;fontColor=#0F172A;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="85" width="1080" height="115" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_13" value="&lt;b&gt;Customer Web SPA&lt;/b&gt;&lt;br&gt;(React / TypeScript)&lt;br&gt;&lt;i&gt;WCAG 2.1 AA | HttpOnly JWT Cookie&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#0284C7;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="130" y="40" width="320" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_14" value="&lt;b&gt;Admin &amp;amp; Staff Console&lt;/b&gt;&lt;br&gt;(React / TypeScript)&lt;br&gt;&lt;i&gt;RBAC Portal: Reports, Risk P&amp;amp;L, Freeze&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0E7FF;strokeColor=#4F46E5;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="620" y="40" width="320" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_15" value="&lt;b&gt;ZONE 2: DMZ / EDGE FIREWALL PERIMETER&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFF7ED;strokeColor=#EA580C;dashed=1;fontColor=#9A3412;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="235" width="1080" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_16" value="&lt;b&gt;API Gateway &amp;amp; Reverse Proxy (Nginx)&lt;/b&gt;&lt;br&gt;TLS 1.3 Termination + HSTS | OWASP WAF (SQLi/XSS Filter) | Strict CORS | Redis Rate Limiter (5 req/min Auth, 100 req/min API)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_15">
+          <mxGeometry x="90" y="42" width="900" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_17" value="&lt;b&gt;ZONE 3: PRIVATE APPLICATION VPC — CORE BANKING BACKEND (NestJS / TypeScript Modular Monolith)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#F0FDF4;strokeColor=#16A34A;fontColor=#14532D;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="395" width="1080" height="345" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_18" value="&lt;b&gt;Security Proxy &amp;amp; Validation Pipeline (Cross-Cutting Defense Layer)&lt;/b&gt;&lt;br&gt;JWT Verification + Redis JTI Revocation | Step-Up MFA Policy (&amp;gt;$2,500) | RBAC Guards | DTO Input Whitelist | X-Idempotency-Key Interceptor" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="30" y="42" width="1020" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_19" value="&lt;b&gt;Auth &amp;amp; Recovery&lt;/b&gt;&lt;br&gt;BCrypt-12, TOTP MFA,&lt;br&gt;Lockout (3 fails/5m),&lt;br&gt;SHA-256 Reset &amp;amp; 24h Cap" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="30" y="115" width="190" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_20" value="&lt;b&gt;Accounts &amp;amp; Ledger&lt;/b&gt;&lt;br&gt;Current/Savings, DECIMAL(19,4),&lt;br&gt;Double-Entry, Monthly Interest,&lt;br&gt;SELECT ... FOR UPDATE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="238" y="115" width="195" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_21" value="&lt;b&gt;Risk &amp;amp; Trust Engine&lt;/b&gt;&lt;br&gt;Trust Score T (0-100),&lt;br&gt;Dynamic L_max ($0/$200/$500),&lt;br&gt;EL = PD*EAD*LGD, NRP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="450" y="115" width="195" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_22" value="&lt;b&gt;Transfers &amp;amp; Payments&lt;/b&gt;&lt;br&gt;Sorted Row Locks (No Deadlock),&lt;br&gt;Pending Hold, 5s Timeout,&lt;br&gt;Gateway Circuit Breaker" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="662" y="115" width="195" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_23" value="&lt;b&gt;Admin &amp;amp; Reporting&lt;/b&gt;&lt;br&gt;Read-Only Summary Views,&lt;br&gt;Risk P&amp;amp;L Export (CSV/PDF),&lt;br&gt;Account Freeze / Unfreeze" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="875" y="115" width="175" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_24" value="&lt;b&gt;Messaging Bus &amp;amp; Transactional Outbox Worker (Lightweight EDA)&lt;/b&gt;&lt;br&gt;Reads committed outbox_events (ACID) → Publishes Async Immutable Audit Logs, Notifications &amp;amp; Reporting Projections" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF9C3;strokeColor=#CA8A04;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_17">
+          <mxGeometry x="30" y="240" width="1020" height="75" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_25" value="&lt;b&gt;ZONE 4: RESTRICTED DATA VPC (Private Subnet — Zero Public Internet Route)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#F1F5F9;strokeColor=#334155;fontColor=#0F172A;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="775" width="1080" height="270" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_26" value="&lt;b&gt;PostgreSQL 16 (Primary ACID Relational Server + Synchronous Standby Replica | AES-256 Storage | PITR WAL RPO &amp;le; 1m)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;fillColor=#FFFFFF;strokeColor=#0369A1;strokeWidth=2;fontColor=#0C4A6E;fontSize=11;" vertex="1" parent="box_25">
+          <mxGeometry x="25" y="42" width="725" height="205" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_27" value="&lt;b&gt;auth_schema&lt;/b&gt;&lt;br&gt;&lt;i&gt;role_auth&lt;/i&gt;&lt;br&gt;(AES-256 PII)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#E0F2FE;strokeColor=#0284C7;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_26">
+          <mxGeometry x="18" y="50" width="128" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_28" value="&lt;b&gt;accounts_schema&lt;/b&gt;&lt;br&gt;&lt;i&gt;role_ledger&lt;/i&gt;&lt;br&gt;(State &amp;amp; Caps)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#E0F2FE;strokeColor=#0284C7;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_26">
+          <mxGeometry x="158" y="50" width="132" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_29" value="&lt;b&gt;ledger_schema&lt;/b&gt;&lt;br&gt;&lt;i&gt;role_ledger&lt;/i&gt;&lt;br&gt;(Double-Entry + Outbox)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#E0F2FE;strokeColor=#0284C7;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_26">
+          <mxGeometry x="302" y="50" width="135" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_30" value="&lt;b&gt;risk_schema&lt;/b&gt;&lt;br&gt;&lt;i&gt;role_risk / reporting&lt;/i&gt;&lt;br&gt;(Trust T, EL/NRP Views)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#E0F2FE;strokeColor=#0284C7;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_26">
+          <mxGeometry x="449" y="50" width="132" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_31" value="&lt;b&gt;audit_schema&lt;/b&gt;&lt;br&gt;&lt;i&gt;role_audit_writer&lt;/i&gt;&lt;br&gt;(INSERT-ONLY;&lt;br&gt;SHA-256 Chain)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_26">
+          <mxGeometry x="593" y="50" width="118" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_32" value="&lt;b&gt;Redis 7 Cluster&lt;/b&gt;&lt;br&gt;(In-Memory Store &amp;amp; Queue)&lt;br&gt;&lt;br&gt;• JWT JTI Revocation List&lt;br&gt;• Brute-Force Lockout Counters&lt;br&gt;• Rate-Limit Token Buckets&lt;br&gt;• Idempotency Cache (24h TTL)&lt;br&gt;• BullMQ Outbox Job Queue" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_25">
+          <mxGeometry x="775" y="42" width="280" height="205" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_33" value="&lt;b&gt;EXTERNAL PARTNER SYSTEMS&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#FAF5FF;strokeColor=#7E22CE;dashed=1;fontColor=#581C87;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1145" y="395" width="345" height="345" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_34" value="&lt;b&gt;External Payment Gateway&lt;/b&gt;&lt;br&gt;(Billers &amp;amp; Merchant Clearing)&lt;br&gt;&lt;br&gt;• Protocol: REST / HTTPS (TLS 1.3)&lt;br&gt;• 5s Timeout + Circuit Breaker&lt;br&gt;• Compensating Rollback on Failure" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E8FF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_33">
+          <mxGeometry x="25" y="55" width="295" height="115" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_35" value="&lt;b&gt;Notification Service&lt;/b&gt;&lt;br&gt;(Email SMTP / SMS Gateway)&lt;br&gt;&lt;br&gt;• MFA Recovery &amp;amp; Reset Links&lt;br&gt;• Lockout &amp;amp; Transfer Alerts&lt;br&gt;• Async Delivery via Outbox" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E8FF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_33">
+          <mxGeometry x="25" y="195" width="295" height="115" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_36" value="HTTPS / TLS 1.3 (JSON)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#0284C7;fontSize=10;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_13" target="box_16">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_37" value="HTTPS / TLS 1.3 (RBAC)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#0284C7;fontSize=10;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_14" target="box_16">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_38" value="Internal VPC HTTP (JWT + X-Idempotency-Key)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#15803D;fontSize=10;fontColor=#14532D;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_16" target="box_18">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_39" value="REST / TLS 1.3 (5s Timeout + Circuit Breaker)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#7E22CE;dashed=1;fontSize=10;fontColor=#581C87;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_22" target="box_34">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1125" y="560"/>
+              <mxPoint x="1125" y="507"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_40" value="HTTPS / TLS 1.3 (Async)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#7E22CE;dashed=1;fontSize=10;fontColor=#581C87;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_24" target="box_35">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1125" y="675"/>
+              <mxPoint x="1125" y="647"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_41" value="SQL / TLS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#334155;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_19" target="box_27">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_42" value="SQL / TLS (FOR UPDATE)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#334155;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_20" target="box_29">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_43" value="SQL / TLS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#334155;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_21" target="box_30">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_44" value="SQL INSERT-ONLY" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#334155;fontSize=10;fontColor=#0F172A;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_24" target="box_31">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_45" value="RESP / TLS (BullMQ + Cache)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#DC2626;fontSize=10;fontColor=#991B1B;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="box_24" target="box_32">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
