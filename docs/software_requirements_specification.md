@@ -26,52 +26,60 @@ This Software Requirements Specification (SRS) outlines the functional, non-func
 ## 1. Introduction & System Vision
 
 ### 1.1 Purpose of the System
-This document defines the functional, non-functional, and detailed system requirements for the Secure Web-Based Banking Application developed by Team SIGMA. The system provides authenticated bank customers with secure digital access to manage financial accounts, perform real-time balance inquiries, and execute atomic monetary deposits and withdrawals. It serves as the foundational technical specification for Milestone 1 of the SCMP 401 Software Engineering Studio project.
+This document specifies the Secure Web-Based Banking Application developed by Team SIGMA. The platform enables verified customers to authenticate securely, manage Current and Savings accounts under risk-aware policies, view real-time balances, execute atomic deposits, withdrawals, peer/internal transfers, and external bill/merchant payments, and recover compromised credentials. It also empowers Authorized Bank Staff and Administrators with risk exposure analytics, loss projections, and compliance reporting.
 
-### 1.2 Scope & System Boundary
-The Banking Application encompasses multi-factor customer identity verification, account management (specifically differentiating Current Accounts with overdraft privileges from Savings Accounts with monthly interest calculation and minimum balance floors), real-time balance inquiries, and atomic transaction processing. Functions outside this software boundary (such as physical ATM hardware maintenance, manual vault management, or credit underwriting) are explicitly excluded.
+### 1.2 Scope, Exclusions & Assumptions
+* **In-Scope:** Multi-factor authentication; credential & account recovery; dynamic Trust Score & risk evaluation for account creation and overdraft provisioning; Current Accounts (risk-tiered overdrafts up to $L_{\max} = \$500.00$); Savings Accounts (monthly interest & minimum balance floor $B_{\min} = \$100.00$); real-time balance inquiries; atomic deposits, withdrawals, internal/external transfers, and bill/merchant payments; administrative oversight, risk-loss reporting, and immutable audit logging.
+* **Explicitly Out-of-Scope:** Physical ATM/POS hardware drivers, physical branch cash-vault logistics, mortgage/loan underwriting, cryptocurrency trading, and SWIFT international wire clearing.
+* **Platform & Verification Assumption:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Stack Note: Automated verification uses TypeScript/Jest `.spec.ts` suites aligned with the team's Node.js/NestJS backend architecture, mapped 1:1 to the Milestone 1 RTM.)*
 
 ### 1.3 Definitions, Acronyms, and Abbreviations
-* **SRS:** Software Requirements Specification — formal document specifying software capabilities.
-* **NFR:** Non-Functional Requirement — whole-system quality attributes and operational constraints.
-* **MFA:** Multi-Factor Authentication — security verification requiring two or more authentication factors.
-* **Current Account:** A transactional deposit account permitting frequent withdrawals and overdraft privileges.
-* **Savings Account:** An interest-bearing deposit account subject to transaction frequency and balance minimums.
-* **TDD:** Test-Driven Development — engineering practice where unit tests are written prior to code.
-* **ACID:** Atomicity, Consistency, Isolation, Durability — database transaction properties ensuring financial operations complete indivisibly or roll back completely.
-* **AES-256 & BCrypt:** Cryptographic algorithms used to encrypt stored financial records at rest (AES-256) and hash user passwords with a work factor of $12$ (BCrypt).
+* **SRS:** Software Requirements Specification.
+* **NFR / DR:** Non-Functional Requirement / Domain Requirement.
+* **MFA / TOTP:** Multi-Factor Authentication / Time-Based One-Time Password.
+* **KYC:** Know Your Customer — identity and income verification prior to account/credit issuance.
+* **Trust Score ($T$):** Composite numerical score ($0\text{–}100$) quantifying customer creditworthiness and behavioral reliability.
+* **PD / EAD / LGD / EL / NRP:** Probability of Default / Exposure at Default / Loss Given Default / Expected Loss / Net Risk-Adjusted Profit.
+* **ACID & Idempotency:** Atomic, Consistent, Isolated, Durable execution combined with idempotency keys ensuring retried requests execute at most once.
+* **AES-256 & BCrypt:** Cryptographic standards for data-at-rest encryption (AES-256-GCM) and password hashing (BCrypt, cost factor $12$).
 
 ---
 
 ## 2. Stakeholders & Reader Perspectives
 
-Different stakeholders read the SRS for distinct purposes across the Software Development Life Cycle (SDLC):
-
 | Reader Category | Primary Stakeholders | Document Purpose & Focus |
 | :--- | :--- | :--- |
-| **Client Managers** | Course Instructor (Dr. Bestoon Hussien), Evaluators | Verifies that the system meets educational, architectural, and business objectives. |
-| **System End-Users** | Bank Customers, Bank Tellers | Reads User Requirements (UR-1 to UR-5) to confirm system capabilities and daily workflow usability. |
-| **System Architects & Developers** | Team SIGMA Engineering Team (4th-Year Computer Engineering) | Uses System Requirements (SR-1.1 to SR-3.3) as an unambiguous technical blueprint for TypeScript (Node.js / NestJS / Express) implementation. |
-| **System Test Engineers** | Quality Assurance Lead, Automated TypeScript (Jest) Test Suite | Designs automated unit, integration, and acceptance test cases directly from verifiable specifications. |
-| **Agile Project Leads** | Product Owner (Natheer Nihad), ScrumMaster (Ahmed Adil) | Uses specifications to prioritize the Product Backlog, plan sprints, and track requirements traceability. |
-
+| **Client Managers** | Dr. Bestoon Hussien, Course Evaluators | Audits architectural soundness, risk controls, IEEE 830 compliance, and rubric alignment. |
+| **System End-Users** | Bank Customers, Authorized Bank Staff, Admins | Validates daily workflows (banking, recovery, reporting) via User Requirements and Use Cases. |
+| **System Architects & Developers** | Team SIGMA Engineers | Uses System & Domain Requirements as the exact contract for backend APIs, risk math, and database schemas. |
+| **System Test Engineers** | QA Lead & Automated Test Suite (Jest) | Derives unit, concurrency, failure-injection, and load tests directly from verifiable specs and RTM. |
+| **Agile Project Leads** | Product Owner, ScrumMaster | Prioritizes Product Backlog items, manages change impact, and tracks sprint completion. |
 ---
 
 ## 3. User Requirements Definition
 
-User requirements describe the functional services and operational constraints provided to end-users in high-level natural language. Mandatory services use 'shall'; optional enhancements use 'should'.
+User requirements specify high-level services and constraints for end-users. Mandatory requirements use **shall**; desirable enhancements use **should**.
 
-* **UR-1 [Security & Authentication]:** The Banking Application **shall** authenticate customers using multi-factor credentials (User ID, password, and one-time passcode) before granting access to account services, and **shall** temporarily lock accounts after repeated failed login attempts.
-  * *Rationale:* Protects customer financial assets against unauthorized access and complies with data privacy legislation.
-* **UR-2 [Account Creation & Types]:** The system **shall** enable authorized personnel or authenticated customers to establish both Current Accounts (supporting overdraft privileges) and Savings Accounts (supporting monthly interest accrual and minimum balance rules).
-  * *Rationale:* Provides product differentiation tailored to diverse customer transactional and savings needs.
-* **UR-3 [Balance & Ledger Inquiry]:** Authenticated customers **shall** be able to view real-time account balances, available overdraft or withdrawal limits, and recent transaction histories across their Current and Savings accounts.
-  * *Rationale:* Gives customers immediate visibility into their financial position before initiating transfers or withdrawals.
-* **UR-4 [Monetary Deposit]:** Authenticated customers **shall** be able to deposit positive monetary amounts into an active Current or Savings account with immediate balance updates and digital receipt confirmation.
-  * *Rationale:* Ensures reliable crediting of customer funds with an auditable ledger record.
-* **UR-5 [Monetary Withdrawal]:** Authenticated customers **shall** be able to withdraw funds from an active Current or Savings account, provided the requested amount satisfies account-specific overdraft limits or minimum balance floors.
-  * *Rationale:* Prevents unapproved over-drafting while enforcing bank liquidity and account policy constraints.
-
+* **UR-1 [Authentication & Access Control]:** The Banking Application **shall** verify customer identity using multi-factor authentication before granting access to account services, and **shall** temporarily lock accounts after repeated failed authentication attempts.
+  * *Rationale:* Prevents unauthorized account access and mitigates automated credential-stuffing attacks.
+* **UR-2 [Risk-Aware Account Creation & Types]:** The system **shall** evaluate customer identity and risk eligibility before establishing Current Accounts (with risk-tiered overdraft privileges) or Savings Accounts (with monthly interest accrual and minimum balance rules).
+  * *Rationale:* Aligns credit exposure with customer trustworthiness while offering distinct transactional and savings products.
+* **UR-3 [Balance & Ledger Inquiry]:** Authenticated customers **shall** be able to view real-time balances, effective withdrawal/overdraft limits, current Trust Tier status, and itemized transaction histories across their accounts.
+  * *Rationale:* Gives customers accurate financial visibility prior to initiating monetary operations.
+* **UR-4 [Monetary Deposit]:** Authenticated customers **shall** be able to deposit positive monetary amounts into an active account with immediate atomic ledger updates and a digital receipt.
+  * *Rationale:* Guarantees reliable, auditable crediting of customer funds.
+* **UR-5 [Monetary Withdrawal]:** Authenticated customers **shall** be able to withdraw funds from an active account, provided the transaction respects account-specific overdraft limits or minimum balance floors and daily limits.
+  * *Rationale:* Enforces liquidity policies and protects customers and the bank from unauthorized over-drafting.
+* **UR-6 [Monetary Transfer]:** Authenticated customers **shall** be able to transfer funds atomically between their own accounts or to another verified recipient account, subject to balance limits, daily transfer caps, and duplicate-submission protection.
+  * *Rationale:* Enables core peer-to-peer and self-account money movement without partial debit/credit states.
+  * *Enhancement:* The system **should** allow customers to save verified frequent beneficiaries for faster repeat transfers.
+* **UR-7 [Bill & Merchant Payment]:** Authenticated customers **shall** be able to pay registered billers and merchants through an external payment gateway with real-time settlement status, fee transparency, and automatic rollback if settlement fails.
+  * *Rationale:* Expands utility from cash holding to everyday commercial and utility payments.
+  * *Enhancement:* The system **should** support scheduled recurring bill payments with pre-execution balance alerts.
+* **UR-8 [Credential & Account Recovery]:** Customers **shall** be able to securely recover forgotten passwords, replace lost MFA factors using verified backup/identity procedures, and request reactivation of locked or frozen accounts through controlled workflows.
+  * *Rationale:* Ensures legitimate users are not permanently locked out while preventing social-engineering account takeovers.
+* **UR-9 [Admin Oversight, Risk Governance & Transaction Reporting]:** Authorized Bank Staff and Administrators **shall** be able to generate financial, security, and risk-exposure reports—including projected portfolio losses relative to profit—and freeze or unfreeze high-risk accounts.
+  * *Rationale:* Provides regulatory compliance visibility, fraud intervention capability, and quantitative financial risk governance.
 ---
 
 ## 4. Detailed System Requirements Specification
