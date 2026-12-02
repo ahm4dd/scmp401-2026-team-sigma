@@ -182,6 +182,8 @@ All mutating financial requests (`SR-3.1` to `SR-3.5`) **shall** execute inside 
 
 Figure 7.1 *(updated per Section 2 PlantUML specification)* models the boundary `'Secure Banking Application'` interacting strictly with **`Core Banking Backend`** (never directly with a raw database), **`Authentication Server`**, **`External Payment Gateway`**, **`Notification Service`**, and **`Immutable Audit Service`**.
 
+![Figure 7.1: UML Use Case Diagram — Secure Banking Application](./secure_banking_usecase_diagram.png)
+
 ### Use Case UC-01: Log In
 | Field | Specification |
 | :--- | :--- |
