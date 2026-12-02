@@ -26,20 +26,22 @@ This Software Requirements Specification (SRS) outlines the functional, non-func
 ## 1. Introduction & System Vision
 
 ### 1.1 Purpose of the System
-This document defines the functional, non-functional, and detailed system requirements for the Secure Web-Based Banking Application developed by Team SIGMA. The system provides authenticated bank customers with secure digital access to manage financial accounts, perform real-time balance inquiries, and execute atomic monetary deposits and withdrawals. It serves as the foundational technical specification for Milestone 1 of the SCMP 401 Software Engineering Studio project.
+This document specifies the Secure Web-Based Banking Application developed by Team SIGMA. The platform enables verified customers to authenticate securely, manage Current and Savings accounts under risk-aware policies, view real-time balances, execute atomic deposits, withdrawals, peer/internal transfers, and external bill/merchant payments, and recover compromised credentials. It also empowers Authorized Bank Staff and Administrators with risk exposure analytics, loss projections, and compliance reporting.
 
-### 1.2 Scope & System Boundary
-The Banking Application encompasses multi-factor customer identity verification, account management (specifically differentiating Current Accounts with overdraft privileges from Savings Accounts with monthly interest calculation and minimum balance floors), real-time balance inquiries, and atomic transaction processing. Functions outside this software boundary (such as physical ATM hardware maintenance, manual vault management, or credit underwriting) are explicitly excluded.
+### 1.2 Scope, Exclusions & Assumptions
+* **In-Scope:** Multi-factor authentication; credential & account recovery; dynamic Trust Score & risk evaluation for account creation and overdraft provisioning; Current Accounts (risk-tiered overdrafts up to $L_{\max} = \$500.00$); Savings Accounts (monthly interest & minimum balance floor $B_{\min} = \$100.00$); real-time balance inquiries; atomic deposits, withdrawals, internal/external transfers, and bill/merchant payments; administrative oversight, risk-loss reporting, and immutable audit logging.
+* **Explicitly Out-of-Scope:** Physical ATM/POS hardware drivers, physical branch cash-vault logistics, mortgage/loan underwriting, cryptocurrency trading, and SWIFT international wire clearing.
+* **Platform & Verification Assumption:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Stack Note: Automated verification uses TypeScript/Jest `.spec.ts` suites aligned with the team's Node.js/NestJS backend architecture, mapped 1:1 to the Milestone 1 RTM.)*
 
 ### 1.3 Definitions, Acronyms, and Abbreviations
-* **SRS:** Software Requirements Specification — formal document specifying software capabilities.
-* **NFR:** Non-Functional Requirement — whole-system quality attributes and operational constraints.
-* **MFA:** Multi-Factor Authentication — security verification requiring two or more authentication factors.
-* **Current Account:** A transactional deposit account permitting frequent withdrawals and overdraft privileges.
-* **Savings Account:** An interest-bearing deposit account subject to transaction frequency and balance minimums.
-* **TDD:** Test-Driven Development — engineering practice where unit tests are written prior to code.
-* **ACID:** Atomicity, Consistency, Isolation, Durability — database transaction properties ensuring financial operations complete indivisibly or roll back completely.
-* **AES-256 & BCrypt:** Cryptographic algorithms used to encrypt stored financial records at rest (AES-256) and hash user passwords with a work factor of $12$ (BCrypt).
+* **SRS:** Software Requirements Specification.
+* **NFR / DR:** Non-Functional Requirement / Domain Requirement.
+* **MFA / TOTP:** Multi-Factor Authentication / Time-Based One-Time Password.
+* **KYC:** Know Your Customer — identity and income verification prior to account/credit issuance.
+* **Trust Score ($T$):** Composite numerical score ($0\text{–}100$) quantifying customer creditworthiness and behavioral reliability.
+* **PD / EAD / LGD / EL / NRP:** Probability of Default / Exposure at Default / Loss Given Default / Expected Loss / Net Risk-Adjusted Profit.
+* **ACID & Idempotency:** Atomic, Consistent, Isolated, Durable execution combined with idempotency keys ensuring retried requests execute at most once.
+* **AES-256 & BCrypt:** Cryptographic standards for data-at-rest encryption (AES-256-GCM) and password hashing (BCrypt, cost factor $12$).
 
 ---
 
