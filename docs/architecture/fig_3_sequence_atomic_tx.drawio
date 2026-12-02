@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-02T00:00:00.000Z" agent="Team-SIGMA-ArchGen" version="24.7.0" type="device">
+  <diagram id="diag-1" name="Atomic Transaction Sequence Flow">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="box_11" value="&lt;b&gt;END-TO-END ATOMIC TRANSACTION SEQUENCE FLOW — FUND TRANSFER (UC-06 / SR-3.4)&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Demonstrates Idempotency, Step-Up MFA, Deadlock-Free Row Locking, ACID Rollback &amp;amp; Async Audit Outbox&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0F172A;strokeColor=#334155;fontColor=#F8FAFC;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="1460" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_12" value="&lt;b&gt;Client&lt;br&gt;(Web SPA)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_13" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="145" as="sourcePoint"/>
+            <mxPoint x="115" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_14" value="&lt;b&gt;API Gateway&lt;br&gt;(WAF / TLS 1.3)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="245" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_15" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="145" as="sourcePoint"/>
+            <mxPoint x="320" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_16" value="&lt;b&gt;Auth / RBAC&lt;br&gt;Proxy&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#15803D;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="450" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_17" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="525" y="145" as="sourcePoint"/>
+            <mxPoint x="525" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_18" value="&lt;b&gt;Transfer&lt;br&gt;Orchestrator&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="665" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_19" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="740" y="145" as="sourcePoint"/>
+            <mxPoint x="740" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_20" value="&lt;b&gt;Risk &amp; Ledger&lt;br&gt;Engine&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="890" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_21" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="145" as="sourcePoint"/>
+            <mxPoint x="965" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_22" value="&lt;b&gt;PostgreSQL&lt;br&gt;(ACID Row Lock)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0E7FF;strokeColor=#4338CA;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1115" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_23" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1190" y="145" as="sourcePoint"/>
+            <mxPoint x="1190" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_24" value="&lt;b&gt;Outbox &amp;&lt;br&gt;Audit Logger&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E8FF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1325" y="95" width="150" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_25" value="" style="endArrow=none;dashed=1;html=1;strokeWidth=1.5;strokeColor=#94A3B8;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1400" y="145" as="sourcePoint"/>
+            <mxPoint x="1400" y="995" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_26" value="1. POST /api/v1/transfers (TLS 1.3, JWT, X-Idempotency-Key)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="115" y="180" as="sourcePoint"/>
+            <mxPoint x="320" y="180" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_27" value="2. WAF &amp;amp; Rate-Limit OK &amp;rarr; Verify JWT, Redis JTI, ACTIVE Role" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="215" as="sourcePoint"/>
+            <mxPoint x="525" y="215" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_28" value="3. Authorized (Customer ID, Step-up MFA OK if &amp;gt;$2,500)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#15803D;fontColor=#14532D;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="525" y="250" as="sourcePoint"/>
+            <mxPoint x="740" y="250" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_29" value="4. Check Idempotency Cache (24h) + Source != Dest + Cooldown (&amp;le;$200)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="740" y="285" as="sourcePoint"/>
+            <mxPoint x="740" y="320" as="targetPoint"/>
+            <Array as="points">
+              <mxPoint x="800" y="285"/>
+              <mxPoint x="800" y="320"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_30" value="5. executeTransfer(srcId, destId, amount [DECIMAL 19,4])" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="740" y="360" as="sourcePoint"/>
+            <mxPoint x="965" y="360" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_31" value="6. BEGIN TX; SELECT ... FOR UPDATE (Sorted Account ID Order)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="395" as="sourcePoint"/>
+            <mxPoint x="1190" y="395" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_32" value="7. Locked Rows Returned (Current Bal, L_max / B_min, Daily Total)" style="endArrow=open;dashed=1;html=1;strokeWidth=1.8;strokeColor=#334155;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1190" y="430" as="sourcePoint"/>
+            <mxPoint x="965" y="430" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_33" value="&lt;b&gt;alt [Insufficient Funds / Floor Breach / Lock Timeout]&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=24;fillColor=#FEF2F2;strokeColor=#DC2626;dashed=1;fontColor=#991B1B;fontSize=11;opacity=45;" vertex="1" parent="1">
+          <mxGeometry x="90" y="460" width="1360" height="165" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_34" value="8a. ROLLBACK TX (0 Partial Mutation; Release Row Locks)" style="endArrow=open;dashed=1;html=1;strokeWidth=2;strokeColor=#DC2626;fontColor=#B91C1C;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="515" as="sourcePoint"/>
+            <mxPoint x="1190" y="515" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_35" value="8b. Record Failed Transfer Attempt (Security/Audit Log)" style="endArrow=open;dashed=1;html=1;strokeWidth=2;strokeColor=#DC2626;fontColor=#B91C1C;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="550" as="sourcePoint"/>
+            <mxPoint x="1400" y="550" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_36" value="8c. HTTP 422 ERR_INSUFFICIENT_FUNDS (or 409 Lock Conflict)" style="endArrow=open;dashed=1;html=1;strokeWidth=2;strokeColor=#DC2626;fontColor=#B91C1C;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="740" y="585" as="sourcePoint"/>
+            <mxPoint x="115" y="585" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_37" value="&lt;b&gt;else [Preconditions Valid &amp;amp; Balance Sufficient]&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=24;fillColor=#F0FDF4;strokeColor=#16A34A;dashed=1;fontColor=#14532D;fontSize=11;opacity=45;" vertex="1" parent="1">
+          <mxGeometry x="90" y="640" width="1360" height="210" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_38" value="9a. UPDATE Source (-M) &amp;amp; Dest (+M); INSERT Double-Entry Ledger" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#15803D;fontColor=#14532D;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="695" as="sourcePoint"/>
+            <mxPoint x="1190" y="695" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_39" value="9b. INSERT Idempotency Key + outbox_events (Inside Same TX)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#15803D;fontColor=#14532D;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="730" as="sourcePoint"/>
+            <mxPoint x="1190" y="730" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_40" value="9c. COMMIT OK (ACID Durable)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#15803D;fontColor=#14532D;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1190" y="765" as="sourcePoint"/>
+            <mxPoint x="965" y="765" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_41" value="9d. Transfer Receipt + Cached Idempotency Response" style="endArrow=open;dashed=1;html=1;strokeWidth=1.8;strokeColor=#334155;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="800" as="sourcePoint"/>
+            <mxPoint x="740" y="800" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_42" value="9e. HTTP 200 OK (Updated Balances &amp;amp; Receipt ID)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#15803D;fontColor=#14532D;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="740" y="830" as="sourcePoint"/>
+            <mxPoint x="115" y="830" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="box_43" value="&lt;b&gt;async [Post-Commit Outbox Worker — Non-Blocking Eventual Audit &amp;amp; Notification]&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=24;fillColor=#FAF5FF;strokeColor=#7E22CE;dashed=1;fontColor=#581C87;fontSize=11;opacity=45;" vertex="1" parent="1">
+          <mxGeometry x="690" y="870" width="760" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="seq_44" value="10. Poll Committed outbox_events &amp;rarr; INSERT SHA-256 Chained Log (audit_schema)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1400" y="920" as="sourcePoint"/>
+            <mxPoint x="1190" y="920" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="seq_45" value="11. Dispatch Receipt Alert &amp;amp; AML Flag (if M &amp;ge; $10,000)" style="endArrow=classic;html=1;strokeWidth=2;strokeColor=#0F172A;fontSize=10;verticalAlign=bottom;labelBackgroundColor=#FFFFFF;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1400" y="955" as="sourcePoint"/>
+            <mxPoint x="1400" y="955" as="targetPoint"/>
+            <Array as="points">
+              <mxPoint x="1455" y="935"/>
+              <mxPoint x="1455" y="960"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
