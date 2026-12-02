@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-02T00:00:00.000Z" agent="Team-SIGMA-ArchGen" version="24.7.0" type="device">
+  <diagram id="diag-1" name="Component &amp; Interface Breakdown">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1120" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="box_11" value="&lt;b&gt;COMPONENT &amp;amp; INTERFACE BREAKDOWN DIAGRAM — HEXAGONAL PORTS &amp;amp; ADAPTERS&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Loose Coupling | Strict In-Process Public Ports | Least-Privilege Schema Isolation&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0F172A;strokeColor=#334155;fontColor=#F8FAFC;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="1540" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_12" value="&lt;b&gt;DRIVING / PRIMARY ADAPTERS&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#EFF6FF;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="90" width="260" height="980" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_13" value="&lt;b&gt;AuthController&lt;/b&gt;&lt;br&gt;POST /login, /recover, /mfa&lt;br&gt;&lt;i&gt;DTO Validation + Rate Guard&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B82F6;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="20" y="65" width="220" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_14" value="&lt;b&gt;AccountController&lt;/b&gt;&lt;br&gt;POST /accounts, GET /balance&lt;br&gt;&lt;i&gt;JWT Guard&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B82F6;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="20" y="220" width="220" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_15" value="&lt;b&gt;TransactionController&lt;/b&gt;&lt;br&gt;POST /deposit, /withdraw,&lt;br&gt;/transfer, /pay&lt;br&gt;&lt;i&gt;X-Idempotency-Key Guard&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B82F6;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="20" y="395" width="220" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_16" value="&lt;b&gt;AdminController&lt;/b&gt;&lt;br&gt;GET /reports/*, PATCH /freeze&lt;br&gt;&lt;i&gt;RBAC: BANK_STAFF / AUDITOR&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B82F6;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="20" y="580" width="220" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_17" value="&lt;b&gt;Scheduled Jobs&lt;/b&gt;&lt;br&gt;Monthly Interest (I = B*r/12)&lt;br&gt;&amp;amp; Outbox Poller" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3B82F6;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_12">
+          <mxGeometry x="20" y="760" width="220" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_18" value="&lt;b&gt;CORE BANKING BACKEND — ISOLATED BOUNDED-CONTEXT MODULES (No Direct Cross-Module DB Queries)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#F0FDF4;strokeColor=#16A34A;fontColor=#14532D;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="330" y="90" width="820" height="980" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_19" value="&lt;b&gt;1. Auth &amp; Recovery Module&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="25" y="45" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_20" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IAuthUseCase, IRecoveryUseCase" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_19">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_21" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;BCrypt-12 Verification, TOTP MFA,&lt;br&gt;3-Fail 15m Lockout, SHA-256 Reset Token,&lt;br&gt;MFA Recovery &amp;amp; 24h $200 Cooldown" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_19">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_22" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;ICredentialRepo, ISessionCachePort, INotificationPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_19">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_23" value="&lt;b&gt;2. Risk &amp; Trust Engine&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="420" y="45" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_24" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IRiskEvaluationPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_23">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_25" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;Trust Score T = K_KYC + H_cred + B_ten - F_flags&lt;br&gt;Dynamic L_max ($0 / $200 / $500)&lt;br&gt;Expected Loss EL = PD*EAD*LGD | NRP = GP - EL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_23">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_26" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IRiskProfileRepo, ILedgerReadPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_23">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_27" value="&lt;b&gt;3. Accounts &amp; Ledger Engine&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="25" y="355" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_28" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IAccountUseCase, ILedgerPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_27">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_29" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;Current/Savings Creation, DECIMAL(19,4),&lt;br&gt;Banker's Rounding, Double-Entry Conservation,&lt;br&gt;B_min=$100, Interest I=B*r/12, Row Locks" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_27">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_30" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IAccountLedgerRepo, IIdempotencyPort, IOutboxPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_27">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_31" value="&lt;b&gt;4. Transfers &amp; Payments Orchestrator&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="420" y="355" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_32" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;ITransferUseCase, IPaymentUseCase" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_31">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_33" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;Sorted Account ID Lock Order (Deadlock-Free),&lt;br&gt;Step-Up MFA &amp;gt;$2,500, Self-Transfer Guard,&lt;br&gt;PENDING_SETTLEMENT Hold &amp;amp; Rollback" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_31">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_34" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;ILedgerPort, IRiskEvaluationPort, IPaymentGatewayPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_31">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_35" value="&lt;b&gt;5. Admin &amp; Reporting Module&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="25" y="665" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_36" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IAdminReportingUseCase" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_35">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_37" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;Financial Activity Summary, Risk P&amp;amp;L Report,&lt;br&gt;Security/AML Report, CSV/PDF Checksum,&lt;br&gt;Account Freeze / Unfreeze Governance" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_35">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_38" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IReportingQueryPort, IAuditReadPort, IAccountAdminPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_35">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_39" value="&lt;b&gt;6. Outbox &amp; Audit Dispatcher&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=26;fillColor=#FFFFFF;strokeColor=#0D9488;strokeWidth=2;fontColor=#0F172A;fontSize=11;" vertex="1" parent="box_18">
+          <mxGeometry x="420" y="665" width="375" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_40" value="&lt;b&gt;&amp;lt;&amp;lt;Driving Port&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IOutboxPort (Internal Queue)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;fontColor=#1E3A8A;fontSize=10;" vertex="1" parent="box_39">
+          <mxGeometry x="15" y="36" width="345" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_41" value="&lt;b&gt;Pure Domain Core&lt;/b&gt;&lt;br&gt;Polls Committed outbox_events,&lt;br&gt;Computes SHA-256 Hash Chain (prev_hash),&lt;br&gt;Dispatches Security &amp;amp; Receipt Notifications" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_39">
+          <mxGeometry x="15" y="96" width="345" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_42" value="&lt;b&gt;&amp;lt;&amp;lt;Driven Port(s)&amp;gt;&amp;gt;&lt;/b&gt;&lt;br&gt;IOutboxRepo, IAuditAppendPort, INotificationPort" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;fontColor=#14532D;fontSize=10;" vertex="1" parent="box_39">
+          <mxGeometry x="15" y="208" width="345" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_43" value="&lt;b&gt;DRIVEN ADAPTERS &amp;amp; ISOLATED DATA / EXTERNAL TARGETS&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=28;fillColor=#FAF5FF;strokeColor=#7E22CE;fontColor=#581C87;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="90" width="380" height="980" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_44" value="&lt;b&gt;PostgresCredentialAdapter&lt;/b&gt;&lt;br&gt;DB Role: &lt;i&gt;role_auth&lt;/i&gt; &amp;rarr; &lt;b&gt;auth_schema&lt;/b&gt;&lt;br&gt;(AES-256 PII, Reset Tokens)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="50" width="340" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_45" value="&lt;b&gt;PostgresRiskAdapter&lt;/b&gt;&lt;br&gt;DB Role: &lt;i&gt;role_risk&lt;/i&gt; &amp;rarr; &lt;b&gt;risk_schema&lt;/b&gt;&lt;br&gt;(KYC Tiers, Trust Scores, EL/NRP Snapshots)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="150" width="340" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_46" value="&lt;b&gt;PostgresLedgerAdapter (Prisma/SQL)&lt;/b&gt;&lt;br&gt;DB Role: &lt;i&gt;role_ledger&lt;/i&gt; &amp;rarr; &lt;b&gt;accounts + ledger_schema&lt;/b&gt;&lt;br&gt;(SELECT ... FOR UPDATE, Double-Entry, Outbox)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="260" width="340" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_47" value="&lt;b&gt;PostgresReportingReadAdapter&lt;/b&gt;&lt;br&gt;DB Role: &lt;i&gt;role_reporting (SELECT-ONLY)&lt;/i&gt;&lt;br&gt;Queries Materialized Views (Zero OLTP Lock)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="380" width="340" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_48" value="&lt;b&gt;PostgresImmutableAuditAdapter&lt;/b&gt;&lt;br&gt;DB Role: &lt;i&gt;role_audit_writer (INSERT-ONLY)&lt;/i&gt;&lt;br&gt;REVOKE UPDATE/DELETE &amp;rarr; &lt;b&gt;audit_schema&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="490" width="340" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_49" value="&lt;b&gt;RedisCacheAndQueueAdapter&lt;/b&gt;&lt;br&gt;JWT JTI Blacklist, Lockouts, Idempotency (24h), BullMQ" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="600" width="340" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_50" value="&lt;b&gt;ExternalPaymentGatewayAdapter&lt;/b&gt;&lt;br&gt;REST / TLS 1.3 | 5s Timeout + Circuit Breaker (5 fails)&lt;br&gt;&amp;rarr; External Payment Gateway" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="710" width="340" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="box_51" value="&lt;b&gt;SmtpSmsNotificationAdapter&lt;/b&gt;&lt;br&gt;TLS 1.3 | OTP, Recovery &amp;amp; Fraud Alerts&lt;br&gt;&amp;rarr; External Notification Service" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;fontSize=10;" vertex="1" parent="box_43">
+          <mxGeometry x="20" y="825" width="340" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_52" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#2563EB;" edge="1" parent="1" source="box_13" target="box_20">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_53" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#2563EB;" edge="1" parent="1" source="box_14" target="box_28">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_54" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#2563EB;" edge="1" parent="1" source="box_15" target="box_32">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_55" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#2563EB;" edge="1" parent="1" source="box_16" target="box_36">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_56" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#2563EB;" edge="1" parent="1" source="box_17" target="box_40">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_57" value="In-Memory Port" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#0D9488;" edge="1" parent="1" source="box_34" target="box_28">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_58" value="Trust Check" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#0D9488;" edge="1" parent="1" source="box_30" target="box_24">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_59" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_22" target="box_44">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_60" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_22" target="box_49">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_61" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_26" target="box_45">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_62" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_30" target="box_46">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_63" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_34" target="box_50">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_64" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_38" target="box_47">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_65" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_42" target="box_48">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="edge_66" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;strokeColor=#16A34A;dashed=1;" edge="1" parent="1" source="box_42" target="box_51">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
