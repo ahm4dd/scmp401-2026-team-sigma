@@ -1,25 +1,26 @@
 # SOFTWARE REQUIREMENTS SPECIFICATION (SRS)
-**Project:** Secure Banking Application | **Course:** SCMP 401 Software Engineering Studio
+**Project:** Secure Web-Based Banking Application | **Course:** SCMP 401 Software Engineering Studio
 
 | Field | Details |
 | :--- | :--- |
 | **Team Name:** | Team SIGMA |
-| **Date & Version:** | 2026-11-11 \| Version 1.0 (Milestone 1 Submission) |
-| **Document Authors:** | Natheer Nihad (Product Owner), Ahmed Adil (ScrumMaster), Ahmed Emad & Honyar Bahir (System Architect & Security Lead), Lawand Bestoon (UI/UX Developer), Bavin Kawa & Ahmed Emad (Database & Back-End Lead) |
+| **Date & Version:** | 2026-11-11 \| Version 2.0 (Revised Milestone 1 Submission) |
+| **Document Authors:** | Natheer Nihad (Product Owner), Ahmed Adil (ScrumMaster), Ahmed Emad & Honyar Bahir (System Architects & Security Leads), Lawand Bestoon (UI/UX Developer), Bavin Kawa (Database & Back-End Lead) |
 | **Course & Instructor:** | SCMP 401 — Software Engineering Studio \| Dr. Bestoon Hussien |
-| **Document Standard:** | Adapted from IEEE 830-1998 & Ian Sommerville Chapter 4 |
+| **Document Standard:** | Adapted from IEEE 830-1998 & Ian Sommerville Chapter 4 (10th Edition) |
 
 ---
 
 ## Document Preface & Revision History
 
-This Software Requirements Specification (SRS) outlines the functional, non-functional, and system requirements for the Secure Banking Application developed as part of SCMP 401. It serves as the primary technical agreement between project stakeholders, system architects, software developers, and quality assurance engineers.
+This Software Requirements Specification (SRS) defines the functional, domain, non-functional, and detailed system requirements for the Secure Web-Based Banking Application developed by Team SIGMA. It serves as the formal engineering contract between stakeholders, architects, developers, and QA engineers.
 
 | Version | Date | Description of Changes | Author(s) | Approved By |
 | :--- | :--- | :--- | :--- | :--- |
-| v0.1 | 2026-10-28 | Initial draft of User Requirements & System Scope | Natheer Nihad, Lawand Bestoon | Natheer Nihad (Product Owner) |
-| v0.5 | 2026-11-04 | Added System Requirements, Account Logic & NFR Metrics | Ahmed Emad, Bavin Kawa | Ahmed Adil (ScrumMaster) |
-| v1.0 | 2026-11-11 | Complete Phase 1 SRS with System Specs, Use Case Tables & RTM | Honyar Bahir, Team SIGMA | Dr. Bestoon Hussien |
+| v0.1 | 2026-10-28 | Initial draft of User Requirements & System Scope | Natheer Nihad, Lawand Bestoon | Natheer Nihad (PO) |
+| v0.5 | 2026-11-04 | Added System Requirements, Account Logic & NFR Metrics | Ahmed Emad, Bavin Kawa | Ahmed Adil (SM) |
+| v1.0 | 2026-11-11 | Phase 1 SRS with Use Case Tables & RTM | Honyar Bahir, Team SIGMA | Natheer Nihad (PO) |
+| v2.0 | 2026-11-11 | Added Transfers, Payments, Credential/Account Recovery, Risk/Trust & Loss Model, Admin Reporting, Safety NFRs, Expanded Exception Handling, and Backend Abstraction | Team SIGMA | Dr. Bestoon Hussien |
 
 ---
 
@@ -31,7 +32,7 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 ### 1.2 Scope, Exclusions & Assumptions
 * **In-Scope:** Multi-factor authentication; credential & account recovery; dynamic Trust Score & risk evaluation for account creation and overdraft provisioning; Current Accounts (risk-tiered overdrafts up to $L_{\max} = \$500.00$); Savings Accounts (monthly interest & minimum balance floor $B_{\min} = \$100.00$); real-time balance inquiries; atomic deposits, withdrawals, internal/external transfers, and bill/merchant payments; administrative oversight, risk-loss reporting, and immutable audit logging.
 * **Explicitly Out-of-Scope:** Physical ATM/POS hardware drivers, physical branch cash-vault logistics, mortgage/loan underwriting, cryptocurrency trading, and SWIFT international wire clearing.
-* **Platform & Verification Assumption:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Stack Note: Automated verification uses TypeScript/Jest `.spec.ts` suites aligned with the team's Node.js/NestJS backend architecture, mapped 1:1 to the Milestone 1 RTM.)*
+* **Platform & Verification Note:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Implementation Stack Note: Automated verification uses TypeScript/Jest `.spec.ts` suites aligned with the team's Node.js/NestJS backend architecture, mapped 1:1 to the Milestone 1 RTM test classes.)*
 
 ### 1.3 Definitions, Acronyms, and Abbreviations
 * **SRS:** Software Requirements Specification.
@@ -54,6 +55,7 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 | **System Architects & Developers** | Team SIGMA Engineers | Uses System & Domain Requirements as the exact contract for backend APIs, risk math, and database schemas. |
 | **System Test Engineers** | QA Lead & Automated Test Suite (Jest) | Derives unit, concurrency, failure-injection, and load tests directly from verifiable specs and RTM. |
 | **Agile Project Leads** | Product Owner, ScrumMaster | Prioritizes Product Backlog items, manages change impact, and tracks sprint completion. |
+
 ---
 
 ## 3. User Requirements Definition
@@ -70,16 +72,17 @@ User requirements specify high-level services and constraints for end-users. Man
   * *Rationale:* Guarantees reliable, auditable crediting of customer funds.
 * **UR-5 [Monetary Withdrawal]:** Authenticated customers **shall** be able to withdraw funds from an active account, provided the transaction respects account-specific overdraft limits or minimum balance floors and daily limits.
   * *Rationale:* Enforces liquidity policies and protects customers and the bank from unauthorized over-drafting.
-* **UR-6 [Monetary Transfer]:** Authenticated customers **shall** be able to transfer funds atomically between their own accounts or to another verified recipient account, subject to balance limits, daily transfer caps, and duplicate-submission protection.
+* **UR-6 [Monetary Transfer — *New*]:** Authenticated customers **shall** be able to transfer funds atomically between their own accounts or to another verified recipient account, subject to balance limits, daily transfer caps, and duplicate-submission protection.
   * *Rationale:* Enables core peer-to-peer and self-account money movement without partial debit/credit states.
   * *Enhancement:* The system **should** allow customers to save verified frequent beneficiaries for faster repeat transfers.
-* **UR-7 [Bill & Merchant Payment]:** Authenticated customers **shall** be able to pay registered billers and merchants through an external payment gateway with real-time settlement status, fee transparency, and automatic rollback if settlement fails.
+* **UR-7 [Bill & Merchant Payment — *New*]:** Authenticated customers **shall** be able to pay registered billers and merchants through an external payment gateway with real-time settlement status, fee transparency, and automatic rollback if settlement fails.
   * *Rationale:* Expands utility from cash holding to everyday commercial and utility payments.
   * *Enhancement:* The system **should** support scheduled recurring bill payments with pre-execution balance alerts.
-* **UR-8 [Credential & Account Recovery]:** Customers **shall** be able to securely recover forgotten passwords, replace lost MFA factors using verified backup/identity procedures, and request reactivation of locked or frozen accounts through controlled workflows.
+* **UR-8 [Credential & Account Recovery — *New*]:** Customers **shall** be able to securely recover forgotten passwords, replace lost MFA factors using verified backup/identity procedures, and request reactivation of locked or frozen accounts through controlled workflows.
   * *Rationale:* Ensures legitimate users are not permanently locked out while preventing social-engineering account takeovers.
-* **UR-9 [Admin Oversight, Risk Governance & Transaction Reporting]:** Authorized Bank Staff and Administrators **shall** be able to generate financial, security, and risk-exposure reports—including projected portfolio losses relative to profit—and freeze or unfreeze high-risk accounts.
+* **UR-9 [Admin Oversight, Risk Governance & Transaction Reporting — *New*]:** Authorized Bank Staff and Administrators **shall** be able to generate financial, security, and risk-exposure reports—including projected portfolio losses relative to profit—and freeze or unfreeze high-risk accounts.
   * *Rationale:* Provides regulatory compliance visibility, fraud intervention capability, and quantitative financial risk governance.
+
 ---
 
 ## 4. Domain Requirements
@@ -93,16 +96,15 @@ Derived from banking regulations, accounting standards, and operational law rath
 
 ---
 
+## 5. Detailed System Requirements Specification
 
+### 5.1 Authentication, Session & Recovery Processes
+* **SR-1.1 [Credential Hashing & MFA Verification]:** Upon login, the Authentication Server **shall** validate User ID, password (salted and hashed with BCrypt, cost factor $12$), and a time-based 6-digit MFA OTP (`30s` window). On success, it **shall** issue a short-lived signed session token (`15 min` idle TTL).
+* **SR-1.2 [Brute-Force Lockout Policy]:** After $3$ consecutive failed password or MFA attempts within $5\text{ minutes}$, the Authentication Server **shall** transition the account auth status to `LOCKED` for $15\text{ minutes}$, reject all login attempts with `ERR_ACCOUNT_LOCKED`, notify the customer via Notification Service, and write an audit record.
+* **SR-1.3 [Password Reset & Credential Recovery]:** When a customer initiates credential recovery, the system **shall** issue a single-use cryptographic reset token (256-bit random, SHA-256 hashed in storage, `15-minute` TTL) to the verified secondary channel, require valid MFA or security verification, enforce non-reuse of the last $5$ passwords, and **immediately revoke all active session tokens** upon reset.
+* **SR-1.4 [MFA Device Recovery & Cooling-Off Control]:** If a customer loses their primary MFA device, recovery **shall** require either (a) a one-time hashed 10-character backup recovery code OR (b) Authorized Bank Staff KYC re-verification. Following an MFA reset, high-risk outbound transfers and payments **shall** be capped at $\$200.00/\text{day}$ for a $24\text{-hour}$ security cooling-off period (`ERR_RECOVERY_COOLDOWN_LIMIT`).
+* **SR-1.5 [Account Unlock & Freeze Recovery]:** Time-based `LOCKED` accounts **shall** automatically unlock after $15\text{ minutes}$ (or immediately upon successful staff-verified recovery). Accounts placed in `FROZEN` status due to fraud or default risk **shall only** be restored to `ACTIVE` by an Authorized Bank Staff member after documented compliance clearance and dual-logged audit approval.
 
-
-## 4. Detailed System Requirements Specification
-
-System requirements expand user requirements into explicit technical statements detailing exact inputs, outputs, preconditions, postconditions, and exception handling logic.
-
-### 4.1 Authentication & Access Control
-* **SR-1.1 [Credential Hashing & MFA Verification]:** Upon user login, the system **shall** prompt for User ID, Password, and a Multi-Factor Authentication (MFA) one-time passcode. Passwords **shall** be salted and hashed using BCrypt (cost factor $12$) prior to verification against the authentication database.
-* **SR-1.2 [Brute-Force Lockout Policy]:** If three ($3$) consecutive incorrect password or MFA attempts are detected within $5$ minutes, the system **shall** lock the account for $15$ minutes, block subsequent login attempts during the lockout window, and issue a security audit log.
 ### 5.2 Customer Risk Evaluation, Trust Score & Profit/Loss Modeling
 * **SR-2.1 [Trust Score Calculation & Risk Tiering]:** During account creation and periodic overdraft reviews, the Core Banking Backend **shall** compute a Customer Trust Score $T \in [0, 100]$:
   $$T = \max\Big(0,\ \min\big(100,\ K_{\text{KYC}} + H_{\text{credit}} + B_{\text{tenure}} - F_{\text{flags}}\big)\Big)$$
@@ -138,142 +140,142 @@ All mutating financial requests (`SR-3.1` to `SR-3.5`) **shall** execute inside 
   * **Input:** Account ID.
   * **Action:** Backend executes a read-consistent query returning current balance $B$, account type, Trust Tier, effective available funds, and paginated ledger history in $< 1.5\text{s}$.
   * **Exceptions:** Expired/invalid session $\rightarrow$ `ERR_UNAUTHORIZED_ACCESS`; accessing another user’s account $\rightarrow$ `ERR_FORBIDDEN_RESOURCE` + security audit log.
-* **SR-3.4 [Atomic Monetary Transfer]:**
+* **SR-3.4 [Atomic Monetary Transfer (*New*)]:**
   * **Preconditions:** Authenticated `ACTIVE` user; Source and Destination accounts `ACTIVE`; valid idempotency key.
   * **Input:** Source Account ID, Destination Account ID, Amount $M > \$0.00$, Reference Note, Idempotency Key.
   * **Action:** Validate $\text{Source} \ne \text{Destination}$; acquire row locks in deterministic sorted Account ID order (preventing deadlocks); verify daily transfer cap ($\le \$5,000.00/\text{day}$; transfers $> \$2,500.00$ require step-up MFA confirmation); verify sufficient funds/floor/overdraft on Source; atomically debit Source ($-M$) and credit Destination ($+M$); append paired double-entry ledger records; commit.
   * **Exceptions:** Self-transfer $\rightarrow$ `ERR_SELF_TRANSFER_NOT_ALLOWED`; missing/frozen destination $\rightarrow$ `ERR_INVALID_DESTINATION_ACCOUNT`; insufficient balance $\rightarrow$ rollback & `ERR_INSUFFICIENT_FUNDS`; lock contention timeout $\rightarrow$ rollback & `ERR_CONCURRENT_TX_CONFLICT`.
-* **SR-3.5 [Bill & Merchant Payment]:**
+* **SR-3.5 [Bill & Merchant Payment (*New*)]:**
   * **Preconditions:** Authenticated `ACTIVE` user; valid registered Biller/Merchant ID; valid idempotency key.
   * **Input:** Source Account ID, Merchant/Biller ID, Invoice Reference, Payment Amount $P > \$0.00$, Idempotency Key.
   * **Action:** Validate merchant registry and balance/overdraft constraints; place an atomic `PENDING_SETTLEMENT` ledger hold on Source for $P + \text{Fee}$; invoke `External Payment Gateway` via TLS 1.3 with a $5\text{-second}$ timeout; on gateway `SETTLED` confirmation, finalize debit and write immutable audit log; on decline or timeout, execute compensating atomic release of hold.
   * **Exceptions:** Unknown/inactive merchant $\rightarrow$ `ERR_INVALID_MERCHANT`; insufficient funds $\rightarrow$ `ERR_INSUFFICIENT_FUNDS`; gateway declines card/bill $\rightarrow$ release hold & `ERR_PAYMENT_DECLINED`; gateway timeout/5xx $\rightarrow$ release hold (or mark `PENDING_RECONCILIATION` with automated status polling) & return `ERR_PAYMENT_GATEWAY_TIMEOUT`.
 
-### 4.2 Account Management Logic
-* **SR-2.1 [Current Account Overdraft]:** The system **shall** permit negative balances on Current Accounts up to a pre-configured overdraft limit $L_{\text{max}} = \$500.00$. Any withdrawal that would result in a Current Account balance below $-\$500.00$ **shall** be rejected.
-* **SR-2.2 [Savings Account Interest]:** The system **shall** calculate and credit monthly interest accrued on active Savings Accounts using $I = B \times (r / 12)$ on the last calendar day of each month, where $B$ is the minimum daily balance recorded during the month and $r = 2.5\%$.
-* **SR-2.3 [Savings Balance Floor]:** The system **shall** reject withdrawal requests on Savings Accounts if the resulting balance falls below the minimum required balance $B_{\text{min}} = \$100.00$. Savings Accounts **shall not** permit overdrafts ($L_{\text{max}} = \$0.00$).
-
-### 4.3 Transaction Processing Logic
-* **SR-3.1 [Atomic Withdrawal Processing Specification]:**
-  * **Preconditions:** Customer authenticated; Account status = `ACTIVE`; Session token valid.
-  * **Input:** Account ID, Withdrawal Amount ($A > \$0.00$, precision to two decimal places).
-  * **Processing Action:** Within an atomic database transaction, the system checks if $(\text{Balance}_{\text{old}} + L_{\text{max}}) \ge A$ for a Current Account (where $L_{\text{max}} = \$500.00$) or if $(\text{Balance}_{\text{old}} - A) \ge B_{\text{min}}$ for a Savings Account (where $B_{\text{min}} = \$100.00$). If satisfied, deduct $A$ from $\text{Balance}_{\text{old}}$ and append an immutable debit record to the database ledger.
-  * **Postconditions:** Updated $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} - A$; immutable audit log committed; system dispatches withdrawal acknowledgment.
-  * **Exception Handling:** If balance or floor constraints are violated, the transaction is aborted, database state rolls back completely, and the system returns `ERR_INSUFFICIENT_FUNDS`.
-
-* **SR-3.2 [Atomic Deposit Processing Specification]:**
-  * **Preconditions:** Customer authenticated; Account status = `ACTIVE`; Session token valid.
-  * **Input:** Account ID, Deposit Amount ($D > \$0.00$, precision to two decimal places).
-  * **Processing Action:** Within an atomic database transaction, the system validates $D > \$0.00$, computes $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} + D$, updates the account record in the Core Banking Database, and appends an immutable credit record to the transaction ledger.
-  * **Postconditions:** Updated $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} + D$; immutable audit log entry committed; deposit confirmation receipt returned.
-  * **Exception Handling:** If $D \le \$0.00$ or a database write error occurs, the transaction is aborted, uncommitted state rolls back, and the system returns `ERR_INVALID_DEPOSIT_AMOUNT`.
-
-* **SR-3.3 [Real-Time Balance Inquiry Specification]:**
-  * **Preconditions:** Customer authenticated; Session token valid; Customer authorized to access Account ID.
-  * **Input:** Account ID.
-  * **Processing Action:** System executes a read-consistent query against the Core Banking Database to retrieve current balance $B$, account type (`CURRENT` or `SAVINGS`), effective available withdrawal limit, and recent ledger entries.
-  * **Postconditions:** Account balance remains unchanged (read-only query); formatted account summary is returned to the client interface within $< 1.5\text{ seconds}$.
-  * **Exception Handling:** If the session token has expired or access is unauthorized, the query is rejected with `ERR_UNAUTHORIZED_ACCESS` and the user is redirected to Log In.
+### 5.4 Administrative Governance & Transaction Reporting (*New*)
+* **SR-4.1 [Role-Based Access Control (RBAC)]:** The Backend and Authentication Server **shall** enforce strict separation of privileges across `CUSTOMER`, `BANK_STAFF`, and `ADMIN_AUDITOR` roles. Customers **shall never** access administrative reporting or account-freeze endpoints (`ERR_FORBIDDEN_ROLE`).
+* **SR-4.2 [Transaction & Compliance Reporting]:** Administrators **shall** be able to query and export (CSV / PDF with SHA-256 integrity checksum) filtered reports covering:
+  1. **Financial Activity Summary:** Total counts and volumes of Deposits, Withdrawals, Transfers, Payments, and Failed/Rolled-Back Transactions by date range.
+  2. **Security & Recovery Audit Report:** Brute-force lockouts, password/MFA resets, AML flags ($\ge \$10,000$), and unauthorized access attempts.
+* **SR-4.3 [Risk & Profit/Loss Exposure Report]:** Administrators **shall** be able to generate a live Risk Exposure Report grouping customers by Trust Tier (`Low`, `Medium`, `High`, `Critical`), displaying aggregate $EAD$, projected $EL$, $GP$, and $NRP$, and highlighting accounts with negative $NRP$.
+* **SR-4.4 [Administrative Account Freeze / Unfreeze]:** Authorized Bank Staff **shall** be able to transition an account between `ACTIVE` and `FROZEN` with a mandatory reason code; every state transition **shall** immediately invalidate active sessions and write an immutable audit entry.
 
 ---
 
-## 5. Non-Functional Requirements & Metrics
+## 6. Non-Functional Requirements, Safety & Metrics
 
-Non-functional requirements specify whole-system properties and operational constraints. They are categorized into Product, Organizational, and External requirements and defined using quantitative, testable metrics.
-
-| NFR Category | Metric Property | Target Quantitative Requirement | Validation Method |
+| NFR Category | Metric Property | Quantitative & Testable Requirement | Validation Method |
 | :--- | :--- | :--- | :--- |
-| **Product (Security - Transit)** | Network Encryption | All network traffic between client and server shall use TLS 1.3 encryption. | Wireshark Network Audit |
-| **Product (Security - Storage)** | Data & Password Cryptography | Account data at rest shall be encrypted using AES-256; user passwords shall be hashed via BCrypt (cost factor $12$). | Database & Security Unit Tests |
-| **Product (Speed)** | Response Time | Balance inquiries and atomic transactions shall complete in $< 1.5\text{ seconds}$ under a load of $50$ concurrent requests. | Apache JMeter Load Test |
-| **Product (Availability)** | System Uptime | Operational availability shall be $\ge 99.9\%$ during scheduled banking hours. | Server Uptime Monitor Logs |
-| **Organizational** | CI/CD & Dev Process | All feature branches shall pass automated TypeScript (Jest) unit tests and receive peer review prior to PR merge into `develop` or `main`. | GitHub Actions CI Pipeline |
-| **External (Legal)** | Audit Trail | Every monetary transfer and login lockout shall append an immutable log entry with UTC timestamp, User ID, Account ID, and amount. | Database Audit Review |
+| **Product (Security - Transit)** | Transport Encryption | All client-backend and backend-gateway traffic **shall** enforce TLS 1.3 with HSTS and perfect forward secrecy. | Wireshark / SSL Labs Audit |
+| **Product (Security - Storage)** | Cryptography | Sensitive PII and ledger payloads at rest **shall** use AES-256-GCM; passwords **shall** use BCrypt (cost $12$). | Security & DB Unit Tests |
+| **Product (Safety - Integrity)** | Fail-Safe & Idempotency | 100% of aborted/crashed/timed-out transactions **shall** roll back with $0$ partial balance mutations; duplicate idempotency keys **shall** cause $0$ double-debits. | Fault-Injection & Concurrency Tests |
+| **Product (Safety - Gateway)** | Circuit Breaker & Fraud Hold | External Payment Gateway calls **shall** time out at $5\text{s}$ and open circuit after $5$ consecutive failures; transfers $> \$2,500$ **shall** enforce step-up MFA. | Chaos / Mock Gateway Tests |
+| **Product (Speed)** | Latency | Balance inquiries and atomic internal transactions **shall** complete in $< 1.5\text{s}$ (p95) at $50$ concurrent users; external payments $< 4.0\text{s}$ (p95). | Apache JMeter / k6 Load Test |
+| **Product (Reliability)** | Availability & Recovery | Uptime **shall** be $\ge 99.9\%$; Recovery Point Objective (**RPO**) $\le 1\text{ min}$; Recovery Time Objective (**RTO**) $\le 15\text{ min}$; **MTTR** $< 5\text{ min}$. | Uptime Logs & Failover Drill |
+| **Product (Usability)** | Accessibility & Learnability | UI **shall** meet WCAG 2.1 Level AA contrast/keyboard standards; first-time users **shall** complete core flows in $\le 4$ steps with $< 10\text{ min}$ training. | Heuristic & Usability Testing |
+| **Product (Portability)** | Environment & Browsers | Backend **shall** run in OCI/Docker containers across Linux/macOS/Windows; UI **shall** support latest 2 versions of Chrome, Firefox, Edge, Safari. | Cross-Browser & Container CI |
+| **Organizational** | CI/CD & Quality Gates | PRs to `develop`/`main` **shall** achieve $\ge 85\%$ automated unit/integration coverage, $0$ critical SAST/dependency alerts, and $\ge 1$ peer approval. | GitHub Actions CI Pipeline |
+| **External (Legal)** | Auditability & Privacy | 100% of monetary transactions, lockouts, freezes, and resets **shall** emit immutable UTC-timestamped audit records retained $\ge 7\text{ years}$. | Audit Log Integrity Review |
 
 ---
 
-## 6. Graphical Models & Tabular Use Case Specification
+## 7. Graphical Models & Tabular Use Case Specifications
 
-Section 6 defines the interaction boundaries between Primary Actors (Customer) and Secondary Actors (Authentication Server and Core Banking Database). Figure 6.1 illustrates the system-level UML Use Case Diagram, followed by detailed tabular specifications for all five core use cases (UC-01 through UC-05).
-
-![Figure 6.1: UML Use Case Diagram — Secure Banking Application](./secure_banking_usecase_diagram.drawio.png)
+Figure 7.1 *(updated per Section 2 PlantUML specification)* models the boundary `'Secure Banking Application'` interacting strictly with **`Core Banking Backend`** (never directly with a raw database), **`Authentication Server`**, **`External Payment Gateway`**, **`Notification Service`**, and **`Immutable Audit Service`**.
 
 ### Use Case UC-01: Log In
 | Field | Specification |
 | :--- | :--- |
-| **Use Case ID & Name:** | **UC-01: Log In** |
-| **Primary Actor:** | Customer (Left-hand initiating user) |
-| **Secondary Actor:** | Authentication Server (Right-hand reactionary system) |
-| **Description:** | Authenticates a customer using User ID, BCrypt-verified password, and MFA one-time passcode before granting session access. |
-| **Preconditions:** | Customer holds a registered account; Account status is not `LOCKED`; TLS 1.3 connection is active. |
-| **Main Success Scenario:** | 1. Customer enters User ID and Password.<br>2. System hashes password with BCrypt (cost factor $12$) and verifies credentials against Authentication Server.<br>3. System executes *Verify MFA Credentials* (`<<include>>`) by validating the one-time passcode.<br>4. System issues an encrypted session token and loads the account dashboard. |
-| **Extensions (`<<extend>>`):** | 2a. *Invalid Password or MFA ($< 3$ attempts):* System increments failure counter and prompts user to retry.<br>2b. *Three Consecutive Failed Attempts within $5$ Minutes:* System triggers *Lock Account* (`<<extend>>`), locks account for $15$ minutes, and records a security audit log. |
-| **Postconditions:** | Authenticated session token is active, or account is locked for $15$ minutes with an audit entry. |
+| **Actors:** | Primary: Customer \| Secondary: Authentication Server, Notification Service |
+| **Preconditions:** | Registered account; status $\ne$ `LOCKED` and $\ne$ `FROZEN`; TLS 1.3 active. |
+| **Main Flow:** | 1. Customer submits User ID & Password.<br>2. Auth Server verifies BCrypt (cost 12) hash.<br>3. System executes *Verify MFA Credentials* (`<<include>>`) via TOTP.<br>4. Auth Server issues 15-min session token and loads dashboard. |
+| **Extensions:** | 2a. Invalid credentials ($< 3$ tries): increment counter, return `ERR_INVALID_CREDENTIALS`.<br>2b. $3$ consecutive failures in $5\text{m}$: trigger *Lock Account* (`<<extend>>`) for $15\text{m}$, notify user, log audit event.<br>1a. Account `FROZEN`: reject with `ERR_ACCOUNT_FROZEN` and direct to recovery/staff support. |
+| **Postconditions:** | Active session token issued, or account locked with audit entry. |
 
 ### Use Case UC-02: Create Account
 | Field | Specification |
 | :--- | :--- |
-| **Use Case ID & Name:** | **UC-02: Create Account** |
-| **Primary Actor:** | Authenticated Customer / Authorized Bank Staff (Left-hand initiating user) |
-| **Secondary Actor:** | Core Banking Database (Right-hand reactionary system) |
-| **Description:** | Establishes a new Current Account or Savings Account (via Use Case Generalization) linked to the authenticated customer profile. |
-| **Preconditions:** | User is authenticated; identity verification is complete; session token is active. |
-| **Main Success Scenario:** | 1. User selects specialized account type: *Create Current Account* or *Create Savings Account*.<br>2. For a Current Account, system configures overdraft limit $L_{\text{max}} = \$500.00$.<br>3. For a Savings Account, system configures monthly interest rate $r = 2.5\%$ ($I = B \times (r / 12)$), minimum balance floor $B_{\text{min}} = \$100.00$, and $L_{\text{max}} = \$0.00$.<br>4. System validates the opening balance and persists the new `ACTIVE` account in the Core Banking Database. |
-| **Extensions (`<<extend>>`):** | 4a. *Initial Savings Deposit Below $\$100.00$:* System triggers *Reject Below Minimum Floor* (`<<extend>>`), rejects creation with `ERR_MIN_BALANCE_FLOOR`, and prompts for a valid opening deposit. |
-| **Postconditions:** | New Current or Savings account record is persisted in the database with status = `ACTIVE`. |
+| **Actors:** | Primary: Customer, Authorized Bank Staff \| Secondary: Core Banking Backend |
+| **Preconditions:** | User authenticated; KYC profile submitted. |
+| **Main Flow:** | 1. User selects *Create Current Account* or *Create Savings Account* (Generalization).<br>2. System executes *Evaluate Trust Score & Risk* (`<<include>>`) computing $T \in [0, 100]$.<br>3. For Current Account ($T \ge 50$), assign $L_{\max} = \$500$ ($T \ge 75$) or $\$200$ ($50 \le T < 75$).<br>4. For Savings Account ($T \ge 30$), configure $r = 2.5\%$, $B_{\min} = \$100$, $L_{\max} = \$0$, validate opening deposit $\ge \$100$.<br>5. Backend persists `ACTIVE` account. |
+| **Extensions:** | 2a. $T < 30$: trigger *Reject Below Min Floor / High Risk* (`<<extend>>`), return `ERR_KYC_MANUAL_REVIEW_REQUIRED`.<br>3a. $30 \le T < 50$ requesting Current Account: reject overdraft/Current with `ERR_RISK_THRESHOLD_EXCEEDED`.<br>4a. Savings deposit $< \$100$: trigger `<<extend>>`, return `ERR_MIN_BALANCE_FLOOR`. |
+| **Postconditions:** | Risk-tiered Current or Savings account persisted as `ACTIVE`, or rejected/queued for staff review. |
 
 ### Use Case UC-03: Withdraw Funds
 | Field | Specification |
 | :--- | :--- |
-| **Use Case ID & Name:** | **UC-03: Withdraw Funds** |
-| **Primary Actor:** | Authenticated Customer (Left-hand initiating user) |
-| **Secondary Actor:** | Core Banking Database / Core Ledger System (Right-hand reactionary system) |
-| **Description:** | Customer requests an atomic monetary withdrawal from a designated Current or Savings account. |
-| **Preconditions:** | User is successfully authenticated; session token is active; Account status = `ACTIVE`. |
-| **Main Success Scenario:** | 1. Customer selects target account and enters withdrawal amount $A > \$0.00$.<br>2. System executes *Verify Balance* (`<<include>>`) against Current Account overdraft limit ($L_{\text{max}} = \$500.00$) or Savings Account minimum floor ($B_{\text{min}} = \$100.00$).<br>3. System deducts amount $A$ ($\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} - A$) within an atomic transaction.<br>4. System executes *Record Immutable Audit Log* (`<<include>>`), updates the database ledger, and dispatches withdrawal confirmation. |
-| **Extensions (`<<extend>>`):** | 2a. *Insufficient Funds or Floor Breach:* System triggers *Display Overdraft / Floor Warning* (`<<extend>>`), aborts transaction, rolls back database state, and returns `ERR_INSUFFICIENT_FUNDS`.<br>1a. *Invalid Auth:* Session expires $\rightarrow$ System redirects to *Log In* (`<<include>>`). |
-| **Postconditions:** | Account balance is atomically updated; immutable debit transaction audit log is recorded. |
+| **Actors:** | Primary: Customer \| Secondary: Core Banking Backend |
+| **Preconditions:** | Authenticated session; Account status = `ACTIVE`; valid `X-Idempotency-Key`. |
+| **Main Flow:** | 1. Customer enters target account and withdrawal amount $A > \$0.00$.<br>2. Backend executes *Verify Balance & Limits* (`<<include>>`) with row lock.<br>3. Backend deducts $A$, appends debit ledger & immutable audit entry, returns receipt. |
+| **Extensions:** | 2a. Insufficient balance/floor/overdraft breach: trigger *Display Insufficient Funds / Limit Error* (`<<extend>>`), rollback, return `ERR_INSUFFICIENT_FUNDS`.<br>2b. Daily limit ($> \$2,000$) breached: rollback, return `ERR_DAILY_LIMIT_EXCEEDED`.<br>1a. Duplicate idempotency key: return cached result safely. |
+| **Postconditions:** | Balance atomically decremented; immutable debit log recorded. |
 
 ### Use Case UC-04: Check Balance
 | Field | Specification |
 | :--- | :--- |
-| **Use Case ID & Name:** | **UC-04: Check Balance** |
-| **Primary Actor:** | Authenticated Customer (Left-hand initiating user) |
-| **Secondary Actor:** | Core Banking Database (Right-hand reactionary system) |
-| **Description:** | Customer queries real-time balance, available withdrawal capacity, and recent ledger entries for a selected Current or Savings account. |
-| **Preconditions:** | User is successfully authenticated; session token is active; Account status = `ACTIVE`. |
-| **Main Success Scenario:** | 1. Customer selects an active Current or Savings account from the dashboard.<br>2. System queries the Core Banking Database for current balance $B$, applicable account constraints ($L_{\text{max}}$ or $B_{\text{min}}$), and recent transactions.<br>3. System renders the formatted balance summary within $< 1.5\text{ seconds}$. |
-| **Extensions (`<<extend>>`):** | 1a. *Session Expired:* System rejects query with `ERR_UNAUTHORIZED_ACCESS` and redirects to *Log In* (`<<include>>`). |
-| **Postconditions:** | Current balance and ledger history are displayed to the customer with no modification to account state. |
+| **Actors:** | Primary: Customer \| Secondary: Core Banking Backend |
+| **Preconditions:** | Authenticated session; Account owned by Customer. |
+| **Main Flow:** | 1. Customer selects account.<br>2. Backend returns consistent balance, Trust Tier, available withdrawal/overdraft capacity, and paginated history in $< 1.5\text{s}$. |
+| **Extensions:** | 1a. Unauthorized account access: reject with `ERR_FORBIDDEN_RESOURCE` and log security alert.<br>1b. Session expired: reject with `ERR_UNAUTHORIZED_ACCESS` (client prompts re-authentication). |
+| **Postconditions:** | Account summary displayed; ledger state unmodified. |
 
 ### Use Case UC-05: Deposit Funds
 | Field | Specification |
 | :--- | :--- |
-| **Use Case ID & Name:** | **UC-05: Deposit Funds** |
-| **Primary Actor:** | Authenticated Customer (Left-hand initiating user) |
-| **Secondary Actor:** | Core Banking Database / Core Ledger System (Right-hand reactionary system) |
-| **Description:** | Customer executes an atomic monetary deposit into a designated active Current or Savings account. |
-| **Preconditions:** | User is successfully authenticated; session token is active; Account status = `ACTIVE`. |
-| **Main Success Scenario:** | 1. Customer selects target account and enters deposit amount $D > \$0.00$.<br>2. System validates that $D$ is a positive monetary value.<br>3. System computes $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} + D$ and updates the account balance within an atomic database transaction.<br>4. System executes *Record Immutable Audit Log* (`<<include>>`) and displays a deposit confirmation receipt. |
-| **Extensions (`<<extend>>`):** | 2a. *Invalid Deposit Amount ($D \le \$0.00$):* System rejects input and returns `ERR_INVALID_DEPOSIT_AMOUNT`.<br>3a. *Database Write Failure:* System aborts transaction, rolls back state, and returns `ERR_TX_ROLLBACK`. |
-| **Postconditions:** | Account balance is atomically incremented by $D$; immutable credit transaction audit log is recorded. |
+| **Actors:** | Primary: Customer \| Secondary: Core Banking Backend |
+| **Preconditions:** | Authenticated session; Account status = `ACTIVE`; valid `X-Idempotency-Key`. |
+| **Main Flow:** | 1. Customer enters amount $D > \$0.00$.<br>2. Backend locks account row, computes $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} + D$, records credit ledger & audit entry, returns receipt. |
+| **Extensions:** | 1a. $D \le \$0.00$ or $> 2$ decimals: reject with `ERR_INVALID_DEPOSIT_AMOUNT`.<br>2a. $D \ge \$10,000.00$: apply AML audit flag per `DR-3`.<br>2b. Backend write failure: full rollback, return `ERR_TX_ROLLBACK`. |
+| **Postconditions:** | Balance atomically incremented; immutable credit log recorded. |
+
+### Use Case UC-06: Transfer Funds (*New*)
+| Field | Specification |
+| :--- | :--- |
+| **Actors:** | Primary: Customer \| Secondary: Core Banking Backend |
+| **Preconditions:** | Authenticated `ACTIVE` session; Source & Destination `ACTIVE`; valid `X-Idempotency-Key`. |
+| **Main Flow:** | 1. Customer specifies Source Account, Destination Account, and Amount $M > \$0.00$.<br>2. Backend validates $\text{Source} \ne \text{Destination}$, acquires deterministic ordered row locks, and executes *Verify Balance & Limits* (`<<include>>`).<br>3. If $M > \$2,500.00$, customer completes step-up MFA.<br>4. Backend atomically debits Source, credits Destination, records paired ledger entries, and returns transfer confirmation. |
+| **Extensions:** | 2a. $\text{Source} = \text{Destination}$: return `ERR_SELF_TRANSFER_NOT_ALLOWED`.<br>2b. Destination invalid/`FROZEN`/`CLOSED`: return `ERR_INVALID_DESTINATION_ACCOUNT`.<br>2c. Insufficient funds: trigger *Display Insufficient Funds / Limit Error* (`<<extend>>`), rollback, return `ERR_INSUFFICIENT_FUNDS`.<br>2d. Lock timeout: rollback, return `ERR_CONCURRENT_TX_CONFLICT`. |
+| **Postconditions:** | Zero-sum debit/credit committed atomically across both accounts. |
+
+### Use Case UC-07: Make Payment (*New*)
+| Field | Specification |
+| :--- | :--- |
+| **Actors:** | Primary: Customer \| Secondary: Core Banking Backend, External Payment Gateway |
+| **Preconditions:** | Authenticated `ACTIVE` session; registered Merchant/Biller ID; valid `X-Idempotency-Key`. |
+| **Main Flow:** | 1. Customer selects Source Account, Merchant/Biller, Invoice Ref, and Amount $P > \$0.00$.<br>2. Backend executes *Verify Balance & Limits* (`<<include>>`) and places `PENDING_SETTLEMENT` hold.<br>3. Backend transmits signed request to External Payment Gateway ($5\text{s}$ timeout).<br>4. Gateway returns `SETTLED`; Backend finalizes debit, writes audit log, and issues receipt. |
+| **Extensions:** | 2a. Insufficient funds: trigger `<<extend>>`, return `ERR_INSUFFICIENT_FUNDS`.<br>3a. Gateway declines or times out: trigger *Handle Gateway Failure / Rollback* (`<<extend>>`), release hold atomically, return `ERR_PAYMENT_DECLINED` or `ERR_PAYMENT_GATEWAY_TIMEOUT`. |
+| **Postconditions:** | Merchant payment settled and debited, or hold fully rolled back with zero fund loss. |
+
+### Use Case UC-08: Recover Credentials & Account (*New*)
+| Field | Specification |
+| :--- | :--- |
+| **Actors:** | Primary: Customer, Authorized Bank Staff \| Secondary: Authentication Server, Notification Service |
+| **Preconditions:** | Registered account; verified secondary contact channel or KYC documents. |
+| **Main Flow:** | 1. Customer selects Password Reset, MFA Recovery, or Account Unlock.<br>2. System executes *Verify Recovery Identity & Backup Codes* (`<<include>>`) via 15-min SHA-256 reset token or backup code / Staff KYC check.<br>3. Auth Server updates BCrypt password (non-repeating last 5) or rebinds MFA, revokes all prior sessions, applies 24h $\$200$ cooldown on MFA reset, and logs recovery event. |
+| **Extensions:** | 2a. Expired/invalid token or $> 3$ failed recovery attempts: abort with `ERR_RECOVERY_TOKEN_INVALID` and escalate security alert.<br>1a. `FROZEN` account: requires Authorized Bank Staff clearance (`SR-1.5`). |
+| **Postconditions:** | Credentials restored safely with active sessions invalidated and audit entry logged. |
+
+### Use Case UC-09: Generate Admin & Risk Reports (*New*)
+| Field | Specification |
+| :--- | :--- |
+| **Actors:** | Primary: Authorized Bank Staff / Admin \| Secondary: Core Banking Backend, Immutable Audit Service |
+| **Preconditions:** | Authenticated user with `BANK_STAFF` or `ADMIN_AUDITOR` role. |
+| **Main Flow:** | 1. Admin selects Report Type (Transaction Summary, Security/Audit, or Risk & P/L Exposure) and date range.<br>2. Backend executes *Calculate Expected Loss & Net Profit* (`<<include>>`) computing $EL = PD \times EAD \times LGD$ and $NRP = GP - EL$.<br>3. System renders report and optionally exports signed CSV/PDF. |
+| **Extensions:** | 1a. Non-admin role attempts access: reject with `ERR_FORBIDDEN_ROLE` and log audit alert.<br>2a. Customer cohort exhibits $NRP < 0$ for 2 cycles: flag account for overdraft suspension (`SR-2.4`). |
+| **Postconditions:** | Verified report generated and export action logged. |
 
 ---
 
-## 7. Requirements Traceability & Change Control
+## 8. Requirements Traceability Matrix (RTM) & Change Control
 
-Requirements traceability links high-level user needs to detailed system specifications and automated unit tests. Change management governs how evolving requirements are evaluated, approved, and tracked.
-
-| User Requirement | System Requirement | UML Use Case | Automated TypeScript Test (Jest) |
+| User Requirement | System / Domain Requirement | UML Use Case | Automated Test Suite (Jest) |
 | :--- | :--- | :--- | :--- |
-| **UR-1 [Security & Authentication]** | SR-1.1, SR-1.2 | UC-01: Log In | `AuthenticationLogic.spec.ts` |
-| **UR-2 [Account Creation & Types]** | SR-2.1, SR-2.2, SR-2.3 | UC-02: Create Account | `AccountCreation.spec.ts` |
-| **UR-3 [Balance & Ledger Inquiry]** | SR-3.3 | UC-04: Check Balance | `BalanceInquiry.spec.ts` |
-| **UR-4 [Monetary Deposit]** | SR-3.2 | UC-05: Deposit Funds | `DepositAtomic.spec.ts` |
-| **UR-5 [Monetary Withdrawal]** | SR-3.1, SR-2.1, SR-2.3 | UC-03: Withdraw Funds | `WithdrawalAtomic.spec.ts` |
-
-### 7.1 Formal Change Management Pipeline
-1. **Problem Analysis:** Any proposed requirement modification or defect report is logged as a GitHub Issue and reviewed by the Product Owner to verify business validity.
-2. **Change Analysis & Costing:** The System Architect and Database Lead trace affected downstream System Requirements (SR), UML Use Cases (UC), and TypeScript (Jest) unit tests using the RTM above to assess ripple effects and sprint effort.
-3. **Change Implementation:** Approved changes are implemented on an isolated `feature/*` branch, verified against automated TypeScript (Jest) test suites in the GitHub Actions CI pipeline, and merged into `develop` via peer-reviewed Pull Request.
+| **UR-1 [Auth & Lockout]** | SR-1.1, SR-1.2, DR-4 | UC-01: Log In | `AuthenticationLogic.spec.ts` |
+| **UR-2 [Risk-Aware Account Creation]** | SR-2.1, SR-2.2, SR-2.3, DR-3 | UC-02: Create Account | `AccountCreationAndRisk.spec.ts` |
+| **UR-3 [Balance & Ledger Inquiry]** | SR-3.3, DR-1 | UC-04: Check Balance | `BalanceInquiry.spec.ts` |
+| **UR-4 [Monetary Deposit]** | SR-3.2, DR-1, DR-3 | UC-05: Deposit Funds | `DepositAtomic.spec.ts` |
+| **UR-5 [Monetary Withdrawal]** | SR-3.1, SR-2.2, SR-2.3, DR-1 | UC-03: Withdraw Funds | `WithdrawalAtomic.spec.ts` |
+| **UR-6 [Monetary Transfer]** | SR-3.4, DR-1, DR-2 | UC-06: Transfer Funds | `TransferAtomic.spec.ts` |
+| **UR-7 [Bill & Merchant Payment]** | SR-3.5, DR-1, DR-2 | UC-07: Make Payment | `PaymentGatewayAtomic.spec.ts` |
+| **UR-8 [Credential & Account Recovery]** | SR-1.3, SR-1.4, SR-1.5 | UC-08: Recover Credentials & Account | `CredentialRecovery.spec.ts` |
+| **UR-9 [Admin, Risk Loss & Reporting]** | SR-2.4, SR-4.1 – SR-4.4, DR-4 | UC-09, UC-10 | `AdminRiskReporting.spec.ts` |
+| **Cross-Cutting [NFRs & Safety]** | Sec. 6 (TLS, AES, Safety, Load) | All Use Cases | `SecurityAndResilience.spec.ts` |
