@@ -82,6 +82,20 @@ User requirements specify high-level services and constraints for end-users. Man
   * *Rationale:* Provides regulatory compliance visibility, fraud intervention capability, and quantitative financial risk governance.
 ---
 
+## 4. Domain Requirements
+
+Derived from banking regulations, accounting standards, and operational law rather than user preferences:
+
+* **DR-1 [Fixed-Point Monetary Precision]:** All monetary balances, interest, fees, and transaction amounts **shall** be stored and computed using exact fixed-point decimal arithmetic (`DECIMAL(19,4)` or integer minor units/cents) rounded via Banker’s Rounding (round half to even). IEEE 754 binary floating-point types **shall never** be used for financial calculations.
+* **DR-2 [Double-Entry Conservation]:** Every transfer or payment ledger operation **shall** preserve zero-sum conservation across internal debit/credit ledger legs ($\sum \text{Debits} = \sum \text{Credits}$).
+* **DR-3 [KYC & AML Compliance]:** No Current Account with overdraft privileges **shall** be activated without verified KYC identity documentation, and any single transaction $\ge \$10,000.00$ **shall** automatically generate a regulatory Anti-Money Laundering (AML) audit flag.
+* **DR-4 [Regulatory Audit Retention]:** Immutable financial and security audit records **shall** be retained in tamper-evident append-only storage for a minimum of $7\text{ years}$.
+
+---
+
+
+
+
 ## 4. Detailed System Requirements Specification
 
 System requirements expand user requirements into explicit technical statements detailing exact inputs, outputs, preconditions, postconditions, and exception handling logic.
@@ -89,6 +103,51 @@ System requirements expand user requirements into explicit technical statements 
 ### 4.1 Authentication & Access Control
 * **SR-1.1 [Credential Hashing & MFA Verification]:** Upon user login, the system **shall** prompt for User ID, Password, and a Multi-Factor Authentication (MFA) one-time passcode. Passwords **shall** be salted and hashed using BCrypt (cost factor $12$) prior to verification against the authentication database.
 * **SR-1.2 [Brute-Force Lockout Policy]:** If three ($3$) consecutive incorrect password or MFA attempts are detected within $5$ minutes, the system **shall** lock the account for $15$ minutes, block subsequent login attempts during the lockout window, and issue a security audit log.
+### 5.2 Customer Risk Evaluation, Trust Score & Profit/Loss Modeling
+* **SR-2.1 [Trust Score Calculation & Risk Tiering]:** During account creation and periodic overdraft reviews, the Core Banking Backend **shall** compute a Customer Trust Score $T \in [0, 100]$:
+  $$T = \max\Big(0,\ \min\big(100,\ K_{\text{KYC}} + H_{\text{credit}} + B_{\text{tenure}} - F_{\text{flags}}\big)\Big)$$
+  where $K_{\text{KYC}} \in [0, 40]$ (identity & income verification level), $H_{\text{credit}} \in [0, 35]$ (repayment & external credit score tier), $B_{\text{tenure}} \in [0, 25]$ (account age & average balance stability), and $F_{\text{flags}} \ge 0$ (penalties: $-15$ per recent default/chargeback, $-10$ per suspicious security lockout).
+  Risk Tiers and Overdraft Limits ($L_{\max}$) are assigned as follows:
+  * **Low Risk ($T \ge 75$):** Eligible for Current Account with $L_{\max} = \$500.00$ and Savings Account.
+  * **Medium Risk ($50 \le T < 75$):** Eligible for Current Account with capped $L_{\max} = \$200.00$ and Savings Account.
+  * **High Risk ($30 \le T < 50$):** Restricted to Savings Account ($L_{\max} = \$0.00$, $B_{\min} = \$100.00$); Current Account overdraft requests **shall** be rejected with `ERR_RISK_THRESHOLD_EXCEEDED`.
+  * **Critical / Unverified ($T < 30$):** Automated account creation **shall** be blocked (`ERR_KYC_MANUAL_REVIEW_REQUIRED`) and routed to Authorized Bank Staff.
+* **SR-2.2 [Current Account Overdraft Enforcement]:** Any withdrawal, transfer, or payment on an active Current Account **shall** be rejected if $\text{Balance}_{\text{new}} < -L_{\max}$ (where $L_{\max} \in \{200.00, 500.00\}$ per the customer’s Trust Tier).
+* **SR-2.3 [Savings Account Interest & Floor]:** On the last calendar day of each month, the Core Banking Backend **shall** credit monthly interest $I = B \times (r / 12)$ (with $r = 2.5\%$ annually and $B$ as the minimum daily balance for the month). Savings Accounts **shall** enforce $B_{\min} = \$100.00$ and $L_{\max} = \$0.00$.
+* **SR-2.4 [Expected Loss & Net Risk-Adjusted Profit Engine]:** For portfolio governance and overdraft risk monitoring, the Core Banking Backend **shall** calculate per-customer and aggregate **Expected Loss ($EL$)** and **Net Risk-Adjusted Profit ($NRP$)**:
+  $$EL = PD(T) \times EAD \times LGD, \qquad NRP = GP - EL$$
+  where:
+  * $PD(T)$ = Probability of Default by tier ($2\%$ for Low Risk, $10\%$ for Medium Risk, $25\%$ for High Risk, $50\%$ for Critical).
+  * $EAD$ = Exposure at Default (current utilized overdraft $|\min(0, \text{Balance})| + \text{pending unsettled debits}$).
+  * $LGD$ = Loss Given Default ($0.75$ for unsecured overdraft exposure).
+  * $GP$ = Gross Profit generated by the customer over the evaluation period (overdraft interest/fees + merchant/payment fees + net interest spread on deposits).
+  If a customer or risk cohort exhibits $NRP < \$0.00$ for two consecutive billing cycles, the system **shall** automatically suspend overdraft privileges ($L_{\max} \rightarrow \$0.00$) and flag the account in the Admin Risk Report.
+
+### 5.3 Core Transactional Processing & Exception Handling
+All mutating financial requests (`SR-3.1` to `SR-3.5`) **shall** execute inside the **Core Banking Backend** using `SERIALIZABLE` / pessimistic row-level locking (`SELECT ... FOR UPDATE`), require a valid `X-Idempotency-Key` UUID (`24h` deduplication window), and check that account status is `ACTIVE` (rejecting `LOCKED`, `FROZEN`, or `CLOSED` accounts with `ERR_ACCOUNT_STATE_INVALID`).
+
+* **SR-3.1 [Atomic Withdrawal Processing]:**
+  * **Input:** Account ID, Amount $A > \$0.00$ (max 2 decimal places), Idempotency Key.
+  * **Action:** Lock account row; verify daily withdrawal limit ($\le \$2,000.00/\text{day}$) and $(\text{Balance}_{\text{old}} + L_{\max}) \ge A$ (Current) or $(\text{Balance}_{\text{old}} - A) \ge B_{\min}$ (Savings). Deduct $A$, write immutable debit entry, commit.
+  * **Exceptions:** $A \le 0$ or invalid precision $\rightarrow$ `ERR_INVALID_AMOUNT`; limit breached $\rightarrow$ `ERR_DAILY_LIMIT_EXCEEDED`; insufficient funds/floor breach $\rightarrow$ rollback & `ERR_INSUFFICIENT_FUNDS`; duplicate idempotency key $\rightarrow$ return cached original response without re-debiting.
+* **SR-3.2 [Atomic Deposit Processing]:**
+  * **Input:** Account ID, Amount $D > \$0.00$ (max 2 decimal places), Idempotency Key.
+  * **Action:** Lock account row; verify $D \le \$50,000.00$ single-deposit ceiling (else flag AML & require staff verification); compute $\text{Balance}_{\text{new}} = \text{Balance}_{\text{old}} + D$; append credit ledger entry; commit.
+  * **Exceptions:** $D \le 0 \rightarrow$ `ERR_INVALID_DEPOSIT_AMOUNT`; DB write failure $\rightarrow$ full rollback & `ERR_TX_ROLLBACK`.
+* **SR-3.3 [Real-Time Balance & Limit Inquiry]:**
+  * **Input:** Account ID.
+  * **Action:** Backend executes a read-consistent query returning current balance $B$, account type, Trust Tier, effective available funds, and paginated ledger history in $< 1.5\text{s}$.
+  * **Exceptions:** Expired/invalid session $\rightarrow$ `ERR_UNAUTHORIZED_ACCESS`; accessing another user’s account $\rightarrow$ `ERR_FORBIDDEN_RESOURCE` + security audit log.
+* **SR-3.4 [Atomic Monetary Transfer]:**
+  * **Preconditions:** Authenticated `ACTIVE` user; Source and Destination accounts `ACTIVE`; valid idempotency key.
+  * **Input:** Source Account ID, Destination Account ID, Amount $M > \$0.00$, Reference Note, Idempotency Key.
+  * **Action:** Validate $\text{Source} \ne \text{Destination}$; acquire row locks in deterministic sorted Account ID order (preventing deadlocks); verify daily transfer cap ($\le \$5,000.00/\text{day}$; transfers $> \$2,500.00$ require step-up MFA confirmation); verify sufficient funds/floor/overdraft on Source; atomically debit Source ($-M$) and credit Destination ($+M$); append paired double-entry ledger records; commit.
+  * **Exceptions:** Self-transfer $\rightarrow$ `ERR_SELF_TRANSFER_NOT_ALLOWED`; missing/frozen destination $\rightarrow$ `ERR_INVALID_DESTINATION_ACCOUNT`; insufficient balance $\rightarrow$ rollback & `ERR_INSUFFICIENT_FUNDS`; lock contention timeout $\rightarrow$ rollback & `ERR_CONCURRENT_TX_CONFLICT`.
+* **SR-3.5 [Bill & Merchant Payment]:**
+  * **Preconditions:** Authenticated `ACTIVE` user; valid registered Biller/Merchant ID; valid idempotency key.
+  * **Input:** Source Account ID, Merchant/Biller ID, Invoice Reference, Payment Amount $P > \$0.00$, Idempotency Key.
+  * **Action:** Validate merchant registry and balance/overdraft constraints; place an atomic `PENDING_SETTLEMENT` ledger hold on Source for $P + \text{Fee}$; invoke `External Payment Gateway` via TLS 1.3 with a $5\text{-second}$ timeout; on gateway `SETTLED` confirmation, finalize debit and write immutable audit log; on decline or timeout, execute compensating atomic release of hold.
+  * **Exceptions:** Unknown/inactive merchant $\rightarrow$ `ERR_INVALID_MERCHANT`; insufficient funds $\rightarrow$ `ERR_INSUFFICIENT_FUNDS`; gateway declines card/bill $\rightarrow$ release hold & `ERR_PAYMENT_DECLINED`; gateway timeout/5xx $\rightarrow$ release hold (or mark `PENDING_RECONCILIATION` with automated status polling) & return `ERR_PAYMENT_GATEWAY_TIMEOUT`.
 
 ### 4.2 Account Management Logic
 * **SR-2.1 [Current Account Overdraft]:** The system **shall** permit negative balances on Current Accounts up to a pre-configured overdraft limit $L_{\text{max}} = \$500.00$. Any withdrawal that would result in a Current Account balance below $-\$500.00$ **shall** be rejected.
