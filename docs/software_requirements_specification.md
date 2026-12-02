@@ -82,6 +82,17 @@ User requirements specify high-level services and constraints for end-users. Man
   * *Rationale:* Provides regulatory compliance visibility, fraud intervention capability, and quantitative financial risk governance.
 ---
 
+## 4. Domain Requirements
+
+Derived from banking regulations, accounting standards, and operational law rather than user preferences:
+
+* **DR-1 [Fixed-Point Monetary Precision]:** All monetary balances, interest, fees, and transaction amounts **shall** be stored and computed using exact fixed-point decimal arithmetic (`DECIMAL(19,4)` or integer minor units/cents) rounded via Banker’s Rounding (round half to even). IEEE 754 binary floating-point types **shall never** be used for financial calculations.
+* **DR-2 [Double-Entry Conservation]:** Every transfer or payment ledger operation **shall** preserve zero-sum conservation across internal debit/credit ledger legs ($\sum \text{Debits} = \sum \text{Credits}$).
+* **DR-3 [KYC & AML Compliance]:** No Current Account with overdraft privileges **shall** be activated without verified KYC identity documentation, and any single transaction $\ge \$10,000.00$ **shall** automatically generate a regulatory Anti-Money Laundering (AML) audit flag.
+* **DR-4 [Regulatory Audit Retention]:** Immutable financial and security audit records **shall** be retained in tamper-evident append-only storage for a minimum of $7\text{ years}$.
+
+---
+
 ## 4. Detailed System Requirements Specification
 
 System requirements expand user requirements into explicit technical statements detailing exact inputs, outputs, preconditions, postconditions, and exception handling logic.
