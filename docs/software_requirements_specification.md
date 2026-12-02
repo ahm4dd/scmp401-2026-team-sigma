@@ -76,7 +76,10 @@ User requirements specify high-level services and constraints for end-users. Man
 * **UR-7 [Bill & Merchant Payment]:** Authenticated customers **shall** be able to pay registered billers and merchants through an external payment gateway with real-time settlement status, fee transparency, and automatic rollback if settlement fails.
   * *Rationale:* Expands utility from cash holding to everyday commercial and utility payments.
   * *Enhancement:* The system **should** support scheduled recurring bill payments with pre-execution balance alerts.
-
+* **UR-8 [Credential & Account Recovery]:** Customers **shall** be able to securely recover forgotten passwords, replace lost MFA factors using verified backup/identity procedures, and request reactivation of locked or frozen accounts through controlled workflows.
+  * *Rationale:* Ensures legitimate users are not permanently locked out while preventing social-engineering account takeovers.
+* **UR-9 [Admin Oversight, Risk Governance & Transaction Reporting]:** Authorized Bank Staff and Administrators **shall** be able to generate financial, security, and risk-exposure reports—including projected portfolio losses relative to profit—and freeze or unfreeze high-risk accounts.
+  * *Rationale:* Provides regulatory compliance visibility, fraud intervention capability, and quantitative financial risk governance.
 ---
 
 ## 4. Detailed System Requirements Specification
