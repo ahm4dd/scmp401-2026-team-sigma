@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  docs-and-config:
+    name: Docs and config checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate root JSON
+        run: |
+          jq empty package.json
+          jq empty turbo.json
+
+      - name: Validate Docker Compose
+        run: docker compose -f docker-compose.yml config > /dev/null
+
+  detect-workspace:
+    name: Detect initialized workspace
+    runs-on: ubuntu-latest
+    outputs:
+      workspace: ${{ steps.check.outputs.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: check
+        name: Check for API package
+        run: |
+          if [ -f src/apps/api/package.json ]; then
+            echo "workspace=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workspace=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  quality:
+    name: Lint / Typecheck / Build / Test
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: http://localhost:3000/api/v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Dependency rules
+        run: pnpm deps
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test
+
+  e2e:
+    name: API E2E tests
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sigma
+          POSTGRES_PASSWORD: sigma
+          POSTGRES_DB: sigma_bank
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sigma -d sigma_bank"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build database package
+        run: pnpm --filter @workspace/database build
+
+      - name: Apply database schema
+        run: pnpm --filter @workspace/database db:push
+        env:
+          DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+
+      - name: Run E2E tests
+        run: pnpm --filter api test:e2e
+        env:
+          DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: test-secret-key-min-32-characters-long
+          COOKIE_SECRET: test-cookie-secret-min-32-characters-long
+          MFA_ENCRYPTION_KEY: dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=

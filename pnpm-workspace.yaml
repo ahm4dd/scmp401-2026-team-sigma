@@ -1,0 +1,7 @@
+packages:
+  - src/apps/*
+  - src/packages/*
+
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver

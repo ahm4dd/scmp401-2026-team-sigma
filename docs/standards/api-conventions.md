@@ -1,0 +1,266 @@
+# API Conventions, RFC 9457 Errors, Durability & Observability
+
+**Team SIGMA — SCMP 401**
+_Adapted from `oNo500/nestjs-boilerplate` and hardened for the banking SRS._
+
+This is the HTTP contract exposed by `src/apps/api`. Every rule here is enforced by code (guards, interceptors, filters, decorators), not just convention.
+
+---
+
+## 1. URLs, Versioning & Documentation
+
+- Global business prefix: **`/api/v1`**.
+- Operational endpoints: `/health`, `/.well-known/*` (excluded from the prefix).
+- API docs: `/docs` (Scalar), `/swagger` (Swagger UI), `/openapi.yaml` (raw contract).
+- Resource names: plural, lowercase, kebab-case.
+  - `/api/v1/accounts/me`
+  - `/api/v1/transfers`
+  - `/api/v1/transactions/history`
+  - `/api/v1/admin/accounts/:id/status`
+- Sub-resources use nested paths: `POST /api/v1/accounts/:id/freeze`, not `/accounts/freeze/:id`.
+- Methods: `GET` read, `POST` create/action, `PATCH` partial update, `PUT` rare full replacement, `DELETE` remove.
+
+No ad-hoc URL versioning. Breaking changes require a coordinated OpenAPI/type regeneration and a migration note.
+
+---
+
+## 2. Response Envelope
+
+Follow the boilerplate's Google API Design style.
+
+### Single resource — bare object
+
+```json
+{
+  "id": "acc_123",
+  "accountNumber": "SIGMA-000001",
+  "balance": "1250.0000",
+  "availableBalance": "1750.0000",
+  "status": "ACTIVE"
+}
+```
+
+### Collection — `{ object: "list", data, ... }`
+
+```json
+{
+  "object": "list",
+  "data": [],
+  "page": 1,
+  "pageSize": 20,
+  "total": 137,
+  "hasMore": true
+}
+```
+
+Cursor pagination is allowed for append-only collections:
+
+```json
+{
+  "object": "list",
+  "data": [],
+  "nextCursor": "eyJpZCI6Li4ufQ",
+  "hasMore": true
+}
+```
+
+Cursors are opaque base64 strings. Never parse them client-side.
+
+Use `@UseEnvelope()` only for streaming, file downloads, or third-party webhook responses.
+
+---
+
+## 3. Errors: RFC 9457 Problem Details
+
+All `4xx`/`5xx` responses use `Content-Type: application/problem+json`, produced by `ProblemDetailsFilter`:
+
+```json
+{
+  "type": "https://bank.sigma.local/problems/ERR_INSUFFICIENT_FUNDS",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "Available balance and overdraft limit are insufficient.",
+  "instance": "/api/v1/transfers",
+  "errorCode": "ERR_INSUFFICIENT_FUNDS",
+  "requestId": "req_01H...",
+  "timestamp": "2026-12-09T00:00:00.000Z",
+  "errors": [
+    {
+      "field": "amount",
+      "pointer": "/amount",
+      "code": "DECIMAL_PLACES",
+      "message": "amount must have at most 2 decimal places"
+    }
+  ]
+}
+```
+
+Field meanings:
+
+- `type` — stable URI identifier for the error class (not a live URL).
+- `title` — short human-readable class name.
+- `status` — HTTP status code.
+- `instance` — request URI.
+- `errorCode` — canonical `ERR_*` value defined by the SRS; S3-02 (`#20`) freezes the shared catalog.
+- `detail` — safe explanation; never SQL, stack traces, or account-existence leaks.
+- `requestId` — matches the `X-Request-Id` response header and logs.
+- `errors[]` — only for validation failures; `pointer` is RFC 6901 JSON Pointer.
+
+The S3-02 frozen catalog is the only source of error codes once it lands. Until then, use SRS-defined codes and do not invent `ERR_*` strings in controllers.
+
+---
+
+## 4. DTO Validation
+
+- NestJS DTOs use **class-validator** + class-transformer, with `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`.
+- Validation failures return `422 ERR_VALIDATION_FAILED` with `errors[]`.
+- Every DTO property has `@ApiProperty({ description, example, type })`; every controller method has `@ApiOperation({ summary })`.
+- Zod is used for **frontend forms** and **environment schemas**, not as the Nest DTO layer.
+
+Money fields are accepted as strings with at most two decimal places and normalized to `numeric(19,4)` server-side.
+
+---
+
+## 5. Authentication, Sessions & RBAC
+
+### Token transport
+
+- JWT access token in an `HttpOnly; Secure; SameSite=Strict` cookie.
+- 15-minute idle TTL.
+- Refresh flow, if used, rotates tokens and stores a hashed refresh token server-side.
+- No tokens in `localStorage`, `sessionStorage`, query strings, or response bodies.
+- Redis JTI revocation list checked on every authenticated request.
+- Revoke all sessions on logout, password reset (`SR-1.3`), MFA reset, and account freeze/unfreeze (`SR-4.4`).
+
+### CSRF
+
+Cookie-authenticated unsafe methods require CSRF protection (double-submit token or equivalent). `SameSite=Strict` is necessary but not sufficient. The SPA reads the CSRF token from a non-HttpOnly cookie or response header and echoes it in `X-CSRF-Token`. Invalid CSRF → `403 ERR_CSRF_INVALID`.
+
+### Roles
+
+- `CUSTOMER`
+- `BANK_STAFF`
+- `ADMIN_AUDITOR`
+
+Use `@Roles(...)` + `RolesGuard`. Every endpoint is protected by default; opt out with `@Public()`. Customers must never reach reporting, export, or account-freeze endpoints (`403 ERR_FORBIDDEN_ROLE`).
+
+### Step-up MFA
+
+Transfers above `$2,500` and recovery-sensitive actions require a fresh step-up proof. A boolean request field is not sufficient; use a short-lived, server-verified step-up token/challenge.
+
+---
+
+## 6. Idempotency
+
+Required for deposits, withdrawals, transfers, and payments.
+
+```http
+POST /api/v1/transfers
+X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
+Content-Type: application/json
+```
+
+Rules:
+
+1. Key must be a UUID v4. Missing/malformed → `400 ERR_IDEMPOTENCY_KEY_INVALID`.
+2. Compute `SHA-256(JSON.stringify(request.body))`.
+3. Insert `(user_id, method, path, idempotency_key, request_hash, response_status, response_body, expires_at)` into `ledger_schema` **inside the financial transaction**.
+4. Unique constraint on `(user_id, method, path, idempotency_key)` prevents concurrent double-execution.
+5. Same key + same hash → replay the stored status/body, add `Idempotent-Replayed: true`.
+6. Same key + different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`.
+7. Window: 24 hours. Expired rows are cleaned up by a scheduled job.
+
+Redis may cache responses, but the database row is the source of truth.
+
+---
+
+## 7. Optimistic Locking: `ETag` / `If-Match`
+
+For non-ledger mutations (admin freeze/unfreeze, profile/settings):
+
+1. `GET` returns a **strong** `ETag: "v<version>"`.
+2. `PATCH`/mutation requires `If-Match: "v<expectedVersion>"`. RFC 9110 requires strong comparison for `If-Match`, so do not use the weak `W/` prefix.
+3. Update with `WHERE id = :id AND version = :expectedVersion`.
+4. Zero rows matched → `412 ERR_PRECONDITION_FAILED`.
+5. Missing `If-Match` → `428 ERR_PRECONDITION_REQUIRED`.
+6. Success returns the new `ETag`.
+
+Business-set ETags from versioned aggregates are preserved; `If-None-Match` supports `304 Not Modified`.
+
+---
+
+## 8. Pagination and Queries
+
+- `page` — 1-based, offset mode.
+- `pageSize` — default 20, max 100.
+- `cursor` — opaque, cursor mode for large/append-only collections.
+- Each module owns its query DTO (`status`, `from`, `to`, `sort`, `q`, ...). Document every filter with `@ApiProperty({ description })`.
+- Report date ranges that are invalid → `422 ERR_INVALID_DATE_RANGE`.
+
+---
+
+## 9. OpenAPI and Generated Types
+
+The contract is committed at `docs/ui-ux/openapi.yaml`.
+
+Recommended workflow:
+
+1. NestJS Swagger decorators define the API.
+2. Export the generated spec to `docs/ui-ux/openapi.yaml`.
+3. `@workspace/api-types` runs `openapi-typescript` against the committed file.
+4. Add a CI drift check (S3-13/S3-19) that fails if the generated spec or `api-types` differ from what is committed.
+
+```bash
+pnpm --filter @workspace/api-types api:gen
+```
+
+Never hand-write request/response types in `src/apps/web`. Import `components['schemas'][...]` from `@workspace/api-types`.
+
+---
+
+## 10. Logging, Correlation & PII
+
+- `RequestContextMiddleware` generates/propagates `X-Request-Id` in `AsyncLocalStorage`.
+- `nestjs-pino` emits structured JSON; HTTP logging is allowlisted to `/api/*`.
+- Redact at the logger level: `password`, `passwordHash`, `newPassword`, `mfaSecret`, `otp`, `totp`, `resetToken`, `backupCodes`, `authorization`, `cookie`, `set-cookie`.
+- Propagate `requestId` to outbound gateway calls.
+- Never log raw request bodies for auth, recovery, or payment endpoints.
+
+---
+
+## 11. Audit and Domain Events
+
+Write operations emit domain events. The transactional outbox persists the event in the same transaction as the financial mutation, then the worker appends a SHA-256 hash-chained audit entry.
+
+Audit shape:
+
+```ts
+{
+  action: 'transfer.completed' | 'auth.login' | 'account.frozen',
+  actorId?: string,
+  role?: 'CUSTOMER' | 'BANK_STAFF' | 'ADMIN_AUDITOR',
+  accountId?: string,
+  resourceType?: string,
+  resourceId?: string,
+  before?: object,
+  after?: object,
+  amount?: string,
+  outcome: 'SUCCESS' | 'FAILURE',
+  requestId: string,
+  occurredAt: Date
+}
+```
+
+Never update or delete audit rows. `role_audit_writer` has `INSERT`/`SELECT` only.
+
+---
+
+## 12. Quick Reference
+
+- New list endpoint → `OffsetListResponseDto` / `CursorListResponseDto`; envelope handled by the interceptor.
+- New error condition → add a canonical `ERR_*` code, throw `ProblemException`, let the filter format it.
+- New retryable financial mutation → `X-Idempotency-Key` + DB unique row + payload hash.
+- New versioned resource → aggregate `version`, `ETag`, `If-Match`.
+- New audited action → domain event + outbox event + audit listener.
+- New role → update the PostgreSQL enum and generated types; do not hand-write role strings.
+- New endpoint → add OpenAPI decorators and regenerate `@workspace/api-types`.

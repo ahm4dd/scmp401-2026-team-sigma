@@ -1,0 +1,408 @@
+# Contributing, Setup, Testing & Git Workflow
+
+**Team SIGMA — SCMP 401**
+_Adapted from `oNo500/nestjs-boilerplate`'s contributor guide and the Team SIGMA SRS._
+
+This is the practical runbook for humans and AI agents. Architecture rules live in [`architecture.md`](./architecture.md); HTTP rules live in [`api-conventions.md`](./api-conventions.md). This file covers how to set up, change, verify, and merge code.
+
+---
+
+## 1. Current Repository State
+
+`/src/`, `/tests/`, `/docs/ui-ux/`, and `/docs/database/` contain empty `.gitkeep` placeholders. Application code, contracts, and suites are deferred to **`S3-19`** (scaffold), **`S3-11`** (SQL), **`S3-13`** (OpenAPI), and **`S3-24`** (RTM suites). The repository currently contains:
+
+- requirements, architecture diagrams, and standards;
+- root pnpm/Turborepo/oxlint/oxfmt tooling;
+- Docker Compose for PostgreSQL 16 and Redis 7;
+- the local, untracked `nestjs-boilerplate/` reference clone.
+
+The root `pnpm install` installs only root tooling. Workspace commands such as `pnpm dev`, `pnpm build`, and `pnpm test` become meaningful after `S3-19` creates `src/apps/*` and `src/packages/*`.
+
+Until then:
+
+```bash
+docker compose up -d
+pnpm install
+pnpm lint          # validates available root tooling
+pnpm format:check
+```
+
+If a workspace task reports `No tasks were executed` or `No packages found`, that is expected before `S3-19`; record it in the PR rather than inventing packages.
+
+---
+
+## 2. Prerequisites
+
+- **Node.js 22** (`lts/jod`; see `.nvmrc`)
+- **pnpm 10.32.1** (see `packageManager` in `package.json`)
+- **Docker** with Compose v2
+- **Git** with your own name and email configured
+- No global PostgreSQL or Redis required; use Docker Compose
+
+```bash
+node --version    # v22.x
+pnpm --version    # 10.32.x
+docker --version
+docker compose version
+```
+
+Enable pnpm through Corepack if needed:
+
+```bash
+corepack enable
+corepack prepare pnpm@10.32.1 --activate
+```
+
+---
+
+## 3. First-Time Setup
+
+```bash
+# 1. Clone and enter the repository
+git clone <repo-url> scmp401-2026-team-sigma
+cd scmp401-2026-team-sigma
+
+# 2. Start infrastructure
+docker compose up -d
+
+# 3. Copy environment variables
+cp .env.example .env
+
+# 4. Install root/workspace dependencies
+pnpm install
+
+# 5. After S3-19: migrate and seed
+pnpm db:migrate
+pnpm db:seed
+
+# 6. After S3-19: run the apps
+pnpm dev
+```
+
+Expected local endpoints after `S3-19`:
+
+| Service           | URL                                                 |
+| :---------------- | :-------------------------------------------------- |
+| API               | `http://localhost:3000/api/v1`                      |
+| Swagger / OpenAPI | `http://localhost:3000/swagger`, `/openapi.yaml`    |
+| Web SPA           | `http://localhost:8080`                             |
+| PostgreSQL        | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
+| Redis             | `localhost:6379`                                    |
+
+**Never commit `.env`.** It is ignored. Use `.env.example` as the documented template.
+
+### Seeded demo accounts (after `S3-19`)
+
+The seed must create:
+
+- **Low-Risk Alice** — Current Account with `$500` overdraft;
+- **High-Risk Bob** — Current Account with `$0` overdraft and a Savings Account with `$100` minimum;
+- **Admin Auditor** — `ADMIN_AUDITOR` role for reporting and freeze/unfreeze.
+
+Do not invent production-like credentials in documentation. The seed script prints the local-only values.
+
+---
+
+## 4. Repository Layout
+
+```text
+scmp401-2026-team-sigma/
+├── AGENTS.md / CLAUDE.md
+├── package.json / pnpm-workspace.yaml / turbo.json
+├── docker-compose.yml / .env.example
+├── .claude/rules/                  # path-scoped AI rules
+├── .github/workflows/ci.yml
+├── docs/
+│   ├── software_requirements_specification.md
+│   ├── architecture/
+│   ├── standards/
+│   ├── ui-ux/openapi.yaml          # S3-13
+│   └── database/schema.sql         # S3-11
+├── src/                            # placeholder; scaffold in S3-19
+│   ├── apps/api/
+│   ├── apps/web/
+│   └── packages/{database,api-types,ui}/
+├── tests/                          # placeholder; suites in S3-24
+└── nestjs-boilerplate/             # local reference only; gitignored
+```
+
+---
+
+## 5. Common Commands
+
+```bash
+# Infrastructure
+docker compose up -d
+docker compose down
+docker compose logs -f postgres
+
+# Workspace
+pnpm install
+pnpm dev
+pnpm build
+pnpm lint
+pnpm lint:fix
+pnpm format
+pnpm format:check
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+pnpm deps
+
+# Database
+pnpm db:generate
+pnpm db:migrate
+pnpm db:push
+pnpm db:seed
+
+# API types
+pnpm api:types
+```
+
+Task-specific equivalents:
+
+```bash
+pnpm --filter api test
+pnpm --filter @workspace/database db:generate
+pnpm --filter @workspace/api-types api:gen
+```
+
+---
+
+## 6. Development Workflows
+
+### 6.1 Add or change an API module
+
+1. Read the SRS requirement and the relevant rule.
+2. Decide whether the context needs full DDD (see [`architecture.md`](./architecture.md) §3.2).
+3. Create only the layers the context needs.
+4. Add class-validator DTOs and Swagger decorators.
+5. Add a `ProblemException` with a canonical `ERR_*` code for new failure paths.
+6. Add unit tests for domain/application logic and an E2E test for the route.
+7. Regenerate OpenAPI and `@workspace/api-types` if the contract changed.
+
+Controllers must stay thin: guards, decorators, one use-case call, response mapping. No business rules.
+
+### 6.2 Change the database schema
+
+1. Update the Drizzle schema in `src/packages/database/src/schemas/`.
+2. Run `pnpm db:generate`; review the generated SQL.
+3. Run `pnpm db:migrate` against local PostgreSQL.
+4. Update seeds if needed.
+5. Export the human-readable DDL to `docs/database/schema.sql` when the issue requires it.
+6. Add or update repository E2E tests.
+
+Never hand-edit a generated migration. Never query another module's schema directly.
+
+### 6.3 Sync API types
+
+```bash
+# After changing controllers/DTOs and regenerating the spec
+pnpm --filter @workspace/api-types api:gen
+```
+
+If the generated types differ, commit both the OpenAPI document and the generated package output. Do not hand-edit `@workspace/api-types`.
+
+### 6.4 Add a web feature
+
+1. Create `src/apps/web/src/features/<feature>/`.
+2. Add a Zod form schema for any forms.
+3. Add TanStack Query hooks using `@workspace/api-types`.
+4. Add the route in `app/` and the path in `config/app-paths.ts`.
+5. Wrap staff/admin controls in `<RoleGate>`.
+6. Add Testing Library tests and MSW handlers.
+7. Attach `X-Idempotency-Key` to financial mutations; disable submit while pending.
+
+No mock balances, no token storage, no direct database access.
+
+### 6.5 Add a UI primitive
+
+```bash
+pnpm --dir src/packages/ui dlx shadcn@latest add <component>
+```
+
+- Components live in `src/packages/ui/src/components/`.
+- Base UI uses the `render` prop, not Radix's `asChild`.
+- Preserve accessibility behavior; do not strip focus management.
+- Add a component test for keyboard interaction when behavior changes.
+
+### 6.6 Add a canonical error code
+
+The canonical `ERR_*` catalog is frozen by **S3-02 (`#20`)**. Until that issue closes, the SRS is the authority and new codes require issue-level approval.
+
+1. Confirm the condition is not already covered.
+2. Add the code to the S3-02 error-catalog contract (or record it on `#20` until the frozen file exists).
+3. Add it to the TypeScript `ErrorCode` enum/constant.
+4. Map the default HTTP status.
+5. Throw `ProblemException` from application/domain code.
+6. Add a test asserting the code and status.
+7. Document it in OpenAPI if it is part of a public route contract.
+8. Mirror it in `.claude/rules/06-banking-invariants-and-error-codes.md` after S3-02 freezes the catalog.
+
+No ad-hoc strings in controllers or services.
+
+---
+
+## 7. Testing
+
+### 7.1 Test layers
+
+| Layer                     | Location                     | Tool                                 | Notes                                           |
+| :------------------------ | :--------------------------- | :----------------------------------- | :---------------------------------------------- |
+| Domain/application unit   | Colocated `*.spec.ts`        | Vitest                               | Instantiate domain objects directly; mock ports |
+| Controller/repository E2E | `*.e2e-spec.ts`              | Vitest + Supertest + real PostgreSQL | No mocked DB for ledger tests                   |
+| SRS RTM / concurrency     | `/tests/<SuiteName>.spec.ts` | Vitest + real PostgreSQL             | Names map 1:1 to SRS §8                         |
+
+`src/apps/api/vitest.e2e.config.ts` must include `../../tests/**/*.spec.ts`, so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL (`DATABASE_URL`) and Redis (`REDIS_URL`); keep `vitest.config.ts` unit tests database-free.
+
+### 7.2 Mandatory RTM suites
+
+Keep these names:
+
+1. `AuthenticationLogic.spec.ts`
+2. `AccountCreationAndRisk.spec.ts`
+3. `BalanceInquiry.spec.ts`
+4. `DepositAtomic.spec.ts`
+5. `WithdrawalAtomic.spec.ts`
+6. `TransferAtomic.spec.ts`
+7. `PaymentGatewayAtomic.spec.ts`
+8. `CredentialRecovery.spec.ts`
+9. `AdminRiskReporting.spec.ts`
+10. `SecurityAndResilience.spec.ts`
+
+The concurrency proof is non-negotiable: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft must produce exactly one `200`, one `422`, and a final balance of `-$200.0000`.
+
+### 7.3 Test rules
+
+- Arrange → Act → Assert.
+- No `test.skip`, no hard-coded sleeps.
+- Use deterministic polling or call the outbox worker method directly.
+- Domain math needs boundary cases: `$500.00` vs `$500.01`, `$100.00` vs `$99.99`, `$2,500.00` vs `$2,500.01`.
+- Minimum **85%** line/branch coverage across `*/domain/` and `*/application/`.
+
+---
+
+## 8. Quality Gates
+
+Run before every PR:
+
+```bash
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm test
+```
+
+Once the workspace exists, also run:
+
+```bash
+pnpm deps        # dependency-cruiser boundary rules
+pnpm test:e2e    # when the change touches HTTP, DB, or auth
+```
+
+CI runs the same commands. A red pipeline blocks merge.
+
+---
+
+## 9. Git Workflow
+
+### Branches
+
+- `main` — milestone releases only; protected.
+- `develop` — integration; protected.
+- `feature/<scope>-<topic>`, `fix/<scope>-<topic>`, `docs/<scope>-<topic>`, `test/<scope>-<topic>`, `chore/<scope>-<topic>`.
+
+Never push directly to `main` or `develop`.
+
+### Commits
+
+```text
+<type>(<scope>): <imperative lowercase summary>
+```
+
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`.
+- Scopes: `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`.
+- Max 72 characters, no trailing period.
+- Body explains **why**, formulas/constraints, and affected files.
+- Footer: `Closes #<issue>`; add `Co-authored-by:` only when appropriate.
+
+Each teammate commits from their own Git identity, even when an AI agent assisted.
+
+### Pull requests
+
+Every PR into `develop` must:
+
+- link the issue with `Closes #<issue>`;
+- list the SRS requirement and RTM suite;
+- pass CI;
+- include screenshots for UI changes;
+- receive approval from the ScrumMaster or a System Architect.
+
+PRs into `main` come from `develop` only.
+
+---
+
+## 10. Agent Workflow
+
+Use the four gates:
+
+1. **Plan** — read `AGENTS.md`, the SRS section, the relevant standard/rule, and the issue.
+2. **Reference** — inspect `nestjs-boilerplate/` for patterns, but apply the Sigma overrides.
+3. **Diff** — list exact files; touch only the assigned issue's files.
+4. **Verify** — run the quality gates and report the results.
+
+Boundary enforcement is mechanical:
+
+- `oxlint` catches restricted imports and style issues.
+- `dependency-cruiser` (after `S3-19`) enforces package/layer dependency direction.
+- Code review rejects cross-context repository imports and `any`/`@ts-ignore`.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom                                                                        | Fix                                                                                                                                                             |
+| :----------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm` not found                                                               | `corepack enable && corepack prepare pnpm@10.32.1 --activate`                                                                                                   |
+| Install fails because `@darraghor/eslint-plugin-nestjs-typed` requires Node 24 | The root `pnpm.overrides` pins `7.2.5`, the last Node-22-compatible release. Keep Node 22; remove the override only when the project baseline moves to Node 24. |
+| `docker compose up` port conflict                                              | Stop the local PostgreSQL/Redis using ports 5432/6379, or change the host port mapping                                                                          |
+| `ECONNREFUSED 5432`                                                            | `docker compose ps`; wait for the PostgreSQL health check                                                                                                       |
+| `428 ERR_PRECONDITION_REQUIRED`                                                | Send `If-Match` from the latest `GET`                                                                                                                           |
+| `412 ERR_PRECONDITION_FAILED`                                                  | Refresh the resource; the version is stale                                                                                                                      |
+| `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`                                         | Use a new `X-Idempotency-Key` for a different payload                                                                                                           |
+| `409 ERR_CONCURRENT_TX_CONFLICT`                                               | Expected under stress; retry with the same idempotency key                                                                                                      |
+| API types out of sync                                                          | Regenerate OpenAPI, then `pnpm --filter @workspace/api-types api:gen`                                                                                           |
+| `domain/` import lint error                                                    | Move the infrastructure call behind a port                                                                                                                      |
+| Migration drift                                                                | Reset the local DB, re-run migrations, and regenerate; never hand-edit history                                                                                  |
+
+---
+
+## 12. Definition of Done
+
+- [ ] SRS requirement and issue scope satisfied.
+- [ ] Architecture, API, and banking invariants respected.
+- [ ] Unit/E2E/concurrency tests added or updated.
+- [ ] No secrets, PII, or raw credentials in logs/errors.
+- [ ] Idempotency, ETag, RBAC, and audit added where relevant.
+- [ ] OpenAPI and generated types updated if the contract changed.
+- [ ] Migration committed and database package rebuilt if the schema changed.
+- [ ] `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` pass.
+- [ ] PR links `Closes #<issue>` and documents verification.
+
+---
+
+## 13. Reference vs. Team SIGMA
+
+The local `nestjs-boilerplate/` clone is a reference, not a dependency. Do **not** import from it, vendor it, or copy its defaults where they conflict with Team SIGMA:
+
+- API prefix `/api` → **`/api/v1`**
+- Bearer JWT → **HttpOnly cookie + CSRF**
+- `Idempotency-Key` + Redis → **`X-Idempotency-Key` + DB unique constraint**
+- 422 idempotency conflict → **`409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`**
+- `code` / `request_id` → **`errorCode` / `requestId`**
+- single `public` schema → **five `pgSchema` schemas**
+- post-commit audit listeners → **transactional outbox + SHA-256 chain**
+- Next.js admin → **Vite + React 19 SPA**
+- `master` / `feat/*` → **`main` / `develop` / `feature/*`**
+
+When in doubt, the SRS and `docs/standards/` win.
