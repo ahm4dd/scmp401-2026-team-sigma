@@ -3,7 +3,7 @@
 **Team SIGMA — SCMP 401**
 _Defense Q&A justification guide. Aligned with `oNo500/nestjs-boilerplate`, the SRS v2.1, and the Milestone 2 architecture specification._
 
-This document records **why** each major technology was selected and **why the alternatives were rejected**. When a choice changes, add a dated entry here before changing the code.
+This document records **why** each major technology was selected and **why the alternatives were rejected**. When a choice changes, write an ADR in [`../adr/`](../adr/README.md) before changing the code (see §15).
 
 ---
 
@@ -58,11 +58,11 @@ Major versions are pinned by the workspace manifests and exact resolutions live 
 
 **Context.** The SRS requires module isolation, least privilege, and a tamper-evident audit trail.
 
-**Decision.** Use `auth_schema`, `accounts_schema`, `ledger_schema`, `risk_schema`, and `audit_schema`, each owned by a schema-scoped role.
+**Decision.** Use `auth_schema`, `accounts_schema`, `ledger_schema`, `risk_schema`, and `audit_schema`, each owned by one module. The role model (one runtime role with append-only grants, a read-only reporting role, and code-enforced module ownership) is refined in [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md), because one ACID transfer cannot span several per-module login roles.
 
 **Why.**
 
-- A compromised or buggy module cannot read another module's tables by accident.
+- A buggy module cannot import another module's tables (dependency-cruiser on per-schema package subpaths).
 - Reporting gets read-only views, not broad table access.
 - Audit writes can be restricted to `INSERT`/`SELECT`.
 - Schema ownership is visible in code review and ERDs.
@@ -290,19 +290,15 @@ Major versions are pinned by the workspace manifests and exact resolutions live 
 
 ---
 
-## 15. Decision Record Template
+## 15. Changing a Decision
 
-When proposing a change, add:
+This document is the baseline record of the original stack. New and changed decisions are recorded as architecture decision records in [`../adr/`](../adr/README.md), using the template there. Do not change a major technology, schema layout, or security control without an accepted ADR.
 
-```markdown
-### YYYY-MM-DD — Title
+Decisions refined since this baseline:
 
-**Status:** proposed | accepted | superseded
-**Context:** ...
-**Decision:** ...
-**Alternatives:** ...
-**Consequences:** ...
-**Approver:** ScrumMaster or System Architect
-```
-
-Do not change a major technology, schema layout, or security control without an accepted entry.
+- Error model and catalog — [ADR 0002](../adr/0002-error-model-and-error-codes.md)
+- Database roles and schema isolation (refines §3) — [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)
+- Idempotency processing — [ADR 0004](../adr/0004-idempotency-processing.md)
+- Outbox worker: database polling, not BullMQ (refines §13) — [ADR 0005](../adr/0005-outbox-worker-and-audit-hash-chain.md)
+- Money arithmetic — [ADR 0006](../adr/0006-money-arithmetic.md)
+- Concurrency control for ledger writes — [ADR 0007](../adr/0007-concurrency-control-for-ledger-writes.md)

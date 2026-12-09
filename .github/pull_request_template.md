@@ -32,8 +32,11 @@ Fill out every section. Empty or placeholder PRs will be sent back for an update
 <!-- Link the SRS requirement(s) and RTM suite(s) this PR implements or verifies. -->
 
 - SRS:
+- ADR(s):
 - RTM suite:
-- Issue: `Closes #<issue>`
+- Issue: Closes #
+
+<!-- CI fails if "Closes #<number>" is missing for PRs into develop. -->
 
 ## Changes
 
@@ -50,8 +53,20 @@ Fill out every section. Empty or placeholder PRs will be sent back for an update
 - [ ] `pnpm test`
 - [ ] Database schema changed -> `@workspace/database` rebuilt and migration committed
 - [ ] Backend API changed -> `docs/ui-ux/openapi.yaml` updated and `@workspace/api-types` regenerated
+- [ ] `pnpm deps` (after S3-19)
+- [ ] `pnpm test:e2e` (HTTP, DB, auth, or money changes)
+- [ ] Database schema changed -> `@workspace/database` rebuilt and migration committed
+- [ ] Backend API changed -> `docs/ui-ux/openapi.yaml` updated and `@workspace/api-types` regenerated
 - [ ] Concurrency-sensitive change -> race test added or updated
-- [ ] Money/risk formula changed -> `Money`/domain tests updated
+- [ ] Money/risk formula changed -> `Money`/domain tests updated with boundary cases
+
+## Standards Checklist
+
+- [ ] Only files owned by the linked issue are changed
+- [ ] Business errors use `DomainError` with a code from ADR 0002; no new `ERR_*` invented
+- [ ] Convention changed -> rule in `.claude/rules/` and guide in `docs/standards/` updated together
+- [ ] Decision meets the ADR criteria -> ADR added or updated in `docs/adr/`
+- [ ] Contradiction between documents found -> reported here, not silently resolved
 
 ## Security Checklist
 
@@ -59,6 +74,11 @@ Fill out every section. Empty or placeholder PRs will be sent back for an update
 - [ ] New endpoint has authentication, RBAC, and DTO validation
 - [ ] Financial mutation has idempotency and transaction coverage
 - [ ] No cross-module schema or repository access added
+
+## AI Assistance
+
+- [ ] No AI assistance
+- [ ] AI-assisted (tool: \_\_\_\_). I reviewed every line, ran the checks above, and take ownership of this change.
 
 ## Breaking Changes
 

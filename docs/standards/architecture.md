@@ -68,14 +68,18 @@ src/
 
 ```text
 src/apps/api/src/
-├── app/              # framework glue: config, database module, filters, interceptors, logger
+├── app/              # framework glue: config, database, errors (ProblemException), filters, interceptors, guards, logger
 ├── modules/          # bounded contexts, one per business capability
 └── shared-kernel/    # cross-context contracts only
+    ├── domain/         # BaseAggregateRoot, DomainEvent, DomainError, ErrorCode, Money, Role
+    ├── application/    # cross-context port interfaces + Symbol tokens
+    └── infrastructure/ # problem-details/pagination DTOs, @Public, @Roles, @Idempotent
 ```
 
-- `app/` holds no business semantics.
+- `app/` holds no business semantics and never imports `modules/`.
 - `modules/` is the business surface. Contexts never import each other's implementations.
-- `shared-kernel/` holds base classes, generic DTOs, port interfaces, and canonical error codes. It has no concrete business rules.
+- `shared-kernel/` holds base classes, generic DTOs, port interfaces, `DomainError`/`ErrorCode`, and `Money`. It has no context-specific business rules. Admission and eviction rules are in Rule 01.
+- Contexts grow through four progressive-layering stages (Rule 01); the Full DDD contexts below are pre-approved for stage 4.
 
 ### 3.2 Opt-in DDD
 
@@ -123,26 +127,31 @@ presentation → application/services → application/ports ← infrastructure
                     domain (optional)
 ```
 
-- `domain/` imports only pure TypeScript and `decimal.js`.
+- `domain/` imports only its own domain, `shared-kernel/domain/`, and `decimal.js`.
 - `application/services/` injects ports, never Drizzle clients.
-- `infrastructure/` implements ports; it makes no business decisions.
-- `presentation/` is a thin HTTP adapter with class-validator DTOs and Swagger decorators.
+- `infrastructure/` implements ports and translates driver errors (SQLSTATE) into `DomainError`; it makes no business decisions.
+- `presentation/` is a thin HTTP adapter with class-validator DTOs, Swagger decorators, and response DTOs.
+- Business rules throw `DomainError`; only the HTTP layer throws `ProblemException` ([ADR 0002](../adr/0002-error-model-and-error-codes.md)).
 
 ### 3.4 Request lifecycle
 
 ```text
 HTTP request
-  ├── 1. RequestContextMiddleware  ──► X-Request-Id (AsyncLocalStorage)
-  ├── 2. ThrottlerGuard (Redis)    ──► /auth/* 5 req/min; API 100 req/min
-  ├── 3. JwtAuthGuard & RolesGuard ──► HttpOnly cookie, Redis JTI, RBAC
-  ├── 4. CSRF guard                ──► cookie-authenticated mutations
-  ├── 5. IdempotencyInterceptor    ──► X-Idempotency-Key + payload hash
-  ├── 6. ValidationPipe            ──► class-validator DTOs, whitelist, forbidNonWhitelisted
-  ├── 7. Controller                ──► extract headers/ETag, call one use case
-  ├── 8. Service + Domain + Drizzle ──► ACID transaction, ordered FOR UPDATE, outbox insert
-  ├── 9. Outbox worker             ──► SHA-256 chained audit + notifications
-  └── 10. ProblemDetailsFilter     ──► RFC 9457 problem+json + PII-safe logs
+  ├── 1. RequestContextMiddleware   ──► X-Request-Id (AsyncLocalStorage)
+  ├── 2. helmet + CORS allowlist    ──► security headers, credentials: true
+  ├── 3. ThrottlerGuard (Redis)     ──► /auth/login, /auth/recover 5 req/min; API 100 req/min
+  ├── 4. JwtAuthGuard & RolesGuard  ──► HttpOnly cookie, Redis session/JTI (15-min idle), RBAC
+  ├── 5. CsrfGuard                  ──► double-submit token on unsafe methods
+  ├── 6. IdempotencyInterceptor     ──► key format, RFC 8785 hash, replay of committed records
+  ├── 7. ValidationPipe             ──► class-validator DTOs, whitelist, forbidNonWhitelisted
+  ├── 8. Controller                 ──► extract headers/ETag, call one use case
+  ├── 9. Use case + UnitOfWork      ──► one transaction: lock_timeout, ordered FOR UPDATE,
+  │                                     balances, journal, idempotency row, outbox row
+  ├── 10. ProblemDetailsFilter      ──► RFC 9457 problem+json + PII-safe logs
+  └── async: Outbox worker          ──► SHA-256 chained audit + notifications
 ```
+
+The idempotency record is written inside step 9's transaction; the interceptor only validates, hashes, and replays already-committed results ([ADR 0004](../adr/0004-idempotency-processing.md)). Locking follows [ADR 0007](../adr/0007-concurrency-control-for-ledger-writes.md).
 
 ### 3.5 Database schemas and roles
 
@@ -152,17 +161,17 @@ HTTP request
 | `accounts_schema` | `accounts` | accounts, balances, overdraft/floor configuration                  |
 | `ledger_schema`   | `accounts` | ledger transactions, double-entry journal, idempotency keys, holds |
 | `risk_schema`     | `risk`     | trust profiles, risk evaluations, EL/NRP snapshots                 |
-| `audit_schema`    | `outbox`   | hash-chained audit entries, login logs                             |
+| `audit_schema`    | `outbox`   | hash-chained audit entries, login logs, `outbox_events`            |
 
 `accounts` is the **Accounts & Ledger** context and owns both `accounts_schema` and `ledger_schema`. `transfers` and `payments` orchestrate through exported `UnitOfWork`/`AccountLedgerPort` contracts; they do not query either schema directly. This preserves schema ownership while keeping the transfer in one ACID transaction.
 
-Least-privilege roles:
+Database roles ([ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)):
 
-- `role_auth` → `auth_schema`
-- `role_accounts` → `accounts_schema` + `ledger_schema`
-- `role_risk` → `risk_schema`
-- `role_reporting` → read-only reporting views
-- `role_audit_writer` → `INSERT`/`SELECT` only on `audit_schema`
+- `sigma_migrator` → owns schemas; runs migrations and seeds only
+- `sigma_app` → the API and outbox worker; `SELECT`/`INSERT` only on journal and audit tables (`UPDATE`, `DELETE`, `TRUNCATE` revoked)
+- `sigma_reporting` → `SELECT` on reporting views through a separate read-only pool
+
+A single transaction cannot switch between per-module login roles, so module ownership is enforced in code: `@workspace/database` exposes one subpath per schema, and dependency-cruiser allows only the owning module's `infrastructure/` to import it. The architecture specification's `role_*` names describe this logical ownership.
 
 No module may query another module's schema directly. Cross-context access goes through a port or an event.
 
@@ -171,12 +180,12 @@ No module may query another module's schema directly. Cross-context access goes 
 The outbox replaces the boilerplate's purely post-commit audit listeners:
 
 1. The financial transaction inserts an `outbox_events` row through the exported `OutboxWriter` port (implemented in `outbox/infrastructure`, bound to the same transaction client).
-2. The worker polls with `FOR UPDATE SKIP LOCKED` (or a single-consumer queue).
-3. It appends a SHA-256 hash-chained row to `audit_schema`.
+2. The worker (`@nestjs/schedule`, in the API process) polls with `FOR UPDATE SKIP LOCKED`.
+3. It appends a SHA-256 hash-chained row to `audit_schema`, serialized with `pg_advisory_xact_lock`.
 4. It dispatches notifications/AML alerts.
-5. Failures are retried idempotently; the ledger transaction is never rolled back because a notification failed.
+5. Failures are retried idempotently on `event_id`; the ledger transaction is never rolled back because a notification failed.
 
-Hash-chain appends must be serialized so `prev_hash` is stable. Financial contexts never query `audit_schema` directly; they only call the outbox port.
+Financial contexts never query `audit_schema` directly; they only call the outbox port. The BullMQ worker mentioned in the Milestone 2 specification is superseded by [ADR 0005](../adr/0005-outbox-worker-and-audit-hash-chain.md).
 
 ---
 
@@ -233,8 +242,9 @@ Every error path bypasses the success envelope and is shaped by `ProblemDetailsF
 ## 6. Testing Topology
 
 - `domain/` + `application/services/` → Vitest unit tests (`.spec.ts`), colocated.
-- `presentation/controllers/` + `infrastructure/repositories/` → E2E tests (`.e2e-spec.ts`) against real PostgreSQL.
-- `/tests/` → SRS RTM and concurrency suites.
+- `presentation/controllers/` + `infrastructure/repositories/` → E2E tests (`src/apps/api/src/__tests__/*.e2e-spec.ts`) against real PostgreSQL.
+- `/tests/` → SRS RTM and concurrency suites, run by `src/apps/api/vitest.e2e.config.mts` via `../../../tests/**/*.spec.ts`.
+- `src/apps/web` → colocated `.test.ts(x)` integration tests with Testing Library + MSW (Rule 08).
 - Domain objects are instantiated directly, never mocked.
 - Controllers and repositories have no unit tests; E2E is their coverage.
 
@@ -263,15 +273,23 @@ Do not copy these boilerplate defaults:
 - Next.js admin app
 - `code`/`request_id` error fields
 - `Idempotency-Key` header instead of `X-Idempotency-Key`
+- idempotency handled inside a controller with a Redis-only record (`order.controller.ts`)
+- `HttpException` thrown from services or aggregates
+- the `Money` value object (`parseFloat`, `CNY` default)
+- `app/base/` for base classes (the boilerplate's own code uses `shared-kernel/domain/`)
+- E2E CI that uses `db:push` instead of migrations
 
-Team SIGMA overrides are listed in [`AGENTS.md`](../../AGENTS.md) Section 3.
+Worth keeping: progressive layering, the DI wiring contract, shared-kernel admission rules, dependency-cruiser boundaries, `globalThis.e2ePrefix` isolation, and the test-infrastructure layout.
+
+Team SIGMA overrides are listed in [`AGENTS.md`](../../AGENTS.md) Section 4.
 
 ---
 
 ## 9. Further Reading
 
 - [`api-conventions.md`](./api-conventions.md) — HTTP contract
-- [`technology-choices.md`](./technology-choices.md) — ADR-style rationale
+- [`technology-choices.md`](./technology-choices.md) — baseline stack rationale
+- [`../adr/`](../adr/) — architecture decision records
 - [`contributing.md`](./contributing.md) — setup, testing, git, troubleshooting
 - [`../../.claude/rules/01-monorepo-and-ddd.md`](../../.claude/rules/01-monorepo-and-ddd.md) — package and DDD rules
 - [`../../.claude/rules/03-drizzle-and-banking-math.md`](../../.claude/rules/03-drizzle-and-banking-math.md) — schema and money rules

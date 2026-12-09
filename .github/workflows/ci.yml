@@ -5,13 +5,34 @@ on:
     branches:
       - main
       - develop
+  push:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  docs-and-config:
-    name: Docs and config checks
+  standards:
+    name: Standards (config, formatting, audit)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Validate root JSON
         run: |
@@ -21,25 +42,37 @@ jobs:
       - name: Validate Docker Compose
         run: docker compose -f docker-compose.yml config > /dev/null
 
+      - name: Format check (docs and root config included)
+        run: pnpm exec oxfmt --check .
+
+      - name: Dependency audit (fail on critical)
+        run: pnpm audit --audit-level critical
+
   detect-workspace:
     name: Detect initialized workspace
     runs-on: ubuntu-latest
     outputs:
       workspace: ${{ steps.check.outputs.workspace }}
+      contract: ${{ steps.check.outputs.contract }}
     steps:
       - uses: actions/checkout@v4
 
       - id: check
-        name: Check for API package
+        name: Check for workspace packages and contracts
         run: |
           if [ -f src/apps/api/package.json ]; then
             echo "workspace=true" >> "$GITHUB_OUTPUT"
           else
             echo "workspace=false" >> "$GITHUB_OUTPUT"
           fi
+          if [ -f docs/ui-ux/openapi.yaml ] && [ -f src/packages/api-types/package.json ]; then
+            echo "contract=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "contract=false" >> "$GITHUB_OUTPUT"
+          fi
 
   quality:
-    name: Lint / Typecheck / Build / Test
+    name: Lint / Typecheck / Deps / Build / Unit tests
     needs: detect-workspace
     if: needs.detect-workspace.outputs.workspace == 'true'
     runs-on: ubuntu-latest
@@ -73,11 +106,38 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Unit tests
+      # Coverage thresholds (85% on domain/ and application/) live in each
+      # package's vitest config, so this step fails when coverage drops.
+      - name: Unit tests with coverage
         run: pnpm test
 
+  contract:
+    name: OpenAPI → api-types drift
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.contract == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # api:gen MUST read the committed docs/ui-ux/openapi.yaml, not a running server.
+      - name: Regenerate API types
+        run: pnpm api:types
+
+      - name: Fail on drift
+        run: git diff --exit-code -- src/packages/api-types docs/ui-ux/openapi.yaml
+
   e2e:
-    name: API E2E tests
+    name: API E2E + RTM suites
     needs: detect-workspace
     if: needs.detect-workspace.outputs.workspace == 'true'
     runs-on: ubuntu-latest
@@ -104,6 +164,13 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+    env:
+      DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: test-secret-key-min-32-characters-long
+      COOKIE_SECRET: test-cookie-secret-min-32-characters-long
+      MFA_ENCRYPTION_KEY: dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=
+      DB_LOCK_TIMEOUT_MS: '2000'
     steps:
       - uses: actions/checkout@v4
 
@@ -120,16 +187,10 @@ jobs:
       - name: Build database package
         run: pnpm --filter @workspace/database build
 
-      - name: Apply database schema
-        run: pnpm --filter @workspace/database db:push
-        env:
-          DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+      # Apply the committed migrations (including roles and grants, ADR 0003).
+      # Never db:push here: CI must prove the migration history works.
+      - name: Apply database migrations
+        run: pnpm --filter @workspace/database db:migrate
 
-      - name: Run E2E tests
+      - name: Run E2E and RTM suites
         run: pnpm --filter api test:e2e
-        env:
-          DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
-          REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-secret-key-min-32-characters-long
-          COOKIE_SECRET: test-cookie-secret-min-32-characters-long
-          MFA_ENCRYPTION_KEY: dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=

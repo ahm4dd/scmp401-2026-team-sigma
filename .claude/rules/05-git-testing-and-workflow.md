@@ -1,11 +1,11 @@
-# Rule 05: Linting, Testing & Git Workflow
+# Rule 05: Git Workflow, Testing & CI
 
 ## Branching
 
-- `main` — production-ready milestone releases only. No direct pushes.
-- `develop` — integration branch. No direct pushes.
-- `feature/<scope>-<topic>`, `fix/<scope>-<topic>`, `docs/<scope>-<topic>`, `test/<scope>-<topic>`, `chore/<scope>-<topic>`.
-- Rebase or merge `develop` before opening a PR; resolve conflicts locally.
+- `main` — milestone releases only; receives PRs from `develop`. No direct pushes.
+- `develop` — integration branch; receives PRs from work branches. No direct pushes.
+- Work branches: `<type>/<kebab-topic>` where `<type>` is `feature`, `fix`, `docs`, `test`, `chore`, `ci`, `refactor`, or `perf`. Prefer `<type>/<scope>-<topic>` (`feature/transfers-ordered-locks`).
+- One issue per branch and per PR. Cut branches from `develop`. Rebase on or merge `develop` before opening a PR.
 
 ## Conventional Commits
 
@@ -17,41 +17,38 @@
 [optional footer: Closes #<issue>, Co-authored-by: Name <email>]
 ```
 
-- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`.
-- Summary max 72 characters, no trailing period.
-- Scopes: `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`.
-- Every PR into `develop` includes `Closes #<issue>` and passes CI.
-
-## Quality Gates
-
-```bash
-pnpm lint          # oxlint
-pnpm format:check  # oxfmt
-pnpm typecheck     # tsc --noEmit, strict, zero any
-pnpm test          # Vitest
-pnpm deps          # dependency-cruiser (after S3-19)
-```
-
-No PR merges with lint, type, or test failures. Minimum coverage is **85%** across `*/domain/` and `*/application/`.
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`, `build`, `revert`.
+- Scope is required and comes from: `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`, `repo`, `deps`.
+- Subject line ≤ 72 characters, lowercase after the colon, no trailing period. `!` after the scope marks a breaking change.
+- CI checks every non-merge commit subject and the PR title with the same pattern.
+- Every PR into `develop` includes `Closes #<issue>` (CI checks the PR body), passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
 
 ## Test Strategy
 
-| Layer                                                       | Test type                                    | Tool                                 |
-| :---------------------------------------------------------- | :------------------------------------------- | :----------------------------------- |
-| `domain/`, `application/services/`                          | Unit (`.spec.ts`)                            | Vitest + `@golevelup/ts-vitest`      |
-| `presentation/controllers/`, `infrastructure/repositories/` | E2E (`.e2e-spec.ts`)                         | Vitest + Supertest + real PostgreSQL |
-| Cross-cutting RTM suites                                    | Integration/concurrency (`/tests/*.spec.ts`) | Vitest + real PostgreSQL             |
+| Layer                                                       | Test type          | Location                                   | Tool                                       |
+| :---------------------------------------------------------- | :----------------- | :----------------------------------------- | :----------------------------------------- |
+| `domain/`, `application/services/`                          | Unit               | Colocated `*.spec.ts`                      | Vitest + `@golevelup/ts-vitest`            |
+| `presentation/controllers/`, `infrastructure/repositories/` | E2E                | `src/apps/api/src/__tests__/*.e2e-spec.ts` | Vitest + Supertest + real PostgreSQL       |
+| SRS RTM / concurrency                                       | Integration        | `/tests/<SuiteName>.spec.ts`               | Vitest + Supertest + real PostgreSQL/Redis |
+| Web features, hooks, `lib/`                                 | Integration / unit | Colocated `*.test.ts(x)` (Rule 08)         | Vitest + Testing Library + MSW             |
 
-- Domain objects are instantiated directly, never mocked.
-- Mock ports with `createMock<T>()`.
-- E2E data is namespaced with `globalThis.e2ePrefix` to avoid cross-suite contamination.
-- No `test.skip`, no hard-coded sleeps. Poll deterministically or call the worker method directly.
-- Tests follow Arrange → Act → Assert.
-- `src/apps/api/vitest.e2e.config.ts` must include `../../tests/**/*.spec.ts`, so `pnpm --filter api test:e2e` executes the RTM suites against real PostgreSQL/Redis. Keep the unit config (`vitest.config.ts`) database-free.
+- Controllers and repositories have no unit tests; E2E is their coverage.
+- Domain objects are instantiated directly, never mocked. Ports are mocked with `createMock<T>()`.
+- Services are built with `new Service(...mocks)`. Use `Test.createTestingModule` only when a Nest-provided dependency is unavoidable.
+- Shared test infrastructure: `src/apps/api/src/__tests__/unit/factories/mock-factory.ts` (port mocks), `domain-fixtures.ts` (aggregates via factories or `reconstitute`, never via DTOs or the DB), `src/__tests__/setup.ts` (env validation, `globalThis.e2ePrefix`).
+- Import `describe`, `it`, `expect`, `vi` explicitly from `vitest`; globals are disabled.
+- E2E data is namespaced with `globalThis.e2ePrefix`.
+- Arrange → Act → Assert. No `test.skip`/`it.only`, no sleeps. Poll deterministically or call the worker method directly (`processBatch()`).
+- Boundary cases are mandatory for every limit: `$500.00` vs `$500.01`, `$100.00` vs `$99.99`, `$2,500.00` vs `$2,500.01`, `$10,000.00` vs `$9,999.99`, and Trust Score tier edges (`T = 75` vs `74`, `50` vs `49`, `30` vs `29`).
+
+## Vitest Configuration (S3-19)
+
+- `src/apps/api/vitest.config.mts` — unit only (`src/**/*.spec.ts`), no database. Coverage `thresholds` of 85% lines and branches on `src/modules/**/domain/**` and `src/modules/**/application/**`; `pnpm test` fails below it.
+- `src/apps/api/vitest.e2e.config.mts` — includes `src/__tests__/**/*.e2e-spec.ts` **and `../../../tests/**/\*.spec.ts`** (from `src/apps/api`, three levels up is the repository root). `pnpm --filter api test:e2e` therefore runs the RTM suites against real PostgreSQL and Redis.
 
 ## Mandatory SRS RTM Suites
 
-Keep these names and map them 1:1 to SRS Section 8:
+These names map 1:1 to SRS §8 and are exempt from the kebab-case file rule:
 
 1. `AuthenticationLogic.spec.ts`
 2. `AccountCreationAndRisk.spec.ts`
@@ -64,13 +61,27 @@ Keep these names and map them 1:1 to SRS Section 8:
 9. `AdminRiskReporting.spec.ts`
 10. `SecurityAndResilience.spec.ts`
 
-The concurrency suite must prove: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft produce exactly one `200`, one `422`, and a final balance of `-$200.0000`.
+Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first title, so it passes `vitest/prefer-lowercase-title` (for example `describe('withdrawal (UR-5, SR-3.1)', ...)`). The concurrency suite MUST prove: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft produce exactly one `200`, one `422 ERR_INSUFFICIENT_FUNDS`, and a final balance of `-200.0000`.
+
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs on PRs and pushes to `main`/`develop`; `conventions.yml` runs on PRs (including title/body edits) via `.github/scripts/check-conventions.sh`:
+
+| Job           | Checks                                                                                                  |
+| :------------ | :------------------------------------------------------------------------------------------------------ |
+| `standards`   | JSON and Compose validity, root `oxfmt --check` (docs included), dependency audit (no critical)         |
+| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body; PRs into `main` only from `develop`      |
+| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists) |
+| `contract`    | `openapi.yaml` → `@workspace/api-types` drift check (once both exist)                                   |
+| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                    |
+
+CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.
 
 ## Definition of Done
 
-- Implementation matches the SRS and the relevant standard.
+- Implementation matches the SRS, the relevant ADR, and the relevant rule.
 - Tests cover happy path, boundaries, error codes, and concurrency where relevant.
-- No secrets/PII in logs or errors.
+- No secrets or PII in logs or errors.
 - OpenAPI and generated types updated if the API changed.
-- Database migration committed and `@workspace/database` rebuilt if the schema changed.
-- `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, and `pnpm test` pass.
+- Migration committed and `@workspace/database` rebuilt if the schema changed.
+- All CI jobs green. PR template fully filled in, including SRS/RTM traceability and AI-assistance disclosure.

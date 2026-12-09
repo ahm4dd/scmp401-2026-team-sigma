@@ -17,18 +17,20 @@ What exists today:
 - Root pnpm/Turborepo workspace configuration.
 - oxlint/oxfmt quality tooling.
 - Docker Compose for PostgreSQL 16 and Redis 7.
-- CI workflow and PR template.
-- Path-scoped AI rules in `.claude/rules/`.
+- CI (standards, conventions, quality, contract, E2E), CodeQL, Dependabot, PR and issue templates, `CODEOWNERS`.
+- Architecture decision records in `docs/adr/`.
+- Path-scoped AI rules in `.claude/rules/` (00–08).
 - Empty `.gitkeep` placeholders for the application, tests, OpenAPI, and SQL directories.
 
 What arrives next:
 
-| Issue | Artifact |
-| :--- | :--- |
-| **S3-11** | `docs/database/schema.sql` and `seed.sql` |
-| **S3-13** | `docs/ui-ux/openapi.yaml` and API specification |
+| Issue     | Artifact                                                      |
+| :-------- | :------------------------------------------------------------ |
+| **S3-02** | Frozen `ERR_*` catalog and HTTP status map                    |
+| **S3-11** | `docs/database/schema.sql` and `seed.sql`                     |
+| **S3-13** | `docs/ui-ux/openapi.yaml` and API specification               |
 | **S3-19** | `src/apps/api`, `src/apps/web`, and `src/packages/*` scaffold |
-| **S3-24** | `/tests` RTM and concurrency suites |
+| **S3-24** | `/tests` RTM and concurrency suites                           |
 
 Until S3-19, `pnpm dev`, `pnpm test`, and the database scripts have no workspace packages to run. That is expected.
 
@@ -54,10 +56,10 @@ Drizzle repositories ──► PostgreSQL 16 (five schemas)
 Key decisions:
 
 - **Modular Monolith + Hexagonal + opt-in DDD.** `accounts`, `risk`, `transfers`, and `payments` use full DDD; `auth`, `admin`, and `outbox` stay lean.
-- **Five PostgreSQL schemas.** `auth_schema`, `accounts_schema`, `ledger_schema`, `risk_schema`, `audit_schema`, each with schema-scoped roles.
-- **Exact money.** `numeric(19,4)` in PostgreSQL, decimal strings across boundaries, `decimal.js` with `ROUND_HALF_EVEN`.
-- **Durable writes.** `X-Idempotency-Key` with a DB unique constraint, `ETag`/`If-Match` for non-ledger state, ascending-ID `FOR UPDATE` for transfers.
-- **Uniform errors.** RFC 9457 `application/problem+json` with SRS-defined `ERR_*` codes and `requestId`; S3-02 freezes the shared catalog.
+- **Five PostgreSQL schemas.** `auth_schema`, `accounts_schema`, `ledger_schema`, `risk_schema`, `audit_schema`; append-only journal and audit tables enforced by grants; module ownership enforced by dependency-cruiser ([ADR 0003](docs/adr/0003-database-roles-and-schema-isolation.md)).
+- **Exact money.** `numeric(19,4)` in PostgreSQL, decimal strings across boundaries, a `Money` value object on a private `decimal.js` clone with `ROUND_HALF_EVEN` ([ADR 0006](docs/adr/0006-money-arithmetic.md)).
+- **Durable writes.** `X-Idempotency-Key` recorded inside the financial transaction ([ADR 0004](docs/adr/0004-idempotency-processing.md)), `ETag`/`If-Match` for non-ledger state, ascending-ID `FOR UPDATE` with a lock timeout ([ADR 0007](docs/adr/0007-concurrency-control-for-ledger-writes.md)).
+- **Uniform errors.** RFC 9457 `application/problem+json` with catalogued `ERR_*` codes and `requestId` ([ADR 0002](docs/adr/0002-error-model-and-error-codes.md)); S3-02 freezes the catalog.
 - **No mock state.** The UI calls the API; tokens live in `HttpOnly` cookies, never `localStorage`.
 
 See [`docs/standards/architecture.md`](docs/standards/architecture.md) for the full guide.
@@ -74,11 +76,13 @@ scmp401-2026-team-sigma/
 ├── turbo.json                      # build, lint, typecheck, test pipeline
 ├── docker-compose.yml              # PostgreSQL 16 + Redis 7
 ├── .env.example
-├── .claude/rules/                  # path-scoped AI rules 00..06
-├── .github/workflows/ci.yml
+├── .claude/rules/                  # path-scoped AI rules 00..08
+├── .github/                        # CI, CodeQL, Dependabot, templates, CODEOWNERS
+├── SECURITY.md
 ├── docs/
 │   ├── software_requirements_specification.md
 │   ├── architecture/
+│   ├── adr/                        # architecture decision records
 │   ├── standards/
 │   │   ├── architecture.md
 │   │   ├── api-conventions.md
@@ -158,13 +162,15 @@ Minimum coverage is **85%** across `*/domain/` and `*/application/`. CI runs the
 | [`CLAUDE.md`](CLAUDE.md)                                                                                               | Claude Code entry point                          |
 | [`docs/software_requirements_specification.md`](docs/software_requirements_specification.md)                           | Requirements contract (SRS v2.1)                 |
 | [`docs/architecture/software_architecture_specification.md`](docs/architecture/software_architecture_specification.md) | Milestone 2 architecture                         |
+| [`docs/adr/`](docs/adr/)                                                                                               | Architecture decision records (binding)          |
 | [`docs/standards/architecture.md`](docs/standards/architecture.md)                                                     | Implementation architecture and DDD              |
 | [`docs/standards/api-conventions.md`](docs/standards/api-conventions.md)                                               | `/api/v1`, RFC 9457, idempotency, ETag, auth     |
 | [`docs/standards/technology-choices.md`](docs/standards/technology-choices.md)                                         | ADR-style rationale                              |
 | [`docs/standards/contributing.md`](docs/standards/contributing.md)                                                     | Setup, testing, git, troubleshooting             |
 | [`.claude/rules/`](.claude/rules/)                                                                                     | Path-scoped rules for AI agents                  |
+| [`SECURITY.md`](SECURITY.md)                                                                                           | Vulnerability reporting and secret handling      |
 
-Legacy standards are retained under [`docs/standards/archive/`](docs/standards/archive/) for historical reference only.
+When documents disagree, the SRS wins, then accepted ADRs, then `AGENTS.md` and the rules, then the standards. See [Rule 00](.claude/rules/00-constitution.md).
 
 ---
 
@@ -184,9 +190,9 @@ All API failures are RFC 9457 `application/problem+json` with a canonical `ERR_*
 ## Contributing
 
 1. Branch from `develop`: `<type>/<scope>-<topic>`.
-2. Follow Conventional Commits: `<type>(<scope>): <summary>`.
-3. Open a PR into `develop` with `Closes #<issue>`.
-4. Pass CI and get approval from the ScrumMaster or a System Architect.
+2. Follow Conventional Commits: `<type>(<scope>): <summary>` (CI checks it).
+3. Open a PR into `develop` with `Closes #<issue>` and fill in the template.
+4. Pass CI and get approval from the ScrumMaster or a System Architect (`CODEOWNERS`).
 
 Full workflow: [`docs/standards/contributing.md`](docs/standards/contributing.md).
 
