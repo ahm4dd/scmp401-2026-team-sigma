@@ -1,0 +1,36 @@
+name: Bug report
+description: Something behaves differently from the SRS, an ADR, or the API contract.
+title: 'bug: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: Security problems go to SECURITY.md, not here. Never paste credentials, tokens, or PII.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the RFC 9457 `errorCode` and `requestId` if an API call failed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      description: Cite the SRS requirement, ADR, or OpenAPI operation.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or branch
+      placeholder: develop @ abc1234

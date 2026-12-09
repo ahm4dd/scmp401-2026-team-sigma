@@ -3,122 +3,139 @@ paths:
   - src/packages/database/**
   - src/apps/api/src/modules/**/infrastructure/**
   - src/apps/api/src/shared-kernel/**
+  - src/apps/api/src/app/database/**
 ---
 
-# Rule 03: Drizzle ORM, Multi-Schema Isolation & Financial Math
+# Rule 03: Drizzle ORM, Schema Isolation, Money & Transactions
 
 ## Schema Ownership
 
-Define tables only in `src/packages/database/src/schemas/` using Drizzle `pgSchema`:
+Tables are defined only in `src/packages/database/src/schemas/<schema>/` using Drizzle `pgSchema`:
 
-| Schema            | Owner      | Contains                                                           |
-| :---------------- | :--------- | :----------------------------------------------------------------- |
-| `auth_schema`     | `auth`     | users, credentials, sessions, MFA factors, recovery tokens         |
-| `risk_schema`     | `risk`     | trust profiles, risk evaluations, EL/NRP snapshots                 |
-| `accounts_schema` | `accounts` | accounts, balances, overdraft/floor configuration                  |
-| `ledger_schema`   | `accounts` | ledger transactions, double-entry journal, idempotency keys, holds |
-| `audit_schema`    | `outbox`   | hash-chained audit entries, login logs, outbox events              |
+| Schema            | Owner context | Contains                                                                     |
+| :---------------- | :------------ | :--------------------------------------------------------------------------- |
+| `auth_schema`     | `auth`        | users, credentials, sessions, MFA factors, recovery tokens, password history |
+| `risk_schema`     | `risk`        | trust profiles, risk evaluations, EL/NRP snapshots                           |
+| `accounts_schema` | `accounts`    | accounts, balances, overdraft/floor configuration, versions                  |
+| `ledger_schema`   | `accounts`    | ledger transactions, double-entry journal, holds, idempotency keys           |
+| `audit_schema`    | `outbox`      | hash-chained audit entries, login logs, `outbox_events`                      |
 
-`accounts` is the **Accounts & Ledger** context: it owns both `accounts_schema` and `ledger_schema`. `transfers` and `payments` are orchestration contexts that use exported `UnitOfWork`/`AccountLedgerPort` contracts; they never issue SQL against either schema directly. The transaction boundary and schema role remain owned by `accounts`.
+- `accounts` is the Accounts & Ledger context and owns the transaction boundary (`UnitOfWork`, `AccountLedgerPort`). `transfers` and `payments` never issue SQL; they call the port.
+- Producers insert `outbox_events` only through the `OutboxWriter` port, bound to the caller's transaction.
+- `@workspace/database` exposes one subpath export per schema (`@workspace/database/accounts`, …). Only the owning module's `infrastructure/` may import a subpath (ADR 0003, enforced by dependency-cruiser).
+- A sixth schema, or moving a table between schemas, requires an ADR.
 
-Rules:
+## Roles & Grants (ADR 0003)
 
-- One schema per domain file or a directory when the domain has multiple tables.
-- Centralize relations in `relations.ts`.
-- Schemas reference each other by relative path; Drizzle Kit does not resolve TS path aliases.
-- Never edit generated migrations by hand.
-- `drizzle.config.ts` must set the multi-schema filter and the migration output directory.
-- Each module connects with a schema-scoped role; cross-schema queries are forbidden.
+- `sigma_migrator` runs migrations and seeds; `sigma_app` runs the API and outbox worker; `sigma_reporting` is a read-only pool for reporting views.
+- Journal tables and audit tables: `sigma_app` has `SELECT, INSERT` only. `UPDATE`, `DELETE`, and `TRUNCATE` are revoked. Corrections are new compensating rows, never edits.
+- Roles and grants are created by committed migrations, never by hand.
 
-## Money
+## Drizzle Conventions
 
-Every monetary column uses:
+- One file per table; a directory per schema with an `index.ts`. Relations live only in `relations.ts`.
+- Schemas reference each other by relative path (Drizzle Kit does not resolve TS aliases).
+- `drizzle.config.ts` sets `schemaFilter` to the five schemas and `out: './drizzle'`.
+- Migrations come from `pnpm db:generate` and are reviewed in the PR. Never hand-edit files under `drizzle/`. `db:push` is for throwaway local databases only; CI and shared environments use `db:migrate`.
+- After a schema change, rebuild the package (`pnpm --filter @workspace/database build`) before using new types downstream.
+- No business logic in `@workspace/database`. No hard-coded connection strings.
+- Every `update`/`delete` has a `where` clause (oxlint `drizzle/enforce-*-with-where`).
+- Primary keys are UUIDs; timestamps are `timestamp with time zone` in UTC.
+
+## Money (ADR 0006)
+
+Every monetary column:
 
 ```ts
 numeric('balance', { precision: 19, scale: 4 })
 ```
 
-Drizzle returns `numeric` as a string. Parse with `Money`:
+Drizzle returns `numeric` as a string. Business code uses the `Money` value object from `shared-kernel/domain/value-objects/money.vo.ts`:
 
 ```ts
 import Decimal from 'decimal.js'
 
-Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_EVEN })
+import { DomainError } from '../errors/domain-error.js'
+
+import type { ErrorCodeValue } from '../errors/error-code.js'
+
+const D = Decimal.clone({ precision: 34, rounding: Decimal.ROUND_HALF_EVEN })
+const AMOUNT_INPUT = /^(0|[1-9]\d{0,14})(\.\d{1,2})?$/
 
 export class Money {
-  static fromDb(value: string): Decimal {
-    return new Decimal(value)
+  readonly #value: Decimal
+
+  private constructor(value: Decimal) {
+    this.#value = value
   }
 
-  static parse(value: string): Decimal {
-    const amount = new Decimal(value)
-    if (!amount.isFinite() || amount.decimalPlaces() > 2) {
-      throw new ProblemException(ErrorCode.ERR_INVALID_AMOUNT, 'Invalid monetary precision.')
+  static fromDb(value: string): Money {
+    return new Money(new D(value))
+  }
+
+  static parsePositiveAmount(value: string, invalidCode: ErrorCodeValue): Money {
+    if (!AMOUNT_INPUT.test(value) || new D(value).lte(0)) {
+      throw new DomainError(invalidCode, 'Amount must be positive with at most 2 decimal places.')
     }
-    return amount
+    return new Money(new D(value))
   }
 
-  static parsePositive(value: string): Decimal {
-    const amount = Money.parse(value)
-    if (amount.lte(0)) {
-      throw new ProblemException(ErrorCode.ERR_INVALID_AMOUNT, 'Amount must be positive.')
-    }
-    return amount
+  plus(other: Money): Money {
+    return new Money(this.#value.plus(other.#value))
   }
 
-  static toDbString(value: Decimal): string {
-    return value.toFixed(4)
+  minus(other: Money): Money {
+    return new Money(this.#value.minus(other.#value))
   }
 
-  static monthlyInterest(minDailyBalance: Decimal, annualRate = '0.025'): Decimal {
-    return minDailyBalance.mul(annualRate).div(12).toDecimalPlaces(4, Decimal.ROUND_HALF_EVEN)
+  times(rate: string): Money {
+    return new Money(this.#value.times(rate))
+  }
+
+  lt(other: Money): boolean {
+    return this.#value.lt(other.#value)
+  }
+
+  toDb(): string {
+    return this.#value.toFixed(4)
   }
 }
 ```
 
-Never use `number` arithmetic on a balance, interest rate, fee, overdraft limit, or risk amount.
+- Never call `Decimal.set`. Never use `number`, `parseFloat`, `Number()`, `Math.*`, or `toFixed` on a raw number for balances, rates, fees, limits, or risk values.
+- Rates are named decimal-string constants (`SAVINGS_ANNUAL_RATE = '0.025'`, `LGD = '0.75'`).
+- Round once with `ROUND_HALF_EVEN` at the documented boundary. Interest: `I = B_min_daily × r / 12`, rounded to 4 dp.
+- Do not copy the boilerplate `Money` value object (`parseFloat`, `CNY`).
 
-## Transactions and Locking
+## Transactions & Locking (ADR 0007)
 
-Every balance mutation runs inside `db.transaction(async (tx) => { ... })`.
+Every balance mutation runs inside `UnitOfWork` → `db.transaction(async (tx) => { ... })` at `READ COMMITTED`:
 
-For transfers:
-
-1. Validate `sourceId !== destinationId`.
-2. Sort `[sourceId, destinationId]` ascending.
-3. `SELECT ... FOR UPDATE` in sorted order.
-4. Validate account status, ownership, daily limits, overdraft/floor, recovery cooldown, and step-up MFA.
-5. Debit and credit the aggregates.
-6. Persist both balances with `version = version + 1`.
-7. Insert the ledger transaction, both double-entry rows, the idempotency record, and the outbox event in the same transaction.
-8. Commit. Never perform network calls inside the database transaction.
-
-The snippet below lives in `accounts/infrastructure/` and is invoked through the account/ledger port by the `transfers` use case. It is not SQL owned by `transfers`:
+1. `SET LOCAL lock_timeout = '<DB_LOCK_TIMEOUT_MS>ms'`.
+2. Transfers: reject `sourceId === destinationId` (`ERR_SELF_TRANSFER_NOT_ALLOWED`) before opening the transaction.
+3. Sort account IDs ascending; `SELECT ... FOR UPDATE` each row in that order.
+4. Validate status, ownership, daily limits (summed inside this transaction), overdraft/floor, recovery cooldown, step-up proof.
+5. Call aggregate methods (`debit`, `credit`); persist with `version = version + 1`.
+6. Insert the ledger transaction, both journal rows, the idempotency record, and the outbox event.
+7. Commit. No network calls inside the transaction.
 
 ```ts
-const [firstId, secondId] = [sourceId, destinationId].sort()
+const [firstId, secondId] = [sourceId, destinationId].toSorted()
 const [first] = await tx.select().from(accounts).where(eq(accounts.id, firstId)).for('update')
 const [second] = await tx.select().from(accounts).where(eq(accounts.id, secondId)).for('update')
 ```
 
-If locks cannot be acquired before the configured timeout, roll back and throw `ERR_CONCURRENT_TX_CONFLICT`.
+Infrastructure maps SQLSTATE to domain errors: `55P03`, `40P01`, `40001` → `ERR_CONCURRENT_TX_CONFLICT`; `23505` on the idempotency key → replay path (ADR 0004); anything else → `ERR_TX_ROLLBACK`.
 
-## Double-Entry and Outbox
+Payments: commit the `PENDING_SETTLEMENT` hold → call the gateway outside any transaction (5 s timeout, circuit breaker after 5 failures) → commit the finalize or the compensating release.
 
-- Every transfer/payment writes one `DEBIT` and one `CREDIT` journal row. Sum of debits must equal sum of credits.
-- Insert `outbox_events` in the same transaction as the balance mutation. The outbox worker appends the SHA-256 hash-chained audit row after commit.
-- Financial contexts insert the outbox row through the exported `OutboxWriter` port, implemented in `outbox/infrastructure` and bound to the same transaction client. They never execute SQL against `audit_schema` directly.
-- The outbox worker uses `FOR UPDATE SKIP LOCKED` or a single-consumer queue; hash-chain appends must be serialized.
-- Failed transactions write no ledger rows and no outbox events.
+## Double-Entry & Outbox
 
-## Idempotency
+- Every transfer/payment writes one `DEBIT` and one `CREDIT` journal row; `Σ debits = Σ credits` per ledger transaction, asserted in a test.
+- A failed transaction writes no balance change, no journal row, no idempotency row, and no outbox event.
+- The outbox worker polls with `FOR UPDATE SKIP LOCKED`, serializes audit appends with `pg_advisory_xact_lock`, and is idempotent on `event_id` (ADR 0005).
 
-Create an idempotency table with a unique constraint on `(user_id, method, path, idempotency_key)` and columns for `request_hash`, `response_status`, `response_body`, and `expires_at`. Insert the row inside the financial transaction. Same key + same hash returns the stored response; same key + different hash throws `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`.
+## Seeds & DDL Exports
 
-Redis may cache idempotency responses, but the database unique constraint is the source of truth.
-
-## Seeds and DDL
-
-- Seed at least: Low-Risk Alice with `$500` overdraft, High-Risk Bob with `$0` overdraft/Savings, and an `ADMIN_AUDITOR`.
-- Generate migrations with `db:generate`; never hand-write the migration history.
-- Export human-readable PostgreSQL DDL to `docs/database/schema.sql` and a reference `acid_transfer.sql` for Milestone 3 grading.
+- Seed at least: Low-Risk Alice (Current, `$500` overdraft), High-Risk Bob (`$0` overdraft, Savings with `$100` floor), and an `ADMIN_AUDITOR`. Seeds print local-only credentials; never commit real-looking secrets.
+- Export the human-readable DDL to `docs/database/schema.sql` and the reference `acid_transfer.sql` for Milestone 3 (S3-11, S3-12).

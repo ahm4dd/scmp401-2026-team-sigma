@@ -1,0 +1,62 @@
+name: Sprint task
+description: A scoped unit of work (S3-xx) with acceptance criteria and SRS traceability.
+title: '[S3-xx] '
+labels: ['task']
+body:
+  - type: input
+    id: issue-id
+    attributes:
+      label: Sprint ID
+      description: The sprint task ID, e.g. S3-22.
+      placeholder: S3-22
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One or two sentences on what this task delivers and why.
+    validations:
+      required: true
+  - type: input
+    id: srs
+    attributes:
+      label: SRS / ADR references
+      description: Requirement IDs (UR-n, SR-n.n, DR-n, UC-nn) and ADR numbers this task implements or verifies.
+      placeholder: SR-3.4, DR-2, ADR 0007
+    validations:
+      required: true
+  - type: input
+    id: rtm
+    attributes:
+      label: RTM suite(s)
+      placeholder: TransferAtomic.spec.ts
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable checklist. Include boundary values and error codes.
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Owned paths
+      description: Files or folders this task may change. Agents and reviewers reject changes outside this list.
+      placeholder: |
+        src/apps/api/src/modules/transfers/**
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on
+      placeholder: '#20, #32'
+  - type: input
+    id: branch
+    attributes:
+      label: Branch name
+      placeholder: feature/transfers-ordered-locks

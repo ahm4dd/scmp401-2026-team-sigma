@@ -1,0 +1,26 @@
+# Code owners: any one listed owner can approve a matching path.
+# The last matching pattern wins. Enforced when branch protection enables
+# "Require review from Code Owners" on main and develop.
+#
+# Default owners: ScrumMaster and System Architects (AGENTS.md §8).
+*                                              @ahmadAdilData @ahm4dd @Honyar55
+
+# Requirements contract: Product Owner plus ScrumMaster.
+/docs/software_requirements_specification.md   @Natheerjaff @ahmadAdilData
+
+# Database: Database & Back-End Lead plus System Architects.
+/src/packages/database/                        @BavinnK @ahm4dd @Honyar55
+/docs/database/                                @BavinnK @ahm4dd @Honyar55
+
+# UI/UX and the SPA: UI/UX Developer plus System Architects.
+/docs/ui-ux/                                   @lawand2233 @ahm4dd @Honyar55
+/src/apps/web/                                 @lawand2233 @ahm4dd @Honyar55
+/src/packages/ui/                              @lawand2233 @ahm4dd @Honyar55
+
+# Standards, agent rules, ADRs, and CI: ScrumMaster and System Architects only.
+/AGENTS.md                                     @ahmadAdilData @ahm4dd @Honyar55
+/CLAUDE.md                                     @ahmadAdilData @ahm4dd @Honyar55
+/.claude/                                      @ahmadAdilData @ahm4dd @Honyar55
+/docs/adr/                                     @ahmadAdilData @ahm4dd @Honyar55
+/docs/standards/                               @ahmadAdilData @ahm4dd @Honyar55
+/.github/                                      @ahmadAdilData @ahm4dd @Honyar55

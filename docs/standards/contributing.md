@@ -11,8 +11,9 @@ This is the practical runbook for humans and AI agents. Architecture rules live 
 
 `/src/`, `/tests/`, `/docs/ui-ux/`, and `/docs/database/` contain empty `.gitkeep` placeholders. Application code, contracts, and suites are deferred to **`S3-19`** (scaffold), **`S3-11`** (SQL), **`S3-13`** (OpenAPI), and **`S3-24`** (RTM suites). The repository currently contains:
 
-- requirements, architecture diagrams, and standards;
-- root pnpm/Turborepo/oxlint/oxfmt tooling;
+- requirements, architecture diagrams, ADRs, and standards;
+- root pnpm/Turborepo/oxlint/oxfmt tooling, `.editorconfig`, `.gitattributes`;
+- CI, CodeQL, Dependabot, `CODEOWNERS`, PR and issue templates;
 - Docker Compose for PostgreSQL 16 and Redis 7;
 - the local, untracked `nestjs-boilerplate/` reference clone.
 
@@ -23,9 +24,11 @@ Until then:
 ```bash
 docker compose up -d
 pnpm install
-pnpm lint          # validates available root tooling
-pnpm format:check
+pnpm lint                 # validates available root tooling
+pnpm exec oxfmt --check . # formats docs and root config (what CI's standards job runs)
 ```
+
+The SRS and the architecture specification are excluded from automatic formatting (`oxfmt.config.ts`) so their graded diffs stay reviewable.
 
 If a workspace task reports `No tasks were executed` or `No packages found`, that is expected before `S3-19`; record it in the PR rather than inventing packages.
 
@@ -152,7 +155,7 @@ pnpm deps
 # Database
 pnpm db:generate
 pnpm db:migrate
-pnpm db:push
+pnpm db:push       # throwaway local databases only; CI and shared DBs use db:migrate
 pnpm db:seed
 
 # API types
@@ -177,7 +180,7 @@ pnpm --filter @workspace/api-types api:gen
 2. Decide whether the context needs full DDD (see [`architecture.md`](./architecture.md) §3.2).
 3. Create only the layers the context needs.
 4. Add class-validator DTOs and Swagger decorators.
-5. Add a `ProblemException` with a canonical `ERR_*` code for new failure paths.
+5. Throw `DomainError` with an existing code from ADR 0002 for new business failure paths (`ProblemException` only for HTTP-protocol failures in `app/`/`presentation/`).
 6. Add unit tests for domain/application logic and an E2E test for the route.
 7. Regenerate OpenAPI and `@workspace/api-types` if the contract changed.
 
@@ -230,14 +233,13 @@ pnpm --dir src/packages/ui dlx shadcn@latest add <component>
 
 The canonical `ERR_*` catalog is frozen by **S3-02 (`#20`)**. Until that issue closes, the SRS is the authority and new codes require issue-level approval.
 
-1. Confirm the condition is not already covered.
-2. Add the code to the S3-02 error-catalog contract (or record it on `#20` until the frozen file exists).
-3. Add it to the TypeScript `ErrorCode` enum/constant.
-4. Map the default HTTP status.
-5. Throw `ProblemException` from application/domain code.
-6. Add a test asserting the code and status.
-7. Document it in OpenAPI if it is part of a public route contract.
-8. Mirror it in `.claude/rules/06-banking-invariants-and-error-codes.md` after S3-02 freezes the catalog.
+1. Confirm the condition is not already covered by the SRS codes or the provisional protocol codes in [ADR 0002](../adr/0002-error-model-and-error-codes.md).
+2. Record the proposal on `#20`. Do not add it locally.
+3. Once approved, add it to `shared-kernel/domain/errors/error-code.ts` with its HTTP status.
+4. Throw `DomainError` (business rule) or `ProblemException` (HTTP protocol) as appropriate.
+5. Add a test asserting the code and status.
+6. Document it in OpenAPI for every route that can return it.
+7. Update ADR 0002's lists and Rule 06 in the same PR.
 
 No ad-hoc strings in controllers or services.
 
@@ -247,13 +249,14 @@ No ad-hoc strings in controllers or services.
 
 ### 7.1 Test layers
 
-| Layer                     | Location                     | Tool                                 | Notes                                           |
-| :------------------------ | :--------------------------- | :----------------------------------- | :---------------------------------------------- |
-| Domain/application unit   | Colocated `*.spec.ts`        | Vitest                               | Instantiate domain objects directly; mock ports |
-| Controller/repository E2E | `*.e2e-spec.ts`              | Vitest + Supertest + real PostgreSQL | No mocked DB for ledger tests                   |
-| SRS RTM / concurrency     | `/tests/<SuiteName>.spec.ts` | Vitest + real PostgreSQL             | Names map 1:1 to SRS §8                         |
+| Layer                     | Location                                   | Tool                                 | Notes                                           |
+| :------------------------ | :----------------------------------------- | :----------------------------------- | :---------------------------------------------- |
+| Domain/application unit   | Colocated `*.spec.ts`                      | Vitest                               | Instantiate domain objects directly; mock ports |
+| Controller/repository E2E | `src/apps/api/src/__tests__/*.e2e-spec.ts` | Vitest + Supertest + real PostgreSQL | No mocked DB for ledger tests                   |
+| SRS RTM / concurrency     | `/tests/<SuiteName>.spec.ts`               | Vitest + real PostgreSQL/Redis       | Names map 1:1 to SRS §8                         |
+| Web integration/unit      | Colocated `*.test.ts(x)`                   | Vitest + Testing Library + MSW       | See Rule 08                                     |
 
-`src/apps/api/vitest.e2e.config.ts` must include `../../tests/**/*.spec.ts`, so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL (`DATABASE_URL`) and Redis (`REDIS_URL`); keep `vitest.config.ts` unit tests database-free.
+`src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL (`DATABASE_URL`) and Redis (`REDIS_URL`); keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
 
 ### 7.2 Mandatory RTM suites
 
@@ -300,7 +303,18 @@ pnpm deps        # dependency-cruiser boundary rules
 pnpm test:e2e    # when the change touches HTTP, DB, or auth
 ```
 
-CI runs the same commands. A red pipeline blocks merge.
+CI runs the same commands, plus checks that do not need a local run:
+
+| CI job        | What it enforces                                                                                |
+| :------------ | :---------------------------------------------------------------------------------------------- |
+| `standards`   | Valid JSON/Compose, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories |
+| `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body                   |
+| `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds         |
+| `contract`    | `@workspace/api-types` regenerated from `docs/ui-ux/openapi.yaml` matches what is committed     |
+| `e2e`         | `db:migrate` against PostgreSQL 16, then `test:e2e` including the RTM suites                    |
+| CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                |
+
+A red pipeline blocks merge.
 
 ---
 
@@ -310,9 +324,11 @@ CI runs the same commands. A red pipeline blocks merge.
 
 - `main` — milestone releases only; protected.
 - `develop` — integration; protected.
-- `feature/<scope>-<topic>`, `fix/<scope>-<topic>`, `docs/<scope>-<topic>`, `test/<scope>-<topic>`, `chore/<scope>-<topic>`.
+- Work branches: `<type>/<kebab-topic>` with `<type>` in `feature`, `fix`, `docs`, `test`, `chore`, `ci`, `refactor`, `perf`. Prefer `<type>/<scope>-<topic>`.
 
 Never push directly to `main` or `develop`.
+
+Repository settings (maintainers): protect `main` and `develop` with "require a pull request", "require review from Code Owners", "require status checks" (`standards`, `conventions`, `quality`, `e2e`, CodeQL), "require branches to be up to date", and "block force pushes".
 
 ### Commits
 
@@ -320,11 +336,11 @@ Never push directly to `main` or `develop`.
 <type>(<scope>): <imperative lowercase summary>
 ```
 
-- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`.
-- Scopes: `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`.
-- Max 72 characters, no trailing period.
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`, `build`, `revert`.
+- Scopes (required): `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`, `repo`, `deps`.
+- Max 72 characters, lowercase after the colon, no trailing period. CI rejects non-conforming subjects.
 - Body explains **why**, formulas/constraints, and affected files.
-- Footer: `Closes #<issue>`; add `Co-authored-by:` only when appropriate.
+- Footer: `Closes #<issue>`. An AI `Co-authored-by:` trailer is allowed but never replaces the human author.
 
 Each teammate commits from their own Git identity, even when an AI agent assisted.
 
@@ -346,16 +362,19 @@ PRs into `main` come from `develop` only.
 
 Use the four gates:
 
-1. **Plan** — read `AGENTS.md`, the SRS section, the relevant standard/rule, and the issue.
+1. **Plan** — read `AGENTS.md` (including its rule-routing table), the SRS section, the relevant ADRs and rules, and the issue.
 2. **Reference** — inspect `nestjs-boilerplate/` for patterns, but apply the Sigma overrides.
-3. **Diff** — list exact files; touch only the assigned issue's files.
-4. **Verify** — run the quality gates and report the results.
+3. **Diff** — list exact files and wait for approval; touch only the assigned issue's files.
+4. **Verify** — run the quality gates and report the real results.
+
+Non-Claude tools (Codex, Cursor, Copilot, Gemini) do not auto-load `.claude/rules/`; point them at `AGENTS.md` §2 and the rule files it lists.
 
 Boundary enforcement is mechanical:
 
-- `oxlint` catches restricted imports and style issues.
-- `dependency-cruiser` (after `S3-19`) enforces package/layer dependency direction.
-- Code review rejects cross-context repository imports and `any`/`@ts-ignore`.
+- `oxlint` catches style issues, `drizzle/enforce-*-with-where`, and test-quality rules.
+- `dependency-cruiser` (after `S3-19`) enforces layer direction, domain purity (`decimal.js` only), cross-context isolation, schema ownership, and web/backend separation.
+- CI enforces formatting, commit conventions, coverage, contract drift, and migrations.
+- Code review catches what tools cannot: business-rule placement, error-code choice, and test quality.
 
 ---
 
@@ -374,6 +393,9 @@ Boundary enforcement is mechanical:
 | API types out of sync                                                          | Regenerate OpenAPI, then `pnpm --filter @workspace/api-types api:gen`                                                                                           |
 | `domain/` import lint error                                                    | Move the infrastructure call behind a port                                                                                                                      |
 | Migration drift                                                                | Reset the local DB, re-run migrations, and regenerate; never hand-edit history                                                                                  |
+| CI `conventions` fails on a commit subject                                     | `git rebase -i develop` and reword to `<type>(<scope>): <lowercase summary>` (≤ 72 chars, scope from §9)                                                        |
+| CI `conventions` fails on the PR body                                          | Add `Closes #<issue>` to the PR description                                                                                                                     |
+| CI `standards` fails on formatting                                             | `pnpm exec oxfmt .` and commit the result                                                                                                                       |
 
 ---
 
@@ -386,8 +408,9 @@ Boundary enforcement is mechanical:
 - [ ] Idempotency, ETag, RBAC, and audit added where relevant.
 - [ ] OpenAPI and generated types updated if the contract changed.
 - [ ] Migration committed and database package rebuilt if the schema changed.
-- [ ] `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` pass.
-- [ ] PR links `Closes #<issue>` and documents verification.
+- [ ] ADR written or updated if the change meets the ADR criteria; rules and standards updated together.
+- [ ] All CI jobs pass.
+- [ ] PR links `Closes #<issue>`, documents verification, and discloses AI assistance.
 
 ---
 
@@ -404,5 +427,7 @@ The local `nestjs-boilerplate/` clone is a reference, not a dependency. Do **not
 - post-commit audit listeners → **transactional outbox + SHA-256 chain**
 - Next.js admin → **Vite + React 19 SPA**
 - `master` / `feat/*` → **`main` / `develop` / `feature/*`**
+- `HttpException` in services → **`DomainError` in domain/application**
+- `Money` VO with `parseFloat` → **`Money` VO on a `decimal.js` clone**
 
-When in doubt, the SRS and `docs/standards/` win.
+The full table is in [`AGENTS.md`](../../AGENTS.md) §4. When in doubt, follow the precedence in Rule 00: SRS, then accepted ADRs, then rules and standards.

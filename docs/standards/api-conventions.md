@@ -11,7 +11,7 @@ This is the HTTP contract exposed by `src/apps/api`. Every rule here is enforced
 
 - Global business prefix: **`/api/v1`**.
 - Operational endpoints: `/health`, `/.well-known/*` (excluded from the prefix).
-- API docs: `/docs` (Scalar), `/swagger` (Swagger UI), `/openapi.yaml` (raw contract).
+- API docs: `/docs` (Scalar), `/swagger` (Swagger UI), `/openapi.yaml` (raw contract) — served only when `NODE_ENV !== 'production'`.
 - Resource names: plural, lowercase, kebab-case.
   - `/api/v1/accounts/me`
   - `/api/v1/transfers`
@@ -101,12 +101,18 @@ Field meanings:
 - `title` — short human-readable class name.
 - `status` — HTTP status code.
 - `instance` — request URI.
-- `errorCode` — canonical `ERR_*` value defined by the SRS; S3-02 (`#20`) freezes the shared catalog.
+- `errorCode` — an `ERR_*` value from the catalog in [ADR 0002](../adr/0002-error-model-and-error-codes.md): SRS-defined codes plus a short list of provisional protocol codes. S3-02 (`#20`) freezes the catalog and the status map.
 - `detail` — safe explanation; never SQL, stack traces, or account-existence leaks.
 - `requestId` — matches the `X-Request-Id` response header and logs.
 - `errors[]` — only for validation failures; `pointer` is RFC 6901 JSON Pointer.
 
-The S3-02 frozen catalog is the only source of error codes once it lands. Until then, use SRS-defined codes and do not invent `ERR_*` strings in controllers.
+The S3-02 frozen catalog is the only source of error codes once it lands. Until then, use the ADR 0002 list and do not invent `ERR_*` strings anywhere.
+
+Who throws what:
+
+- `domain/` and `application/` throw `DomainError(ErrorCode.X, safeDetail)` — a plain error class with no framework import.
+- `app/` guards, pipes, interceptors, and `presentation/` throw `ProblemException` for HTTP-protocol failures only (validation, idempotency header, preconditions, CSRF, rate limits).
+- `ProblemDetailsFilter` maps both, plus unknown errors (`500 ERR_INTERNAL`, generic detail), using the status map in `error-code.ts`. Error responses carry `Cache-Control: no-store`.
 
 ---
 
@@ -125,8 +131,8 @@ Money fields are accepted as strings with at most two decimal places and normali
 
 ### Token transport
 
-- JWT access token in an `HttpOnly; Secure; SameSite=Strict` cookie.
-- 15-minute idle TTL.
+- JWT access token in an `HttpOnly; Secure; SameSite=Strict; Path=/` cookie.
+- 15-minute idle TTL, **enforced server-side**: a Redis session keyed by the token's JTI with a 15-minute TTL that is refreshed on every authenticated request. A JWT `exp` alone cannot express an idle timeout. S3-14 sets the absolute lifetime.
 - Refresh flow, if used, rotates tokens and stores a hashed refresh token server-side.
 - No tokens in `localStorage`, `sessionStorage`, query strings, or response bodies.
 - Redis JTI revocation list checked on every authenticated request.
@@ -160,17 +166,18 @@ X-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
 Content-Type: application/json
 ```
 
-Rules:
+Rules ([ADR 0004](../adr/0004-idempotency-processing.md)):
 
-1. Key must be a UUID v4. Missing/malformed → `400 ERR_IDEMPOTENCY_KEY_INVALID`.
-2. Compute `SHA-256(JSON.stringify(request.body))`.
-3. Insert `(user_id, method, path, idempotency_key, request_hash, response_status, response_body, expires_at)` into `ledger_schema` **inside the financial transaction**.
-4. Unique constraint on `(user_id, method, path, idempotency_key)` prevents concurrent double-execution.
-5. Same key + same hash → replay the stored status/body, add `Idempotent-Replayed: true`.
-6. Same key + different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`.
-7. Window: 24 hours. Expired rows are cleaned up by a scheduled job.
+1. Routes opt in with `@Idempotent()`. The key must be a UUID v4. Missing/malformed → `400 ERR_IDEMPOTENCY_KEY_INVALID`.
+2. The `IdempotencyInterceptor` computes `SHA-256(method + "\n" + routePath + "\n" + canonicalJson(body))`, where `canonicalJson` is RFC 8785 (JCS) from a maintained library. `JSON.stringify` is not canonical and must not be used.
+3. The interceptor looks up a **committed**, unexpired record for `(user_id, method, path, idempotency_key)`:
+   - same hash → replay the stored status/body and add `Idempotent-Replayed: true`;
+   - different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (the IETF idempotency-key draft recommends `422`; S3-02 confirms the final status).
+4. Otherwise the use case inserts `(user_id, method, path, idempotency_key, request_hash, response_status, response_body, expires_at)` into `ledger_schema` **inside the financial transaction**, through the `IdempotencyStore` port.
+5. The unique constraint on `(user_id, method, path, idempotency_key)` is the arbiter. A concurrent duplicate waits on the first transaction, then fails with SQLSTATE `23505`; the interceptor re-reads the committed row and applies rule 3.
+6. Window: 24 hours. A scheduled job deletes expired rows.
 
-Redis may cache responses, but the database row is the source of truth.
+Redis may cache committed responses, but the database row is the source of truth.
 
 ---
 
@@ -222,7 +229,7 @@ Never hand-write request/response types in `src/apps/web`. Import `components['s
 
 - `RequestContextMiddleware` generates/propagates `X-Request-Id` in `AsyncLocalStorage`.
 - `nestjs-pino` emits structured JSON; HTTP logging is allowlisted to `/api/*`.
-- Redact at the logger level: `password`, `passwordHash`, `newPassword`, `mfaSecret`, `otp`, `totp`, `resetToken`, `backupCodes`, `authorization`, `cookie`, `set-cookie`.
+- Redact at the logger level, at any depth: `password`, `passwordHash`, `newPassword`, `oldPassword`, `confirmPassword`, `mfaSecret`, `otp`, `totp`, `resetToken`, `backupCodes`, `token`, `accessToken`, `refreshToken`, `secret`, `apiKey`, `privateKey`, `cardNumber`, `cvv`, `authorization`, `cookie`, `set-cookie`, `x-csrf-token`, `x-api-key`. Pino's `*.field` paths match one level only, so list nested paths or use a recursive censor.
 - Propagate `requestId` to outbound gateway calls.
 - Never log raw request bodies for auth, recovery, or payment endpoints.
 
@@ -251,16 +258,16 @@ Audit shape:
 }
 ```
 
-Never update or delete audit rows. `role_audit_writer` has `INSERT`/`SELECT` only.
+Never update or delete audit rows. The runtime role `sigma_app` has `INSERT`/`SELECT` only on audit tables; `UPDATE`, `DELETE`, and `TRUNCATE` are revoked ([ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)).
 
 ---
 
 ## 12. Quick Reference
 
 - New list endpoint → `OffsetListResponseDto` / `CursorListResponseDto`; envelope handled by the interceptor.
-- New error condition → add a canonical `ERR_*` code, throw `ProblemException`, let the filter format it.
-- New retryable financial mutation → `X-Idempotency-Key` + DB unique row + payload hash.
+- New business failure → pick an existing code from ADR 0002, throw `DomainError`, let the filter format it. No suitable code → raise it on `#20`; do not add one.
+- New retryable financial mutation → `@Idempotent()` + in-transaction idempotency row + canonical payload hash.
 - New versioned resource → aggregate `version`, `ETag`, `If-Match`.
-- New audited action → domain event + outbox event + audit listener.
+- New audited action → outbox event via `OutboxWriter` in the same transaction; the worker appends the audit entry (ADR 0005).
 - New role → update the PostgreSQL enum and generated types; do not hand-write role strings.
 - New endpoint → add OpenAPI decorators and regenerate `@workspace/api-types`.
