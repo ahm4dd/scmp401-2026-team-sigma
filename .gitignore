@@ -1,0 +1,76 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build outputs
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Cache directories
+.cache/
+.turbo/
+.parcel-cache/
+.npm/
+.yarn/cache/
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Logs
+logs
+*.log
+
+# Test artifacts
+playwright-report/
+test-results/
+playwright/.cache/
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE files
+.idea/
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# Temporary files
+*.tmp
+*.temp
+
+# Local reference clone only — never vendor it into the repository
+nestjs-boilerplate/
+
+# Local-only Claude execution prompts and scratch analysis
+docs/local/
+
+# Track project-level Claude Code instructions
+!.claude/
+!CLAUDE.md
+!**/CLAUDE.md
