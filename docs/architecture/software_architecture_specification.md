@@ -5,10 +5,10 @@
 | :--- | :--- |
 | **Team Name:** | Team SIGMA |
 | **Document Path:** | `/docs/architecture/software_architecture_specification.md` |
-| **Date & Version:** | 2026-12-02 \| Version 1.0 (Milestone 2 Submission) |
+| **Date & Version:** | 2026-12-09 \| Version 1.1 (Milestone 3 implementation alignment) |
 | **Document Authors:** | Ahmed Emad & Honyar Bahir (System Architects & Security Leads), Bavin Kawa (Database & Back-End Lead), Lawand Bestoon (UI/UX Developer), Natheer Nihad (Product Owner), Ahmed Adil (ScrumMaster) |
 | **Course & Instructor:** | SCMP 401 — Software Engineering Studio \| Dr. Bestoon Hussien |
-| **Baseline Reference:** | Milestone 1 SRS v2.0 (`/docs/software_requirements_specification.md`), Chapter 5.1 & Chapter 5.2 |
+| **Baseline Reference:** | Milestone 1 SRS v2.1 (`/docs/software_requirements_specification.md`), Chapter 5.1 & Chapter 5.2 |
 
 ---
 
@@ -19,12 +19,17 @@
 | v0.1 | 2026-11-22 | Pattern evaluation, CAP analysis & Modular Monolith selection | Ahmed Emad, Honyar Bahir | Natheer Nihad (PO) |
 | v0.5 | 2026-11-27 | Component breakdown, PostgreSQL schema isolation & Outbox EDA design | Bavin Kawa, Lawand Bestoon | Ahmed Adil (SM) |
 | v1.0 | 2026-12-02 | Embedded high-resolution diagrams, Security Architecture & Milestone 2 Release | Team SIGMA | Dr. Bestoon Hussien |
+| v1.1 | 2026-12-09 | Implementation-only alignment: Drizzle ORM, Vitest, Vite/React SPA, Turborepo/pnpm. Architecture patterns and requirements unchanged. | Team SIGMA | ScrumMaster / System Architect (pending) |
+
+---
+
+> **Milestone 3 implementation alignment note:** The architectural patterns, boundaries, and decisions in this document are unchanged. The implementation uses **Drizzle ORM** instead of Prisma/TypeORM, **Vitest** instead of Jest, and a **Vite + React 19 SPA** inside a **Turborepo/pnpm** workspace under `/src`. Historic diagrams may retain earlier labels; [`../standards/architecture.md`](../standards/architecture.md) is authoritative for the implementation.
 
 ---
 
 ## 1. Executive Architectural Overview
 
-The Secure Web-Based Banking Application translates the functional, domain, and non-functional requirements of **Milestone 1 SRS v2.0** (`UR-1` through `UR-9`, `DR-1` through `DR-4`, `SR-1.1` through `SR-4.4`) into a clean, layered, production-grade software architecture.
+The Secure Web-Based Banking Application translates the functional, domain, and non-functional requirements of **Milestone 1 SRS v2.1** (`UR-1` through `UR-9`, `DR-1` through `DR-4`, `SR-1.1` through `SR-4.4`) into a clean, layered, production-grade software architecture.
 
 Financial systems require **zero-compromise transactional integrity** (ACID atomicity, fixed-point precision, deadlock-free concurrency, and idempotency) alongside **low operational complexity** suited to a single engineering team. Rather than introducing fragile distributed transactions across network boundaries, the system adopts a **Modular Monolith structured internally with Hexagonal Architecture (Ports & Adapters)**, protected at the perimeter by an **API Gateway / Reverse Proxy**, and extended with a **Transactional Outbox (Lightweight Event-Driven Architecture)** for non-blocking audit logging, notifications, and administrative risk reporting.
 
@@ -38,7 +43,7 @@ Team SIGMA implements a **pragmatic Hybrid Architecture** combining four complem
 1. **Primary Structural Pattern — Modular Monolith (Pattern #2):**  
    The backend (`NestJS / TypeScript`) runs as a single deployable runtime organized into **5 strictly isolated bounded-context modules** (`Auth & Recovery`, `Accounts & Ledger`, `Risk & Trust Engine`, `Transfers & Payments`, `Admin & Reporting`). Modules communicate exclusively through explicit in-process public interfaces and enforce **schema-level isolation** within a single PostgreSQL server.
 2. **Internal Module Pattern — Hexagonal Architecture / Ports & Adapters (Pattern #7):**  
-   Inside each module, core financial domain rules (`DECIMAL(19,4)` Banker's Rounding, Trust Score $T$, Expected Loss $EL$, Net Risk-Adjusted Profit $NRP$, overdraft limits) sit in an isolated **Domain Core** with zero framework or database imports. Driving Adapters (REST Controllers) call **Driving Ports** (Use Case interfaces); **Driven Ports** (Repository, Payment Gateway, Notification, Audit interfaces) are implemented by Driven Adapters (PostgreSQL/Prisma, External Payment Gateway, SMTP/SMS).
+   Inside each module, core financial domain rules (`DECIMAL(19,4)` Banker's Rounding, Trust Score $T$, Expected Loss $EL$, Net Risk-Adjusted Profit $NRP$, overdraft limits) sit in an isolated **Domain Core** with zero framework or database imports. Driving Adapters (REST Controllers) call **Driving Ports** (Use Case interfaces); **Driven Ports** (Repository, Payment Gateway, Notification, Audit interfaces) are implemented by Driven Adapters (PostgreSQL/Drizzle, External Payment Gateway, SMTP/SMS).
 3. **Perimeter Pattern — API Gateway / Reverse Proxy:**  
    All browser traffic enters through an **Nginx / Reverse Proxy Gateway** enforcing TLS 1.3 termination, Web Application Firewall (WAF) rules, CORS policy, HTTP security headers, and Redis-backed brute-force rate limiting before touching application code.
 4. **Asynchronous Side-Effect Pattern — Lightweight Event-Driven Architecture (Pattern #6) + Logical Read Views (Pattern #9):**  
@@ -46,17 +51,17 @@ Team SIGMA implements a **pragmatic Hybrid Architecture** combining four complem
 
 ---
 
-### 2.2 Non-Functional Mapping to Milestone 1 SRS v2.0
+### 2.2 Non-Functional Mapping to Milestone 1 SRS v2.1
 
-| SRS v2.0 Requirement | Target Metric / Rule | How This Architecture Fulfills It |
+| SRS v2.1 Requirement | Target Metric / Rule | How This Architecture Fulfills It |
 | :--- | :--- | :--- |
 | **UR-1 / SR-1.1–1.5 (Security & Recovery)** | TLS 1.3, BCrypt-12, MFA, 3-fail lockout, 24h MFA cooldown | Layered defense: TLS 1.3 + rate limiting at API Gateway; BCrypt-12, TOTP MFA, SHA-256 recovery tokens, and Redis JTI revocation inside `Auth & Recovery` module. |
-| **UR-2 / SR-2.1, SR-2.4 (Risk & Expected Loss)** | Trust Score $T$, tiered $L_{\max}$, $EL = PD \times EAD \times LGD$, $NRP$ | Pure deterministic domain services inside `Risk & Trust Engine` with zero I/O dependencies—100% unit-testable in Jest via Hexagonal Ports. |
+| **UR-2 / SR-2.1, SR-2.4 (Risk & Expected Loss)** | Trust Score $T$, tiered $L_{\max}$, $EL = PD \times EAD \times LGD$, $NRP$ | Pure deterministic domain services inside `Risk & Trust Engine` with zero I/O dependencies—100% unit-testable in Vitest via Hexagonal Ports. |
 | **UR-3–UR-7 / SR-3.1–3.5 (ACID & Idempotency)** | Exact `DECIMAL(19,4)`, `SELECT ... FOR UPDATE`, `X-Idempotency-Key`, 0 double-debits | Single ACID PostgreSQL instance executes deterministic row-locked transfers (`SR-3.4`) and double-entry conservation (`DR-2`) locally; Redis + DB unique key guarantees idempotency. |
 | **NFR Speed** | $< 1.5\text{s}$ p95 (internal), $< 4.0\text{s}$ p95 (gateway) at 50 concurrent users | In-memory cross-module calls eliminate inter-service HTTP/gRPC serialization latency; Outbox offloads audit/notifications from the request path. |
 | **NFR Safety & Resilience** | $5\text{s}$ gateway timeout, Circuit Breaker (5 fails), atomic rollback | `ExternalPaymentGatewayAdapter` wraps outbound HTTP calls in an explicit $5\text{s}$ timeout + Circuit Breaker + compensating `PENDING_SETTLEMENT` hold release. |
 | **NFR Availability & DR** | $\ge 99.9\%$ uptime, $\text{RPO} \le 1\text{ min}$, $\text{RTO} \le 15\text{ min}$ | Stateless NestJS containers behind load-balanced API Gateway + Managed PostgreSQL with synchronous standby replica and automated PITR WAL backups. |
-| **NFR Maintainability & CI** | $\ge 85\%$ Jest coverage, clean decoupling | Hexagonal Driven Ports allow mocking PostgreSQL, Payment Gateway, and Notification services in fast in-memory Jest unit suites. |
+| **NFR Maintainability & CI** | $\ge 85\%$ Vitest coverage, clean decoupling | Hexagonal Driven Ports allow mocking PostgreSQL, Payment Gateway, and Notification services in fast in-memory Vitest unit suites. |
 
 ---
 
@@ -75,7 +80,7 @@ Team SIGMA implements a **pragmatic Hybrid Architecture** combining four complem
 ### 2.4 Alternative Pattern Critique (Why Other Patterns Were Rejected)
 
 * **Pattern 1 — Pure 2-Tier Monolith (MVC): Rejected.**  
-  Standard MVC mixes controllers, business rules, and ORM queries into one layer. In a banking app with complex Trust Score math, idempotency, and external payment rollbacks, tight coupling causes **code entropy** (Ch. 5.1 Slide 6) and makes reaching $\ge 85\%$ isolated Jest test coverage difficult.
+  Standard MVC mixes controllers, business rules, and ORM queries into one layer. In a banking app with complex Trust Score math, idempotency, and external payment rollbacks, tight coupling causes **code entropy** (Ch. 5.1 Slide 6) and makes reaching $\ge 85\%$ isolated Vitest test coverage difficult.
 * **Pattern 3 — Full Microservices Architecture: Rejected.**  
   Splitting `Auth`, `Accounts`, `Risk`, `Transfers`, and `Reporting` into 5 independent services with separate databases forces **Saga orchestration** and **eventual consistency** for simple transfers (`Current -> Savings`), increases network hops (threatening `< 1.5s` latency), and imposes heavy DevOps overhead inappropriate for a single 6-member team in 2-week sprints.
 * **Pattern 6 & 9 — Pure Event-Driven + Full Dual-DB CQRS (Kafka + Elasticsearch): Rejected.**  
@@ -180,8 +185,8 @@ Every monetary transaction, failed withdrawal/transfer, login lockout, credentia
 ```text
 scmp401-2026-team-sigma/
 ├── /docs/
-│   ├── software_requirements_specification.md        # Milestone 1 SRS v2.0
-│   ├── secure_banking_usecase_diagram.drawio.png
+│   ├── software_requirements_specification.md        # Milestone 1 SRS v2.1
+│   ├── secure_banking_usecase_diagram.png
 │   └── /architecture/
 │       ├── software_architecture_specification.md    # This Milestone 2 Spec
 │       ├── fig_1_high_level_block.drawio             # Editable Draw.io Source
