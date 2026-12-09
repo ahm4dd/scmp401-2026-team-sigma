@@ -4,7 +4,7 @@
 | Field | Details |
 | :--- | :--- |
 | **Team Name:** | Team SIGMA |
-| **Date & Version:** | 2026-11-11 \| Version 2.0 (Revised Milestone 1 Submission) |
+| **Date & Version:** | 2026-12-09 \| Version 2.1 (Implementation alignment; requirements unchanged) |
 | **Document Authors:** | Natheer Nihad (Product Owner), Ahmed Adil (ScrumMaster), Ahmed Emad & Honyar Bahir (System Architects & Security Leads), Lawand Bestoon (UI/UX Developer), Bavin Kawa (Database & Back-End Lead) |
 | **Course & Instructor:** | SCMP 401 — Software Engineering Studio \| Dr. Bestoon Hussien |
 | **Document Standard:** | Adapted from IEEE 830-1998 & Ian Sommerville Chapter 4 (10th Edition) |
@@ -21,6 +21,7 @@ This Software Requirements Specification (SRS) defines the functional, domain, n
 | v0.5 | 2026-11-04 | Added System Requirements, Account Logic & NFR Metrics | Ahmed Emad, Bavin Kawa | Ahmed Adil (SM) |
 | v1.0 | 2026-11-11 | Phase 1 SRS with Use Case Tables & RTM | Honyar Bahir, Team SIGMA | Natheer Nihad (PO) |
 | v2.0 | 2026-11-11 | Added Transfers, Payments, Credential/Account Recovery, Risk/Trust & Loss Model, Admin Reporting, Safety NFRs, Expanded Exception Handling, and Backend Abstraction | Team SIGMA | Dr. Bestoon Hussien |
+| v2.1 | 2026-12-09 | Implementation-only alignment: Vitest (replacing Jest), Drizzle ORM, Vite SPA, and Turborepo/pnpm workspace. No requirements, limits, formulas, or RTM coverage changed. | Team SIGMA | ScrumMaster / System Architect (pending) |
 
 ---
 
@@ -32,7 +33,7 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 ### 1.2 Scope, Exclusions & Assumptions
 * **In-Scope:** Multi-factor authentication; credential & account recovery; dynamic Trust Score & risk evaluation for account creation and overdraft provisioning; Current Accounts (risk-tiered overdrafts up to $L_{\max} = \$500.00$); Savings Accounts (monthly interest & minimum balance floor $B_{\min} = \$100.00$); real-time balance inquiries; atomic deposits, withdrawals, internal/external transfers, and bill/merchant payments; administrative oversight, risk-loss reporting, and immutable audit logging.
 * **Explicitly Out-of-Scope:** Physical ATM/POS hardware drivers, physical branch cash-vault logistics, mortgage/loan underwriting, cryptocurrency trading, and SWIFT international wire clearing.
-* **Platform & Verification Note:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Implementation Stack Note: Automated verification uses TypeScript/Jest `.spec.ts` suites aligned with the team's Node.js/NestJS backend architecture, mapped 1:1 to the Milestone 1 RTM test classes.)*
+* **Platform & Verification Note:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Implementation Stack Note: the Milestone 3 workspace uses NestJS 11, Drizzle ORM, PostgreSQL 16, Redis 7, a Vite + React 19 SPA, and a Turborepo/pnpm monorepo under `/src`. Automated verification uses TypeScript/Vitest `.spec.ts` suites, mapped 1:1 to the Milestone 1 RTM test classes. This is an implementation detail; it does not change any requirement.)*
 
 ### 1.3 Definitions, Acronyms, and Abbreviations
 * **SRS:** Software Requirements Specification.
@@ -53,7 +54,7 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 | **Client Managers** | Dr. Bestoon Hussien, Course Evaluators | Audits architectural soundness, risk controls, IEEE 830 compliance, and rubric alignment. |
 | **System End-Users** | Bank Customers, Authorized Bank Staff, Admins | Validates daily workflows (banking, recovery, reporting) via User Requirements and Use Cases. |
 | **System Architects & Developers** | Team SIGMA Engineers | Uses System & Domain Requirements as the exact contract for backend APIs, risk math, and database schemas. |
-| **System Test Engineers** | QA Lead & Automated Test Suite (Jest) | Derives unit, concurrency, failure-injection, and load tests directly from verifiable specs and RTM. |
+| **System Test Engineers** | QA Lead & Automated Test Suite (Vitest) | Derives unit, concurrency, failure-injection, and load tests directly from verifiable specs and RTM. |
 | **Agile Project Leads** | Product Owner, ScrumMaster | Prioritizes Product Backlog items, manages change impact, and tracks sprint completion. |
 
 ---
@@ -269,7 +270,7 @@ Figure 7.1 *(updated per Section 2 PlantUML specification)* models the boundary 
 
 ## 8. Requirements Traceability Matrix (RTM) & Change Control
 
-| User Requirement | System / Domain Requirement | UML Use Case | Automated Test Suite (Jest) |
+| User Requirement | System / Domain Requirement | UML Use Case | Automated Test Suite (Vitest) |
 | :--- | :--- | :--- | :--- |
 | **UR-1 [Auth & Lockout]** | SR-1.1, SR-1.2, DR-4 | UC-01: Log In | `AuthenticationLogic.spec.ts` |
 | **UR-2 [Risk-Aware Account Creation]** | SR-2.1, SR-2.2, SR-2.3, DR-3 | UC-02: Create Account | `AccountCreationAndRisk.spec.ts` |
