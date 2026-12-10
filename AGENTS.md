@@ -4,7 +4,7 @@
 **Course:** SCMP 401 — Software Engineering Studio
 **Stack:** Node.js 26 · NestJS 12 · Zod 4 · Drizzle ORM · PostgreSQL 18 · Redis 8 · React 19 · Vite 8 · shadcn/Base UI · TanStack Query · Turborepo · pnpm 12 · TypeScript 7 (checker) · oxlint/oxfmt · Vitest 5 — versions in the `pnpm-workspace.yaml` catalog ([ADR 0008](./docs/adr/0008-runtime-and-dependency-baseline.md))
 
-You are operating inside a regulated financial application repository. Every artifact, diagram, SQL script, test, and line of code you generate MUST conform to the documents below. This file is read by every AI tool (Claude Code, Codex, Cursor, Copilot, Gemini). Normative keywords (MUST, SHOULD, MAY) follow RFC 2119.
+You are operating inside a regulated financial application repository. Every artifact, diagram, SQL script, test, and line of code you generate MUST conform to the documents below. This file is the entry point for every AI tool (Claude Code, Codex, Gemini CLI, OpenCode, and any other tool that reads `AGENTS.md`). Normative keywords (MUST, SHOULD, MAY) follow RFC 2119.
 
 ---
 
@@ -14,7 +14,7 @@ When two documents disagree, the higher one wins. If you find a disagreement, **
 
 1. **Requirements:** [`docs/software_requirements_specification.md`](docs/software_requirements_specification.md) (SRS v2.1 — `UR-1..9`, `DR-1..4`, `SR-1.1..4.4`, `UC-01..09`, RTM §8)
 2. **Decisions:** accepted ADRs in [`docs/adr/`](docs/adr/) (proposed ADRs are the working default)
-3. **Agent rules:** this file and [`.claude/rules/`](.claude/rules/) 00–08
+3. **Agent rules:** this file and [`.agents/rules/`](.agents/rules/) 00–08
 4. **Engineering standards:** [`docs/standards/`](docs/standards/) — `architecture.md`, `api-conventions.md`, `technology-choices.md`, `contributing.md`
 5. **Architecture rationale:** [`docs/architecture/software_architecture_specification.md`](docs/architecture/software_architecture_specification.md) (Milestone 2; diagrams may carry historical labels)
 6. **Local reference:** `nestjs-boilerplate/` — untracked clone of `oNo500/nestjs-boilerplate`. Read for patterns; never import, vendor, or copy defaults that conflict with §4.
@@ -25,20 +25,38 @@ Contracts that arrive later: `docs/ui-ux/openapi.yaml` (S3-13), `docs/database/s
 
 ---
 
-## 2. Rule Routing
+## 2. Agent Rules: One Source for Every Tool
 
-Claude Code loads `.claude/rules/*` automatically by path. **Every other tool MUST open the matching file itself** before editing a path:
+Every rule lives once, in [`.agents/rules/`](.agents/rules/). Claude Code, Codex, Gemini CLI, and OpenCode all load the same files; the tool-specific files only point here. Each rule opens with an **Applies to** line naming the paths it governs.
 
-| You are editing…                                                                   | Read                                                                                                                                       |
-| :--------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| Anything                                                                           | [`00-constitution.md`](.claude/rules/00-constitution.md), [`05-git-testing-and-workflow.md`](.claude/rules/05-git-testing-and-workflow.md) |
-| `src/apps/api/**`, `src/packages/**`, `tests/**`                                   | [`01-monorepo-and-ddd.md`](.claude/rules/01-monorepo-and-ddd.md)                                                                           |
-| `src/apps/api/**`, `src/packages/api-types/**`                                     | [`02-api-rfc9457-and-durability.md`](.claude/rules/02-api-rfc9457-and-durability.md)                                                       |
-| `src/packages/database/**`, `**/infrastructure/**`, `shared-kernel/**`             | [`03-drizzle-and-banking-math.md`](.claude/rules/03-drizzle-and-banking-math.md)                                                           |
-| `src/apps/web/**`, `src/packages/ui/**`                                            | [`04-frontend-rbac-and-types.md`](.claude/rules/04-frontend-rbac-and-types.md)                                                             |
-| `**/domain/**`, `**/application/**`, `shared-kernel/**`, error filters, `tests/**` | [`06-banking-invariants-and-error-codes.md`](.claude/rules/06-banking-invariants-and-error-codes.md)                                       |
-| `docs/**`, `AGENTS.md`, `CLAUDE.md`, `README.md`, `.claude/**`                     | [`07-contracts-and-docs.md`](.claude/rules/07-contracts-and-docs.md)                                                                       |
-| Web tests and `src/apps/web/src/testing/**`                                        | [`08-frontend-testing.md`](.claude/rules/08-frontend-testing.md)                                                                           |
+**Every agent MUST read all of the rules below before planning or changing anything.** Tools with import support load them through these `@` lines; any other tool MUST open each file itself.
+
+<!-- agents:rules:start -->
+
+- @./.agents/rules/00-constitution.md — Team SIGMA Constitution
+- @./.agents/rules/01-monorepo-and-ddd.md — Monorepo Boundaries & Opt-in DDD
+- @./.agents/rules/02-api-rfc9457-and-durability.md — API, RFC 9457 Errors, Idempotency, Sessions & Logging
+- @./.agents/rules/03-drizzle-and-banking-math.md — Drizzle ORM, Schema Isolation, Money & Transactions
+- @./.agents/rules/04-frontend-rbac-and-types.md — Frontend Architecture, Type-Safety & RBAC
+- @./.agents/rules/05-git-testing-and-workflow.md — Git Workflow, Testing & CI
+- @./.agents/rules/06-banking-invariants-and-error-codes.md — Banking Invariants & Error-Code Contract
+- @./.agents/rules/07-contracts-and-docs.md — Contracts, Specifications & Documentation
+- @./.agents/rules/08-frontend-testing.md — Frontend Testing
+
+<!-- agents:rules:end -->
+
+| Tool        | Entry point                              | How it gets the rules                                        |
+| :---------- | :--------------------------------------- | :----------------------------------------------------------- |
+| Claude Code | `CLAUDE.md` → `@AGENTS.md`               | Follows the `@` imports above                                |
+| Gemini CLI  | `AGENTS.md`, via `.gemini/settings.json` | Follows the `@` imports above                                |
+| OpenCode    | `AGENTS.md`                              | `opencode.json` `instructions` lists the same files          |
+| Codex       | `AGENTS.md` (32 KiB limit)               | No import support: opens each listed file, as required above |
+
+Agent configuration is generated, never hand-edited:
+
+- **Sources:** `.agents/rules/*.md` (rules), `.agents/skills/<name>/SKILL.md` (skills Codex, Gemini, and OpenCode read natively), and `.agents/ignore` (files no agent may read).
+- **Generated by `pnpm agents:sync`:** the import list above, `CLAUDE.md`, `.gemini/settings.json`, `.geminiignore`, `opencode.json`, `.claude/settings.json`, and the `.claude/skills/` mirror.
+- **`pnpm agents:check`** runs in CI and fails on any drift, on `AGENTS.md` over 32 KiB, on committed tool-specific instruction files (`GEMINI.md`, `CLAUDE.local.md`, nested `AGENTS.md`/`CLAUDE.md`, `.claude/rules/`), and on any `AGENTS.override.md`, which Codex would read instead of this file. See [ADR 0010](docs/adr/0010-tool-neutral-agent-instructions.md).
 
 If `docs/local/` exists, read the prompt for your issue. It is gitignored; never commit it.
 
@@ -90,10 +108,11 @@ Patterns worth keeping from the boilerplate: progressive layering, the DI wiring
 ```text
 scmp401-2026-team-sigma/
 ├── AGENTS.md / CLAUDE.md / README.md / SECURITY.md
+├── opencode.json / .geminiignore / .gemini/settings.json / .claude/{settings.json,skills/}   # generated
 ├── package.json / pnpm-workspace.yaml / turbo.json
 ├── oxlint.config.ts / oxfmt.config.ts / .editorconfig / .gitattributes
 ├── docker-compose.yml / .env.example
-├── .claude/rules/00..08
+├── .agents/{rules/00..08,skills/,ignore}  # single source for every AI tool
 ├── .github/{workflows,ISSUE_TEMPLATE}/, CODEOWNERS, dependabot.yml, pull_request_template.md
 ├── docs/
 │   ├── software_requirements_specification.md
@@ -127,7 +146,7 @@ Until S3-19 creates the packages, workspace tasks report "no tasks"; that is exp
 
 ## 7. Agent Workflow (Plan → Reference → Diff → Verify)
 
-1. **Plan:** read this file, the rules for the paths you will touch (§2), the SRS section, the relevant ADRs, and the issue's acceptance criteria.
+1. **Plan:** read this file, every rule in §2, the SRS section, the relevant ADRs, and the issue's acceptance criteria.
 2. **Reference:** inspect `nestjs-boilerplate/` for patterns; apply §4.
 3. **Diff:** print the exact files you will create, modify, or delete, and the verification commands. **Wait for human approval.** Touch only the issue's files.
 4. **Verify:** run the quality gates; report real output. If a gate cannot run yet, say so and why.

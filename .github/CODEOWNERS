@@ -20,7 +20,11 @@
 # Standards, agent rules, ADRs, and CI: ScrumMaster and System Architects only.
 /AGENTS.md                                     @ahmadAdilData @ahm4dd @Honyar55
 /CLAUDE.md                                     @ahmadAdilData @ahm4dd @Honyar55
+/.agents/                                      @ahmadAdilData @ahm4dd @Honyar55
 /.claude/                                      @ahmadAdilData @ahm4dd @Honyar55
+/.gemini/                                      @ahmadAdilData @ahm4dd @Honyar55
+/.geminiignore                                 @ahmadAdilData @ahm4dd @Honyar55
+/opencode.json                                 @ahmadAdilData @ahm4dd @Honyar55
 /docs/adr/                                     @ahmadAdilData @ahm4dd @Honyar55
 /docs/standards/                               @ahmadAdilData @ahm4dd @Honyar55
 /.github/                                      @ahmadAdilData @ahm4dd @Honyar55

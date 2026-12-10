@@ -1,5 +1,7 @@
 # Rule 00: Team SIGMA Constitution
 
+> **Applies to:** every change (always read).
+
 Project-wide principles and hard rules. Every other rule, standard, and agent instruction MUST comply with this document.
 
 ## Normative Language
@@ -12,7 +14,7 @@ When two documents disagree, the higher one wins:
 
 1. `docs/software_requirements_specification.md` (SRS v2.1) — requirements, limits, formulas, error conditions, RTM
 2. Accepted ADRs in `docs/adr/` — binding design decisions (proposed ADRs are the working default)
-3. `AGENTS.md` and `.claude/rules/*` — agent-facing rules
+3. `AGENTS.md` and `.agents/rules/*` — agent-facing rules, loaded identically by every AI tool (ADR 0010)
 4. `docs/standards/*` — human-facing engineering guides
 5. `docs/architecture/software_architecture_specification.md` — Milestone 2 rationale and diagrams (historical labels allowed)
 6. `nestjs-boilerplate/` — local, untracked reference only

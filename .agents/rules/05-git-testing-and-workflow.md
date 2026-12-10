@@ -1,5 +1,7 @@
 # Rule 05: Git Workflow, Testing & CI
 
+> **Applies to:** every change (always read).
+
 ## Branching
 
 - `main` — milestone releases only; receives PRs from `develop`. No direct pushes.
@@ -68,13 +70,13 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 
 `.github/workflows/ci.yml` runs on PRs and pushes to `main`/`develop`; `conventions.yml` runs on PRs (including title/body edits) via `.github/scripts/check-conventions.sh`:
 
-| Job           | Checks                                                                                                  |
-| :------------ | :------------------------------------------------------------------------------------------------------ |
-| `standards`   | JSON and Compose validity, root `oxfmt --check` (docs included), dependency audit (no critical)         |
-| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body; PRs into `main` only from `develop`      |
-| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists) |
-| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)      |
-| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                    |
+| Job           | Checks                                                                                                               |
+| :------------ | :------------------------------------------------------------------------------------------------------------------- |
+| `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical) |
+| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body; PRs into `main` only from `develop`                   |
+| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists)              |
+| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                   |
+| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                                 |
 
 CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.
 

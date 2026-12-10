@@ -70,7 +70,13 @@ nestjs-boilerplate/
 # Local-only Claude execution prompts and scratch analysis
 docs/local/
 
-# Track project-level Claude Code instructions
+# Shared agent configuration (ADR 0010): track the generated entry points,
+# never the per-person or per-tool overrides that bypass .agents/.
+!.agents/
 !.claude/
+!.gemini/
 !CLAUDE.md
-!**/CLAUDE.md
+.claude/settings.local.json
+CLAUDE.local.md
+AGENTS.override.md
+GEMINI.md

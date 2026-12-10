@@ -1,10 +1,6 @@
----
-paths:
-  - src/apps/api/**
-  - src/packages/api-types/**
----
-
 # Rule 02: API, RFC 9457 Errors, Idempotency, Sessions & Logging
+
+> **Applies to:** `src/apps/api/**`, `src/packages/api-types/**`
 
 Human-facing detail: [`docs/standards/api-conventions.md`](../../docs/standards/api-conventions.md).
 

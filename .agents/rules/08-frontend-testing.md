@@ -1,13 +1,6 @@
----
-paths:
-  - src/apps/web/**/*.test.ts
-  - src/apps/web/**/*.test.tsx
-  - src/apps/web/src/testing/**
-  - src/apps/web/e2e/**
-  - src/packages/ui/**/*.test.tsx
----
-
 # Rule 08: Frontend Testing
+
+> **Applies to:** `src/apps/web/**/*.test.ts`, `src/apps/web/**/*.test.tsx`, `src/apps/web/src/testing/**`, `src/apps/web/e2e/**`, `src/packages/ui/**/*.test.tsx`
 
 ## Strategy
 

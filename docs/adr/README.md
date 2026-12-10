@@ -10,7 +10,7 @@ ADRs sit between the requirements and the engineering standards:
 
 1. `docs/software_requirements_specification.md` (SRS) — **what** the system must do
 2. Accepted ADRs in this folder — **binding decisions** on how
-3. `AGENTS.md`, `.claude/rules/*`, `docs/standards/*` — day-to-day rules derived from 1 and 2
+3. `AGENTS.md`, `.agents/rules/*`, `docs/standards/*` — day-to-day rules derived from 1 and 2
 4. `docs/architecture/software_architecture_specification.md` — Milestone 2 rationale and diagrams
 5. `nestjs-boilerplate/` — local reference only
 
@@ -31,6 +31,7 @@ An ADR never changes a requirement. If a decision would require an SRS change, s
 | [0007](./0007-concurrency-control-for-ledger-writes.md) | Concurrency control for ledger writes                   | Proposed |
 | [0008](./0008-runtime-and-dependency-baseline.md)       | Runtime and dependency version baseline                 | Proposed |
 | [0009](./0009-zod-contracts-and-openapi.md)             | Zod contracts, Standard Schema validation, and OpenAPI  | Proposed |
+| [0010](./0010-tool-neutral-agent-instructions.md)       | Tool-neutral agent instructions                         | Proposed |
 
 ## Statuses
 
