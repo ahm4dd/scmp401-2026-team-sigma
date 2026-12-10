@@ -1,0 +1,62 @@
+{
+  "name": "@workspace/database",
+  "version": "0.0.0",
+  "private": true,
+  "files": [
+    "dist",
+    "drizzle"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./auth": {
+      "types": "./dist/schemas/auth/index.d.mts",
+      "import": "./dist/schemas/auth/index.mjs"
+    },
+    "./accounts": {
+      "types": "./dist/schemas/accounts/index.d.mts",
+      "import": "./dist/schemas/accounts/index.mjs"
+    },
+    "./ledger": {
+      "types": "./dist/schemas/ledger/index.d.mts",
+      "import": "./dist/schemas/ledger/index.mjs"
+    },
+    "./risk": {
+      "types": "./dist/schemas/risk/index.d.mts",
+      "import": "./dist/schemas/risk/index.mjs"
+    },
+    "./audit": {
+      "types": "./dist/schemas/audit/index.d.mts",
+      "import": "./dist/schemas/audit/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "lint": "oxlint src scripts",
+    "lint:fix": "oxlint --fix src scripts",
+    "format": "oxfmt --write src scripts drizzle.config.ts tsdown.config.ts",
+    "format:check": "oxfmt --check src scripts drizzle.config.ts tsdown.config.ts",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:push": "drizzle-kit push",
+    "db:seed": "node scripts/seed.mjs"
+  },
+  "dependencies": {
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-kit": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "typescript7": "catalog:"
+  }
+}

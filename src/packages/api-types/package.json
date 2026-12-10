@@ -1,0 +1,28 @@
+{
+  "name": "@workspace/api-types",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "types": "./src/schema.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/schema.d.ts"
+    }
+  },
+  "scripts": {
+    "api:gen": "node scripts/generate.mjs",
+    "lint": "oxlint src scripts",
+    "lint:fix": "oxlint --fix src scripts",
+    "format": "oxfmt --write src scripts",
+    "format:check": "oxfmt --check src scripts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "openapi-typescript": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "typescript7": "catalog:"
+  }
+}
