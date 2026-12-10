@@ -1,11 +1,6 @@
----
-paths:
-  - src/apps/api/**
-  - src/packages/**
-  - tests/**
----
-
 # Rule 01: Monorepo Boundaries & Opt-in DDD
+
+> **Applies to:** `src/apps/api/**`, `src/packages/**`, `tests/**`
 
 ## Workspace Packages
 

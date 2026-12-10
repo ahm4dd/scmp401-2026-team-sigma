@@ -1,0 +1,116 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    ".agents/rules/00-constitution.md",
+    ".agents/rules/01-monorepo-and-ddd.md",
+    ".agents/rules/02-api-rfc9457-and-durability.md",
+    ".agents/rules/03-drizzle-and-banking-math.md",
+    ".agents/rules/04-frontend-rbac-and-types.md",
+    ".agents/rules/05-git-testing-and-workflow.md",
+    ".agents/rules/06-banking-invariants-and-error-codes.md",
+    ".agents/rules/07-contracts-and-docs.md",
+    ".agents/rules/08-frontend-testing.md"
+  ],
+  "permissions": [
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.local"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.local"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.*.local"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.*.local"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.development"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.development"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.production"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.production"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.staging"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.staging"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": ".env.test"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/.env.test"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.pem"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/*.pem"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.key"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/*.key"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "*.p12"
+    },
+    {
+      "action": "read",
+      "effect": "deny",
+      "resource": "**/*.p12"
+    }
+  ]
+}

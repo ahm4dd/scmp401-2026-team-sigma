@@ -1,10 +1,6 @@
----
-paths:
-  - src/apps/web/**
-  - src/packages/ui/**
----
-
 # Rule 04: Frontend Architecture, Type-Safety & RBAC
+
+> **Applies to:** `src/apps/web/**`, `src/packages/ui/**`
 
 Testing rules for the SPA live in Rule 08.
 

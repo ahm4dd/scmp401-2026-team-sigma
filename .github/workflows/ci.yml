@@ -44,6 +44,9 @@ jobs:
       - name: Validate Docker Compose
         run: docker compose -f docker-compose.yml config > /dev/null
 
+      - name: Agent instructions in sync (ADR 0010)
+        run: pnpm agents:check
+
       - name: Format check (docs and root config included)
         run: pnpm exec oxfmt --check .
 

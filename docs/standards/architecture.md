@@ -18,7 +18,7 @@ Four ideas drive implementation decisions:
 - **Test-first** — Vitest unit tests colocate with source; E2E tests use a real PostgreSQL.
 - **Functional-first, isolated side effects** — the domain is pure; all I/O sits behind ports in `infrastructure/`.
 
-These principles are codified in [`.claude/rules/00-constitution.md`](../../.claude/rules/00-constitution.md).
+These principles are codified in [`.agents/rules/00-constitution.md`](../../.agents/rules/00-constitution.md).
 
 ---
 
@@ -250,7 +250,7 @@ Every error path bypasses the success envelope and is shaped by `ProblemDetailsF
 - Controllers and repositories have no unit tests; E2E is their coverage.
 
 The mandatory suite names and the concurrency proof are listed in
-[`.claude/rules/05-git-testing-and-workflow.md`](../../.claude/rules/05-git-testing-and-workflow.md).
+[`.agents/rules/05-git-testing-and-workflow.md`](../../.agents/rules/05-git-testing-and-workflow.md).
 
 ---
 
@@ -292,5 +292,5 @@ Team SIGMA overrides are listed in [`AGENTS.md`](../../AGENTS.md) Section 4.
 - [`technology-choices.md`](./technology-choices.md) — baseline stack rationale
 - [`../adr/`](../adr/) — architecture decision records
 - [`contributing.md`](./contributing.md) — setup, testing, git, troubleshooting
-- [`../../.claude/rules/01-monorepo-and-ddd.md`](../../.claude/rules/01-monorepo-and-ddd.md) — package and DDD rules
-- [`../../.claude/rules/03-drizzle-and-banking-math.md`](../../.claude/rules/03-drizzle-and-banking-math.md) — schema and money rules
+- [`../../.agents/rules/01-monorepo-and-ddd.md`](../../.agents/rules/01-monorepo-and-ddd.md) — package and DDD rules
+- [`../../.agents/rules/03-drizzle-and-banking-math.md`](../../.agents/rules/03-drizzle-and-banking-math.md) — schema and money rules

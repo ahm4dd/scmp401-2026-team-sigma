@@ -1,12 +1,6 @@
----
-paths:
-  - src/packages/database/**
-  - src/apps/api/src/modules/**/infrastructure/**
-  - src/apps/api/src/shared-kernel/**
-  - src/apps/api/src/app/database/**
----
-
 # Rule 03: Drizzle ORM, Schema Isolation, Money & Transactions
+
+> **Applies to:** `src/packages/database/**`, `src/apps/api/src/modules/**/infrastructure/**`, `src/apps/api/src/shared-kernel/**`, `src/apps/api/src/app/database/**`
 
 ## Schema Ownership
 

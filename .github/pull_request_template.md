@@ -64,7 +64,7 @@ Fill out every section. Empty or placeholder PRs will be sent back for an update
 
 - [ ] Only files owned by the linked issue are changed
 - [ ] Business errors use `DomainError` with a code from ADR 0002; no new `ERR_*` invented
-- [ ] Convention changed -> rule in `.claude/rules/` and guide in `docs/standards/` updated together
+- [ ] Convention changed -> rule in `.agents/rules/` and guide in `docs/standards/` updated together; `pnpm agents:sync` run
 - [ ] Decision meets the ADR criteria -> ADR added or updated in `docs/adr/`
 - [ ] Contradiction between documents found -> reported here, not silently resolved
 

@@ -1,14 +1,6 @@
----
-paths:
-  - src/apps/api/src/modules/**/domain/**
-  - src/apps/api/src/modules/**/application/**
-  - src/apps/api/src/shared-kernel/**
-  - src/apps/api/src/app/errors/**
-  - src/apps/api/src/app/filters/**
-  - tests/**
----
-
 # Rule 06: Banking Invariants & Error-Code Contract
+
+> **Applies to:** `src/apps/api/src/modules/**/domain/**`, `src/apps/api/src/modules/**/application/**`, `src/apps/api/src/shared-kernel/**`, `src/apps/api/src/app/errors/**`, `src/apps/api/src/app/filters/**`, `tests/**`
 
 ## Error Model (ADR 0002)
 

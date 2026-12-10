@@ -115,10 +115,11 @@ Do not invent production-like credentials in documentation. The seed script prin
 
 ```text
 scmp401-2026-team-sigma/
-├── AGENTS.md / CLAUDE.md
+├── AGENTS.md                       # entry point for every AI tool
+├── CLAUDE.md / opencode.json / .gemini/ / .geminiignore   # generated
 ├── package.json / pnpm-workspace.yaml / turbo.json
 ├── docker-compose.yml / .env.example
-├── .claude/rules/                  # path-scoped AI rules
+├── .agents/                        # AI rules, skills, ignore list
 ├── .github/workflows/ci.yml
 ├── docs/
 │   ├── software_requirements_specification.md
@@ -311,14 +312,14 @@ pnpm test:e2e    # when the change touches HTTP, DB, or auth
 
 CI runs the same commands, plus checks that do not need a local run:
 
-| CI job        | What it enforces                                                                                |
-| :------------ | :---------------------------------------------------------------------------------------------- |
-| `standards`   | Valid JSON/Compose, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories |
-| `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body                   |
-| `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds         |
-| `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed       |
-| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                    |
-| CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                |
+| CI job        | What it enforces                                                                                                     |
+| :------------ | :------------------------------------------------------------------------------------------------------------------- |
+| `standards`   | Valid JSON/Compose, `pnpm agents:check`, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories |
+| `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body                                        |
+| `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds                              |
+| `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed                            |
+| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                                         |
+| CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                                     |
 
 A red pipeline blocks merge.
 
@@ -369,12 +370,18 @@ PRs into `main` come from `develop` only.
 
 Use the four gates:
 
-1. **Plan** — read `AGENTS.md` (including its rule-routing table), the SRS section, the relevant ADRs and rules, and the issue.
+1. **Plan** — read `AGENTS.md` and every rule it imports, the SRS section, the relevant ADRs and rules, and the issue.
 2. **Reference** — inspect `nestjs-boilerplate/` for patterns, but apply the Sigma overrides.
 3. **Diff** — list exact files and wait for approval; touch only the assigned issue's files.
 4. **Verify** — run the quality gates and report the real results.
 
-Non-Claude tools (Codex, Cursor, Copilot, Gemini) do not auto-load `.claude/rules/`; point them at `AGENTS.md` §2 and the rule files it lists.
+Claude Code, Codex, Gemini CLI, and OpenCode load the same rules from `.agents/rules/` (see `AGENTS.md` §2 and [ADR 0010](../adr/0010-tool-neutral-agent-instructions.md)). To change agent behaviour:
+
+- Edit a rule, a skill (`.agents/skills/<name>/SKILL.md`), or the no-read list (`.agents/ignore`).
+- Run `pnpm agents:sync` to regenerate `CLAUDE.md`, `opencode.json`, `.gemini/settings.json`, `.geminiignore`, `.claude/settings.json`, and `.claude/skills/`.
+- Commit the source and the generated files together. CI runs `pnpm agents:check` and fails on any difference.
+
+Personal settings go in gitignored files (`.claude/settings.local.json`, `CLAUDE.local.md`). Never create `AGENTS.override.md`: Codex reads it instead of `AGENTS.md`.
 
 Boundary enforcement is mechanical:
 
