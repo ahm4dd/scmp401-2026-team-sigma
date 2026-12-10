@@ -347,6 +347,7 @@ Repository settings (maintainers): protect `main` and `develop` with "require a 
 - Max 72 characters, lowercase after the colon, no trailing period. CI rejects non-conforming subjects.
 - Body explains **why**, formulas/constraints, and affected files.
 - Footer: `Closes #<issue>`. An AI `Co-authored-by:` trailer is allowed but never replaces the human author.
+- GitHub auto-closes issues only for PRs merged into the default branch (`main`). After your PR merges into `develop`, close the linked issue yourself with a comment naming the PR.
 
 Each teammate commits from their own Git identity, even when an AI agent assisted.
 

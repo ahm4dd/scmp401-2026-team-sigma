@@ -22,6 +22,7 @@
 - Subject line ≤ 72 characters, lowercase after the colon, no trailing period. `!` after the scope marks a breaking change.
 - CI checks every non-merge commit subject and the PR title with the same pattern.
 - Every PR into `develop` includes `Closes #<issue>` (CI checks the PR body), passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
+- GitHub auto-closes linked issues only when a PR merges into the default branch (`main`). After a PR merges into `develop`, its author closes the linked issue with a comment naming the PR.
 
 ## Test Strategy
 
