@@ -30,33 +30,31 @@ NestJS runs middleware → guards → interceptors → pipes → handler; the li
 
 ## RFC 9457 Problem Details
 
-Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Cache-Control: no-store`:
+Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Cache-Control: no-store` (frozen catalog: [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md); shared contract: [`docs/ui-ux/api_contract.md`](../../docs/ui-ux/api_contract.md)):
 
 ```json
 {
-  "type": "https://bank.sigma.local/problems/ERR_INSUFFICIENT_FUNDS",
+  "type": "https://bank.sigma.local/problems/ERR_VALIDATION_FAILED",
   "title": "Unprocessable Entity",
   "status": 422,
-  "detail": "Available balance and overdraft limit are insufficient.",
+  "detail": "Request validation failed.",
   "instance": "/api/v1/transfers",
-  "errorCode": "ERR_INSUFFICIENT_FUNDS",
+  "errorCode": "ERR_VALIDATION_FAILED",
   "requestId": "req_01H...",
   "timestamp": "2026-12-09T00:00:00.000Z",
   "errors": [
     {
-      "field": "amount",
       "pointer": "/amount",
-      "code": "DECIMAL_PLACES",
-      "message": "amount must have at most 2 decimal places"
+      "detail": "Amount must be a positive decimal string with at most 2 decimal places."
     }
   ]
 }
 ```
 
-- `errorCode` comes only from the catalog in ADR 0002 (SRS codes + provisional protocol codes). Never invent one.
+- `errorCode` comes only from the frozen 36-code catalog in [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md) and ADR 0002. Never invent one.
 - HTTP status comes from the catalog's status map. Do not pick a status in a controller.
 - `requestId` equals the `X-Request-Id` response header.
-- `errors[]` appears only for validation failures; `pointer` is an RFC 6901 JSON Pointer.
+- `errors[]` appears only for `422 ERR_VALIDATION_FAILED`; each item is `{ pointer, detail }` where `pointer` is an RFC 6901 JSON Pointer and `detail` never echoes the submitted value.
 - `detail` never contains SQL, stack traces, internal IDs of other users, or whether an account exists. Unknown errors become `500 ERR_INTERNAL` with a generic detail.
 
 ## Validation & Schemas (ADR 0009)
@@ -76,11 +74,11 @@ Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Ca
 
 ## Idempotency (ADR 0004)
 
-| Operation                               | Mechanism                                      | Replay behavior                                                                                                                                           |
-| :-------------------------------------- | :--------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deposit, withdrawal, transfer, payment  | `X-Idempotency-Key` UUID v4, `@Idempotent()`   | Same key + same hash → stored response + `Idempotent-Replayed: true`; different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (S3-02 may change to `422`) |
-| Freeze/unfreeze, profile/config updates | `ETag` + `If-Match`                            | Missing `If-Match` → `428 ERR_PRECONDITION_REQUIRED`; stale version → `412 ERR_PRECONDITION_FAILED`                                                       |
-| Login, password/MFA recovery            | Single-use tokens, OTP windows, Redis counters | No idempotency key; replay is blocked by token/OTP state                                                                                                  |
+| Operation                               | Mechanism                                      | Replay behavior                                                                                                               |
+| :-------------------------------------- | :--------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| Deposit, withdrawal, transfer, payment  | `X-Idempotency-Key` UUID v4, `@Idempotent()`   | Same key + same hash → stored response + `Idempotent-Replayed: true`; different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` |
+| Freeze/unfreeze, profile/config updates | `ETag` + `If-Match`                            | Missing `If-Match` → `428 ERR_PRECONDITION_REQUIRED`; stale version → `412 ERR_PRECONDITION_FAILED`                           |
+| Login, password/MFA recovery            | Single-use tokens, OTP windows, Redis counters | No idempotency key; replay is blocked by token/OTP state                                                                      |
 
 - Missing or malformed key → `400 ERR_IDEMPOTENCY_KEY_INVALID`.
 - Hash: `SHA-256(method + "\n" + routePath + "\n" + RFC 8785 canonical JSON body)`. Never `JSON.stringify`.

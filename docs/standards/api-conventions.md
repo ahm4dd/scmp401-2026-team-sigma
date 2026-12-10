@@ -72,24 +72,22 @@ Use `@UseEnvelope()` only for streaming, file downloads, or third-party webhook 
 
 ## 3. Errors: RFC 9457 Problem Details
 
-All `4xx`/`5xx` responses use `Content-Type: application/problem+json`, produced by `ProblemDetailsFilter`:
+All `4xx`/`5xx` responses use `Content-Type: application/problem+json`, produced by `ProblemDetailsFilter` (frozen catalog: [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md); shared contract: [`../ui-ux/api_contract.md`](../ui-ux/api_contract.md)):
 
 ```json
 {
-  "type": "https://bank.sigma.local/problems/ERR_INSUFFICIENT_FUNDS",
+  "type": "https://bank.sigma.local/problems/ERR_VALIDATION_FAILED",
   "title": "Unprocessable Entity",
   "status": 422,
-  "detail": "Available balance and overdraft limit are insufficient.",
+  "detail": "Request validation failed.",
   "instance": "/api/v1/transfers",
-  "errorCode": "ERR_INSUFFICIENT_FUNDS",
+  "errorCode": "ERR_VALIDATION_FAILED",
   "requestId": "req_01H...",
   "timestamp": "2026-12-09T00:00:00.000Z",
   "errors": [
     {
-      "field": "amount",
       "pointer": "/amount",
-      "code": "DECIMAL_PLACES",
-      "message": "amount must have at most 2 decimal places"
+      "detail": "Amount must be a positive decimal string with at most 2 decimal places."
     }
   ]
 }
@@ -101,12 +99,12 @@ Field meanings:
 - `title` — short human-readable class name.
 - `status` — HTTP status code.
 - `instance` — request URI.
-- `errorCode` — an `ERR_*` value from the catalog in [ADR 0002](../adr/0002-error-model-and-error-codes.md): SRS-defined codes plus a short list of provisional protocol codes. S3-02 (`#20`) freezes the catalog and the status map.
+- `errorCode` — one of the 36 frozen `ERR_*` codes in [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md) (`S3-02` / `#20`).
 - `detail` — safe explanation; never SQL, stack traces, or account-existence leaks.
 - `requestId` — matches the `X-Request-Id` response header and logs.
-- `errors[]` — only for validation failures; `pointer` is RFC 6901 JSON Pointer.
+- `errors[]` — only for `422 ERR_VALIDATION_FAILED`; each item is `{ pointer, detail }` where `pointer` is an RFC 6901 JSON Pointer and `detail` never echoes the submitted value.
 
-The S3-02 frozen catalog is the only source of error codes once it lands. Until then, use the ADR 0002 list and do not invent `ERR_*` strings anywhere.
+The frozen catalog in [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) is the single source of error codes. Do not invent `ERR_*` strings anywhere.
 
 Who throws what:
 
@@ -195,7 +193,7 @@ Rules ([ADR 0004](../adr/0004-idempotency-processing.md)):
 2. The `IdempotencyInterceptor` computes `SHA-256(method + "\n" + routePath + "\n" + canonicalJson(body))`, where `canonicalJson` is RFC 8785 (JCS) from a maintained library. `JSON.stringify` is not canonical and must not be used.
 3. The interceptor looks up a **committed**, unexpired record for `(user_id, method, path, idempotency_key)`:
    - same hash → replay the stored status/body and add `Idempotent-Replayed: true`;
-   - different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (the IETF idempotency-key draft recommends `422`; S3-02 confirms the final status).
+   - different hash → `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (frozen by S3-02; see [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md)).
 4. Otherwise the use case inserts `(user_id, method, path, idempotency_key, request_hash, response_status, response_body, expires_at)` into `ledger_schema` **inside the financial transaction**, through the `IdempotencyStore` port.
 5. The unique constraint on `(user_id, method, path, idempotency_key)` is the arbiter. A concurrent duplicate waits on the first transaction, then fails with SQLSTATE `23505`; the interceptor re-reads the committed row and applies rule 3.
 6. Window: 24 hours. A scheduled job deletes expired rows.
@@ -289,7 +287,7 @@ Never update or delete audit rows. The runtime role `sigma_app` has `INSERT`/`SE
 ## 12. Quick Reference
 
 - New list endpoint → `OffsetListResponseDto` / `CursorListResponseDto`; envelope handled by the interceptor.
-- New business failure → pick an existing code from ADR 0002, throw `DomainError`, let the filter format it. No suitable code → raise it on `#20`; do not add one.
+- New business failure → pick an existing code from [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) / ADR 0002, throw `DomainError`, let the filter format it. Never invent a local code.
 - New retryable financial mutation → `@Idempotent()` + in-transaction idempotency row + canonical payload hash.
 - New versioned resource → aggregate `version`, `ETag`, `If-Match`.
 - New audited action → outbox event via `OutboxWriter` in the same transaction; the worker appends the audit entry (ADR 0005).
