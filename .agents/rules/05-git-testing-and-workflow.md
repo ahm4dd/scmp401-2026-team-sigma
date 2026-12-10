@@ -25,7 +25,25 @@
 - `Co-authored-by:` is for human teammates only. AI co-author trailers are forbidden (Rule 00) and fail the conventions check.
 - CI checks every non-merge commit subject and the PR title with the same pattern.
 - Every PR into `develop` includes `Closes #<issue>` (CI checks the PR body), passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
-- GitHub auto-closes linked issues only when a PR merges into the default branch (`main`). After a PR merges into `develop`, its author closes the linked issue with a comment naming the PR.
+- `develop` is the GitHub default branch, so `Closes #<issue>` closes the issue when its PR merges into `develop`.
+
+## Issue Lifecycle & Claiming Work (ADR 0011)
+
+The project board's Status field tracks every issue:
+
+| Status         | Meaning                                    | Moved by                                                 |
+| :------------- | :----------------------------------------- | :------------------------------------------------------- |
+| Backlog        | Captured, not refined                      | Board automation when the issue is added                 |
+| Ready          | Refined, unblocked, can be picked up       | ScrumMaster or Product Owner                             |
+| In Progress    | Someone is working on it                   | `pnpm issue:start <n>` (assigns you, creates the branch) |
+| In Review (PR) | A PR with `Closes #<n>` is open            | Board automation when the PR links the issue             |
+| Done           | The PR merged into `develop`; issue closed | Board automation when the issue closes                   |
+
+- Before planning or touching any issue, every person and agent MUST run `pnpm issue:check <n>`. If the issue is assigned to someone else, or is already In Progress or In Review, MUST NOT start it: ask its owner or the ScrumMaster.
+- Claim work only with `pnpm issue:start <n>`. Never work on an issue that is not assigned to you.
+- Work-in-progress limit: one issue In Progress per person. Finish it, or hand it back, before claiming another.
+- To hand an issue back, unassign yourself and set it to Ready with a comment saying what is done.
+- CI fails a PR whose linked issue is not assigned to the PR author.
 
 ## Test Strategy
 
@@ -71,13 +89,13 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 
 `.github/workflows/ci.yml` runs on PRs and pushes to `main`/`develop`; `conventions.yml` runs on PRs (including title/body edits) via `.github/scripts/check-conventions.sh`:
 
-| Job           | Checks                                                                                                               |
-| :------------ | :------------------------------------------------------------------------------------------------------------------- |
-| `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical) |
-| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body; PRs into `main` only from `develop`                   |
-| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists)              |
-| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                   |
-| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                                 |
+| Job           | Checks                                                                                                                                     |
+| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical)                       |
+| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body, linked issue assigned to the PR author; PRs into `main` only from `develop` |
+| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists)                                    |
+| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                                         |
+| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                                                       |
 
 CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.
 

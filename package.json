@@ -17,6 +17,8 @@
     "deps": "turbo run deps",
     "agents:sync": "node .github/scripts/agents.mjs sync",
     "agents:check": "node .github/scripts/agents.mjs check",
+    "issue:check": "node .github/scripts/issue.mjs check",
+    "issue:start": "node .github/scripts/issue.mjs start",
     "check": "pnpm agents:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
     "db:generate": "pnpm --filter @workspace/database db:generate",
     "db:migrate": "pnpm --filter @workspace/database db:migrate",
