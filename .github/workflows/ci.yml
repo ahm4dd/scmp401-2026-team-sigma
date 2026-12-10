@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
           cache: pnpm
 
       - name: Install dependencies
@@ -86,6 +88,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
           cache: pnpm
 
       - name: Install dependencies
@@ -124,6 +128,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
           cache: pnpm
 
       - name: Install dependencies
@@ -183,6 +189,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
           cache: pnpm
 
       - name: Install dependencies
