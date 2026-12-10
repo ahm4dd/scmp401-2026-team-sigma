@@ -129,7 +129,7 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 }
 ```
 
-- Query params: `page` (integer $\ge 1$, default `1`), `pageSize` (integer `1..100`, default `20`).
+- Query params: `page` (integer `>= 1`, default `1`), `pageSize` (integer `1..100`, default `20`).
 
 ### Cursor-Paginated Collection (Append-Only Ledgers & Audit Logs)
 
@@ -195,7 +195,7 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 | `accountStatus`          | `status`                         | `AccountStatus` enum     | `ACTIVE`, `FROZEN`, `CLOSED`                                                                        |
 | `currency`               | `currency`                       | `char(3)`                | `"USD"`                                                                                             |
 | `balance`                | `balance`                        | `numeric(19,4)` → string | Exact fixed-point balance (`toFixed(4)`)                                                            |
-| `availableBalance`       | *(computed)*                     | decimal string (`4 dp`)  | Current: `balance + overdraftLimit - pendingHolds`; Savings: `max(0, balance - 100 - pendingHolds)` |
+| `availableBalance`       | (computed)                       | decimal string (`4 dp`)  | Current: `balance + overdraftLimit - pendingHolds`; Savings: `max(0, balance - 100 - pendingHolds)` |
 | `overdraftLimit`         | `overdraft_limit`                | `numeric(19,4)` → string | `L_max`: `"500.0000"`, `"200.0000"`, or `"0.0000"`                                                  |
 | `minBalanceFloor`        | `min_balance_floor`              | `numeric(19,4)` → string | `B_min`: `"100.0000"` for Savings, `"0.0000"` Current                                               |
 | `interestRate`           | `interest_rate`                  | `numeric(6,4)` → string  | `"0.0250"` for Savings, `"0.0000"` for Current                                                      |
@@ -205,25 +205,25 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 
 ### 6.4 Risk & Profit/Loss Fields (`risk_schema`)
 
-| JSON Field (`camelCase`)    | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                          |
-| :-------------------------- | :------------------------------- | :----------------------- | :--------------------------------------------- |
-| `riskProfileId`             | `risk_profile_id`                | `uuid`                   | Primary key                                    |
-| `userId`                    | `user_id`                        | `uuid`                   | Unique per customer                            |
-| `trustScore`                | `trust_score`                    | `integer` (`0..100`)     | $T = \operatorname{clamp}(K+H+B-F, 0, 100)$    |
-| `riskTier`                  | `risk_tier`                      | `RiskTier` enum          | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`            |
-| `kycScore`                  | `kyc_score`                      | `integer` (`0..40`)      | $K_{\text{KYC}}$                               |
-| `creditScore`               | `credit_score`                   | `integer` (`0..35`)      | $H_{\text{credit}}$                            |
-| `tenureScore`               | `tenure_score`                   | `integer` (`0..25`)      | $B_{\text{tenure}}$                            |
-| `penaltyFlags`              | `penalty_flags`                  | `integer` ($\ge 0$)      | $F_{\text{flags}}$                             |
-| `probabilityOfDefault`      | `probability_of_default`         | `numeric(6,4)` → string  | `"0.0200"`, `"0.1000"`, `"0.2500"`, `"0.5000"` |
-| `exposureAtDefault`         | `exposure_at_default`            | `numeric(19,4)` → string | $EAD$                                          |
-| `lossGivenDefault`          | `loss_given_default`             | `numeric(6,4)` → string  | `"0.7500"`                                     |
-| `expectedLoss`              | `expected_loss`                  | `numeric(19,4)` → string | $EL = PD \times EAD \times LGD$                |
-| `grossProfit`               | `gross_profit`                   | `numeric(19,4)` → string | $GP$ over calendar-month billing cycle         |
-| `netRiskAdjustedProfit`     | `net_risk_adjusted_profit`       | `numeric(19,4)` → string | $NRP = GP - EL$                                |
-| `consecutiveNegativeCycles` | `consecutive_negative_cycles`    | `integer` ($\ge 0$)      | $\ge 2 \Rightarrow$ suspend $L_{\max}\to 0$    |
-| `overdraftSuspended`        | `overdraft_suspended`            | `boolean`                | Flagged in Admin Risk Exposure Report          |
-| `evaluatedAt`               | `evaluated_at`                   | `timestamptz` (ISO UTC)  | Last evaluation timestamp                      |
+| JSON Field (`camelCase`)    | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                    |
+| :-------------------------- | :------------------------------- | :----------------------- | :------------------------------------------------------- |
+| `riskProfileId`             | `risk_profile_id`                | `uuid`                   | Primary key                                              |
+| `userId`                    | `user_id`                        | `uuid`                   | Unique per customer                                      |
+| `trustScore`                | `trust_score`                    | `integer` (`0..100`)     | `T = clamp(K_KYC + H_credit + B_tenure - F_flags,0,100)` |
+| `riskTier`                  | `risk_tier`                      | `RiskTier` enum          | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`                      |
+| `kycScore`                  | `kyc_score`                      | `integer` (`0..40`)      | `K_KYC`                                                  |
+| `creditScore`               | `credit_score`                   | `integer` (`0..35`)      | `H_credit`                                               |
+| `tenureScore`               | `tenure_score`                   | `integer` (`0..25`)      | `B_tenure`                                               |
+| `penaltyFlags`              | `penalty_flags`                  | `integer` (`>= 0`)       | `F_flags`                                                |
+| `probabilityOfDefault`      | `probability_of_default`         | `numeric(6,4)` → string  | `"0.0200"`, `"0.1000"`, `"0.2500"`, `"0.5000"`           |
+| `exposureAtDefault`         | `exposure_at_default`            | `numeric(19,4)` → string | `EAD`                                                    |
+| `lossGivenDefault`          | `loss_given_default`             | `numeric(6,4)` → string  | `"0.7500"`                                               |
+| `expectedLoss`              | `expected_loss`                  | `numeric(19,4)` → string | `EL = PD × EAD × LGD`                                    |
+| `grossProfit`               | `gross_profit`                   | `numeric(19,4)` → string | `GP` over calendar-month billing cycle                   |
+| `netRiskAdjustedProfit`     | `net_risk_adjusted_profit`       | `numeric(19,4)` → string | `NRP = GP - EL`                                          |
+| `consecutiveNegativeCycles` | `consecutive_negative_cycles`    | `integer` (`>= 0`)       | `>= 2` triggers `L_max → 0` suspension                   |
+| `overdraftSuspended`        | `overdraft_suspended`            | `boolean`                | Flagged in Admin Risk Exposure Report                    |
+| `evaluatedAt`               | `evaluated_at`                   | `timestamptz` (ISO UTC)  | Last evaluation timestamp                                |
 
 ### 6.5 Ledger, Transfer & Payment Fields (`ledger_schema`)
 
@@ -238,34 +238,34 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 | `invoiceReference`       | `invoice_reference`              | `varchar(64)` / `null`   | Customer bill/invoice reference                            |
 | `amount`                 | `amount`                         | `numeric(19,4)` → string | Principal transaction amount                               |
 | `feeAmount`              | `fee_amount`                     | `numeric(19,4)` → string | Merchant/payment fee (`"0.0000"` default)                  |
-| `totalAmount`            | *(computed)*                     | decimal string (`4 dp`)  | `amount + feeAmount` (`P + Fee`)                           |
+| `totalAmount`            | (computed)                       | decimal string (`4 dp`)  | `amount + feeAmount` (`P + Fee`)                           |
 | `currency`               | `currency`                       | `char(3)`                | `"USD"`                                                    |
 | `transactionType`        | `transaction_type`               | `TransactionType` enum   | `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `PAYMENT`, `INTEREST` |
 | `status`                 | `status`                         | `TransactionStatus` enum | `PENDING_SETTLEMENT`, `COMPLETED`, `FAILED`, `REVERSED`    |
 | `referenceNote`          | `reference_note`                 | `varchar(140)` / `null`  | Optional transfer memo                                     |
-| `amlFlagged`             | `aml_flagged`                    | `boolean`                | `true` when single tx $\ge \$10{,}000.00$ (`DR-3`)         |
+| `amlFlagged`             | `aml_flagged`                    | `boolean`                | `true` when single tx `>= $10,000.00` (`DR-3`)             |
 | `balanceAfter`           | `balance_after`                  | `numeric(19,4)` → string | Post-commit balance snapshot for caller's account          |
 | `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)  | Transaction commit timestamp                               |
 | `settledAt`              | `settled_at`                     | `timestamptz` / `null`   | Final settlement timestamp (payments)                      |
 
 ### 6.6 Audit Log Fields (`audit_schema`)
 
-| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                  |
-| :----------------------- | :------------------------------- | :----------------------- | :----------------------------------------------------- |
-| `eventId`                | `event_id`                       | `uuid`                   | Unique idempotency key from `outbox_events` (ADR 0005) |
-| `timestamp`              | `occurred_at`                    | `timestamptz` (ISO UTC)  | Immutable UTC event timestamp (`DR-4`)                 |
-| `actorId`                | `actor_id`                       | `uuid` / `null`          | Authenticated user or `null` for system/unauth         |
-| `role`                   | `role`                           | `Role` / `null`          | Actor role at event time                               |
-| `accountId`              | `account_id`                     | `uuid` / `null`          | Affected account if applicable                         |
-| `action`                 | `action`                         | `varchar(64)`            | Dot-separated verb (e.g., `transfer.completed`)        |
-| `resourceType`           | `resource_type`                  | `varchar(48)` / `null`   | e.g., `account`, `transfer`, `payment`, `session`      |
-| `resourceId`             | `resource_id`                    | `uuid` / `null`          | Target resource UUID                                   |
-| `amount`                 | `amount`                         | `numeric(19,4)` / `null` | Monetary amount if financial event                     |
-| `outcome`                | `outcome`                        | `AuditOutcome` enum      | `SUCCESS` or `FAILURE`                                 |
-| `reasonCode`             | `reason_code`                    | `varchar(64)` / `null`   | Mandatory on freeze/unfreeze (`SR-4.4`)                |
-| `requestId`              | `request_id`                     | `varchar(64)`            | Matches `X-Request-Id`                                 |
-| `prevHash`               | `prev_hash`                      | `char(64)`               | Previous entry's SHA-256 hex (constant on genesis)     |
-| `entryHash`              | `entry_hash`                     | `char(64)`               | `SHA-256(prev_hash \|\| canonicalJson(entry))`         |
+| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                   |
+| :----------------------- | :------------------------------- | :----------------------- | :------------------------------------------------------ |
+| `eventId`                | `event_id`                       | `uuid`                   | Unique idempotency key from `outbox_events` (ADR 0005)  |
+| `timestamp`              | `occurred_at`                    | `timestamptz` (ISO UTC)  | Immutable UTC event timestamp (`DR-4`)                  |
+| `actorId`                | `actor_id`                       | `uuid` / `null`          | Authenticated user or `null` for system/unauth          |
+| `role`                   | `role`                           | `Role` / `null`          | Actor role at event time                                |
+| `accountId`              | `account_id`                     | `uuid` / `null`          | Affected account if applicable                          |
+| `action`                 | `action`                         | `varchar(64)`            | Dot-separated verb (e.g., `transfer.completed`)         |
+| `resourceType`           | `resource_type`                  | `varchar(48)` / `null`   | e.g., `account`, `transfer`, `payment`, `session`       |
+| `resourceId`             | `resource_id`                    | `uuid` / `null`          | Target resource UUID                                    |
+| `amount`                 | `amount`                         | `numeric(19,4)` / `null` | Monetary amount if financial event                      |
+| `outcome`                | `outcome`                        | `AuditOutcome` enum      | `SUCCESS` or `FAILURE`                                  |
+| `reasonCode`             | `reason_code`                    | `varchar(64)` / `null`   | Mandatory on freeze/unfreeze (`SR-4.4`)                 |
+| `requestId`              | `request_id`                     | `varchar(64)`            | Matches `X-Request-Id`                                  |
+| `prevHash`               | `prev_hash`                      | `char(64)`               | Previous entry's SHA-256 hex (constant on genesis)      |
+| `entryHash`              | `entry_hash`                     | `char(64)`               | SHA-256 of `prev_hash` concatenated with canonical JSON |
 
 ---
 

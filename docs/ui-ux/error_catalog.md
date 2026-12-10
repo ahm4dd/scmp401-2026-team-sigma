@@ -63,7 +63,7 @@ Every `4xx` and `5xx` API response MUST be formatted by `ProblemDetailsFilter` w
 Every `ERR_*` identifier defined in [SRS v2.1](../software_requirements_specification.md) appears exactly once below:
 
 | Error Code                        | HTTP  | Title                 | Safe `detail` Template                                                                | SRS / UC Trace                 | Rollback / Audit                               |
-| :-------------------------------- | :---: | :-------------------- | :------------------------------------------------------------------------------------ | :----------------------------- | :--------------------------------------------- |
+| :-------------------------------- | :---- | :-------------------- | :------------------------------------------------------------------------------------ | :----------------------------- | :--------------------------------------------- |
 | `ERR_RECOVERY_TOKEN_INVALID`      | `400` | Bad Request           | Recovery token or backup code is invalid, expired, or exceeded retry limit.           | SR-1.3, SR-1.4, UC-08 (2a)     | Abort recovery; write security audit alert     |
 | `ERR_INVALID_CREDENTIALS`         | `401` | Unauthorized          | Authentication failed. Verify your credentials and verification code.                 | SR-1.1, UC-01 (2a)             | Increment 5-min failure counter; audit         |
 | `ERR_UNAUTHORIZED_ACCESS`         | `401` | Unauthorized          | Session is missing, expired, or has been revoked.                                     | SR-1.1, SR-3.3, UC-04 (1b)     | No state mutation                              |
@@ -95,7 +95,7 @@ Every `ERR_*` identifier defined in [SRS v2.1](../software_requirements_specific
 These HTTP-protocol codes are thrown by `app/` guards, interceptors, pipes, or `presentation/` as `ProblemException` (except `ERR_INTERNAL`, synthesized by `ProblemDetailsFilter`):
 
 | Error Code                         | HTTP  | Title                 | Safe `detail` Template                                                  | Protocol / Standard Reference           |
-| :--------------------------------- | :---: | :-------------------- | :---------------------------------------------------------------------- | :-------------------------------------- |
+| :--------------------------------- | :---- | :-------------------- | :---------------------------------------------------------------------- | :-------------------------------------- |
 | `ERR_IDEMPOTENCY_KEY_INVALID`      | `400` | Bad Request           | Header X-Idempotency-Key is required and must be a valid UUID v4.       | SR-3 preamble, ADR 0004                 |
 | `ERR_CSRF_INVALID`                 | `403` | Forbidden             | CSRF verification failed.                                               | OWASP ASVS, Rule 02                     |
 | `ERR_NOT_FOUND`                    | `404` | Not Found             | Requested resource was not found.                                       | RFC 9110 §15.5.5                        |
@@ -114,7 +114,7 @@ These HTTP-protocol codes are thrown by `app/` guards, interceptors, pipes, or `
 These three codes cover mandatory SRS rules that have no explicit `ERR_*` identifier in SRS v2.1 and cannot cleanly reuse another code without losing machine-readable semantics:
 
 | Error Code                       | HTTP  | Title                | Safe `detail` Template                                                              | Justification & SRS Trace                                                                                     |
-| :------------------------------- | :---: | :------------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| :------------------------------- | :---- | :------------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `ERR_STEP_UP_MFA_REQUIRED`       | `403` | Forbidden            | Step-up MFA verification is required before executing this high-value operation.    | `SR-3.4` (`> $2,500` transfers) & `SR-1.3`; `403` triggers the SPA step-up modal instead of `401` logout      |
 | `ERR_PASSWORD_REUSE_NOT_ALLOWED` | `422` | Unprocessable Entity | New password cannot match any of your last 5 passwords.                             | `SR-1.3` password-history rule; distinct from invalid recovery token (`ERR_RECOVERY_TOKEN_INVALID`)           |
 | `ERR_DEPOSIT_CEILING_EXCEEDED`   | `422` | Unprocessable Entity | Deposits exceeding $50,000.00 require staff verification and AML compliance review. | `SR-3.2` single-deposit ceiling (Rule 06 Open Q2); writes separate AML audit event while rejecting atomically |
@@ -123,7 +123,7 @@ These three codes cover mandatory SRS rules that have no explicit `ERR_*` identi
 
 ## 5. Reconciliation & Change-Control Notes
 
-1. **SRS v2.1 code count reconciliation:** GitHub issue `#20` originally referred to *"14 `ERR_*` codes matching SRS v2.0"*. SRS v2.1 actually specifies **23** unique `ERR_*` codes. Combined with the **10** ADR 0002 protocol codes and **3** approved SRS-implied extension codes, this frozen catalog contains **36** canonical codes.
+1. **SRS v2.1 code count reconciliation:** GitHub issue `#20` originally referred to "14 `ERR_*` codes matching SRS v2.0". SRS v2.1 actually specifies **23** unique `ERR_*` codes. Combined with the **10** ADR 0002 protocol codes and **3** approved SRS-implied extension codes, this frozen catalog contains **36** canonical codes.
 2. **Milestone 3 brief `'ERR_INVALID_MFA'` mapping:** The Milestone 3 assignment brief mentions `'ERR_INVALID_MFA'` as an illustrative UI banner example. Per OWASP ASVS and Rule 06 (Open Q4), invalid TOTP submissions MUST return `401 ERR_INVALID_CREDENTIALS` so attackers cannot distinguish a bad password from a bad TOTP code. Wireframes and UI error banners SHOULD reference `ERR_INVALID_CREDENTIALS`.
 3. **Failure audit atomicity:** When a financial transaction fails and rolls back, zero balance changes, zero journal rows, zero idempotency rows, and zero outbox rows from the rolled-back transaction persist. The failure audit event is written in a separate transaction after rollback ([Rule 06](../../.agents/rules/06-banking-invariants-and-error-codes.md)).
 4. **Strict change control:** No engineer or AI agent MAY invent a new `ERR_*` string in code, OpenAPI, or tests. Adding or modifying any code requires a PR approved by the ScrumMaster or a System Architect updating this file, [ADR 0002](../adr/0002-error-model-and-error-codes.md), [Rule 06](../../.agents/rules/06-banking-invariants-and-error-codes.md), and `shared-kernel/domain/errors/error-code.ts` together.
