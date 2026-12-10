@@ -312,14 +312,14 @@ pnpm test:e2e    # when the change touches HTTP, DB, or auth
 
 CI runs the same commands, plus checks that do not need a local run:
 
-| CI job        | What it enforces                                                                                                     |
-| :------------ | :------------------------------------------------------------------------------------------------------------------- |
-| `standards`   | Valid JSON/Compose, `pnpm agents:check`, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories |
-| `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body                                        |
-| `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds                              |
-| `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed                            |
-| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                                         |
-| CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                                     |
+| CI job        | What it enforces                                                                                                      |
+| :------------ | :-------------------------------------------------------------------------------------------------------------------- |
+| `standards`   | Valid JSON/Compose, `pnpm agents:check`, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories  |
+| `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body, linked issue assigned to the PR author |
+| `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds                               |
+| `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed                             |
+| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                                          |
+| CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                                      |
 
 A red pipeline blocks merge.
 
@@ -333,7 +333,27 @@ A red pipeline blocks merge.
 - `develop` — integration; protected.
 - Work branches: `<type>/<kebab-topic>` with `<type>` in `feature`, `fix`, `docs`, `test`, `chore`, `ci`, `refactor`, `perf`. Prefer `<type>/<scope>-<topic>`.
 
-Never push directly to `main` or `develop`.
+Never push directly to `main` or `develop`. `develop` is the GitHub default branch.
+
+### Issues and the project board
+
+Every issue moves through the board's Status field ([ADR 0011](../adr/0011-issue-lifecycle-and-board-automation.md)):
+
+**Backlog → Ready → In Progress → In Review (PR) → Done**
+
+```bash
+gh auth refresh -s project   # once: lets the helper update the board
+pnpm issue:check 42          # who owns #42 and its status; fails if someone else has it
+pnpm issue:start 42          # claim it: assign you, set In Progress, create its branch from develop
+```
+
+- Check before you start. If an issue is assigned to someone else, or is already In Progress or In Review, ask its owner or the ScrumMaster instead of starting it.
+- One issue In Progress per person. `issue:start` refuses a second one.
+- Opening a PR with `Closes #42` moves the issue to In Review. Merging it into `develop` closes the issue and moves it to Done.
+- To hand an issue back, unassign yourself, set it to Ready, and comment on what is done.
+- CI fails a PR whose linked issue is not assigned to the PR author.
+
+Board automations (project ⋯ → Workflows; maintainers): "Item added to project" → Backlog, "Pull request linked to issue" → In Review (PR), "Item closed" → Done, "Pull request merged" → Done, "Auto-add to project" for this repository.
 
 Repository settings (maintainers): protect `main` and `develop` with "require a pull request", "require review from Code Owners", "require status checks" (`standards`, `conventions`, `quality`, `e2e`, CodeQL), "require branches to be up to date", and "block force pushes".
 
@@ -348,7 +368,6 @@ Repository settings (maintainers): protect `main` and `develop` with "require a 
 - Max 72 characters, lowercase after the colon, no trailing period. CI rejects non-conforming subjects.
 - Body explains **why**, formulas/constraints, and affected files.
 - Footer: `Closes #<issue>`. `Co-authored-by:` is for human teammates only. AI co-author trailers and "Generated with" lines are forbidden, and CI rejects them; disclose AI assistance in the PR template instead. Claude Code's trailer is already off through `attribution.commit` in the generated `.claude/settings.json`; turn off the equivalent default in any other tool you use.
-- GitHub auto-closes issues only for PRs merged into the default branch (`main`). After your PR merges into `develop`, close the linked issue yourself with a comment naming the PR.
 
 Each teammate commits from their own Git identity, even when an AI agent assisted.
 
@@ -356,7 +375,7 @@ Each teammate commits from their own Git identity, even when an AI agent assiste
 
 Every PR into `develop` must:
 
-- link the issue with `Closes #<issue>`;
+- link the issue with `Closes #<issue>`, and be opened by the person the issue is assigned to;
 - list the SRS requirement and RTM suite;
 - pass CI;
 - include screenshots for UI changes;
@@ -370,7 +389,7 @@ PRs into `main` come from `develop` only.
 
 Use the four gates:
 
-1. **Plan** — read `AGENTS.md` and every rule it imports, the SRS section, the relevant ADRs and rules, and the issue.
+1. **Plan** — run `pnpm issue:check <n>` and stop if someone else owns the issue; read `AGENTS.md` and every rule it imports, the SRS section, the relevant ADRs and rules, and the issue; claim it with `pnpm issue:start <n>`.
 2. **Reference** — inspect `nestjs-boilerplate/` for patterns, but apply the Sigma overrides.
 3. **Diff** — list exact files and wait for approval; touch only the assigned issue's files.
 4. **Verify** — run the quality gates and report the real results.
@@ -411,6 +430,8 @@ Boundary enforcement is mechanical:
 | Migration drift                                           | Reset the local DB, re-run migrations, and regenerate; never hand-edit history                           |
 | CI `conventions` fails on a commit subject                | `git rebase -i develop` and reword to `<type>(<scope>): <lowercase summary>` (≤ 72 chars, scope from §9) |
 | CI `conventions` fails on the PR body                     | Add `Closes #<issue>` to the PR description                                                              |
+| CI `conventions` says the issue is not assigned to you    | Claim it with `pnpm issue:start <n>` (or ask its owner), then re-run the check                           |
+| `issue:start` fails with a `project` scope error          | Run `gh auth refresh -s project` once                                                                    |
 | CI `standards` fails on formatting                        | `pnpm exec oxfmt .` and commit the result                                                                |
 
 ---

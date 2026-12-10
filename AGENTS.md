@@ -146,7 +146,7 @@ Until S3-19 creates the packages, workspace tasks report "no tasks"; that is exp
 
 ## 7. Agent Workflow (Plan → Reference → Diff → Verify)
 
-1. **Plan:** read this file, every rule in §2, the SRS section, the relevant ADRs, and the issue's acceptance criteria.
+1. **Plan:** run `pnpm issue:check <n>` first; if someone else owns the issue or it is already In Progress or In Review, stop and ask. Then read this file, every rule in §2, the SRS section, the relevant ADRs, and the issue's acceptance criteria. Claim the issue with `pnpm issue:start <n>` before changing anything (Rule 05).
 2. **Reference:** inspect `nestjs-boilerplate/` for patterns; apply §4.
 3. **Diff:** print the exact files you will create, modify, or delete, and the verification commands. **Wait for human approval.** Touch only the issue's files.
 4. **Verify:** run the quality gates; report real output. If a gate cannot run yet, say so and why.
@@ -183,4 +183,5 @@ Stop and ask the human before:
 - introducing a new architectural layer, context, or schema, or deviating from the five-schema/two-app layout;
 - making a security-sensitive trade-off (cookie/CSRF, MFA, encryption, session lifetime, audit retention);
 - using an error code, limit, or formula that is not in the SRS or ADR 0002, or resolving an item in Rule 06 "Open SRS Questions";
-- finding two documents that contradict each other.
+- finding two documents that contradict each other;
+- starting an issue that is assigned to someone else or already In Progress or In Review, or claiming a second issue while one is In Progress.

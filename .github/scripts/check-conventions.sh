@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Enforces Rule 05: branch names, Conventional Commit subjects, PR title,
-# "Closes #<issue>" in the PR body, and Rule 00: no AI attribution in commits. Inputs arrive as environment variables so
+# "Closes #<issue>" in the PR body, issue ownership (ADR 0011), and Rule 00:
+# no AI attribution in commits. Inputs arrive as environment variables so
 # untrusted PR text is never interpolated into the shell.
 #
 # Required env: HEAD_REF, BASE_REF, PR_TITLE, PR_BODY, BASE_SHA, HEAD_SHA
+# Optional env: PR_AUTHOR + GH_TOKEN (CI) enable the issue-ownership check.
 set -euo pipefail
 
 types='feat|fix|docs|refactor|test|chore|ci|perf|style|build|revert'
@@ -58,6 +60,17 @@ done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
 if [[ ${BASE_REF} == 'develop' ]]; then
   if ! grep -Eiq '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<<"${PR_BODY}"; then
     error "PR body must link its issue with 'Closes #<issue>'."
+  fi
+
+  # The PR author must own every linked issue (claimed with `pnpm issue:start`).
+  if [[ -n ${PR_AUTHOR:-} && -n ${GH_TOKEN:-} ]]; then
+    while IFS= read -r issue; do
+      [[ -n ${issue} ]] || continue
+      assignees="$(gh issue view "${issue}" --json assignees --jq '[.assignees[].login] | join(" ")')"
+      if ! [[ " ${assignees} " == *" ${PR_AUTHOR} "* ]]; then
+        error "Issue #${issue} is not assigned to @${PR_AUTHOR} (assigned: ${assignees:-nobody}). Its owner opens the PR, or it is reassigned and claimed with 'pnpm issue:start ${issue}'; then re-run this check."
+      fi
+    done < <(grep -Eio '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' <<<"${PR_BODY}" | grep -Eo '[0-9]+' | sort -u)
   fi
 fi
 

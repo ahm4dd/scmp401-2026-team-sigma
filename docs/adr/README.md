@@ -32,6 +32,7 @@ An ADR never changes a requirement. If a decision would require an SRS change, s
 | [0008](./0008-runtime-and-dependency-baseline.md)       | Runtime and dependency version baseline                 | Proposed |
 | [0009](./0009-zod-contracts-and-openapi.md)             | Zod contracts, Standard Schema validation, and OpenAPI  | Proposed |
 | [0010](./0010-tool-neutral-agent-instructions.md)       | Tool-neutral agent instructions                         | Proposed |
+| [0011](./0011-issue-lifecycle-and-board-automation.md)  | Issue lifecycle and board automation                    | Proposed |
 
 ## Statuses
 
