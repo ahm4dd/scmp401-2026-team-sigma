@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  authSessionResponseSchema,
+  loginRequestSchema,
+  loginResponseSchema,
+  mfaRecoveryRequestSchema,
+  mfaRecoveryResponseSchema,
+  passwordRecoveryConfirmRequestSchema,
+  passwordRecoveryRequestSchema,
+  stepUpMfaRequestSchema,
+  unlockAccountRequestSchema,
+  verifyMfaRequestSchema,
+} from './index.js'
+
+const VALID_USER_ID = '11111111-1111-4111-8111-111111111111'
+const VALID_ACCOUNT_A = '550e8400-e29b-41d4-a716-446655440000'
+const VALID_ACCOUNT_B = '660e8400-e29b-41d4-a716-446655440001'
+const VALID_RESET_TOKEN = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+
+describe('auth contract schemas', () => {
+  describe('loginRequestSchema', () => {
+    it('accepts valid login with and without inline totpCode', () => {
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'CorrectHorseBatteryStaple!9',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'CorrectHorseBatteryStaple!9',
+          totpCode: '482910',
+        }).success,
+      ).toBe(true)
+    })
+
+    it('rejects unknown keys and malformed TOTP codes', () => {
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'secret',
+          extraField: true,
+        }).success,
+      ).toBe(false)
+
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'secret',
+          totpCode: '12345',
+        }).success,
+      ).toBe(false)
+    })
+  })
+
+  describe('loginResponseSchema and secret stripping', () => {
+    it('validates MFA challenge branch and authenticated session branch', () => {
+      expect(
+        loginResponseSchema.safeParse({
+          mfaRequired: true,
+          challengeToken: 'mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0',
+          challengeExpiresAt: '2026-12-10T18:35:00.000Z',
+        }).success,
+      ).toBe(true)
+
+      const parsed = authSessionResponseSchema.parse({
+        mfaRequired: false,
+        user: {
+          userId: VALID_USER_ID,
+          email: 'alice@sigma.local',
+          fullName: 'Alice Carter',
+          phoneNumber: '+1-555-0199',
+          role: 'CUSTOMER',
+          authStatus: 'ACTIVE',
+          mfaEnabled: true,
+          kycVerified: true,
+          lockedUntil: null,
+          recoveryCooldownUntil: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-10T18:00:00.000Z',
+          passwordHash: '$2b$12$must-be-stripped',
+        },
+        sessionIdleExpiresAt: '2026-12-10T18:45:00.000Z',
+        sessionAbsoluteExpiresAt: '2026-12-11T02:30:00.000Z',
+      })
+
+      expect('passwordHash' in parsed.user).toBe(false)
+    })
+  })
+
+  describe('verifyMfaRequestSchema and stepUpMfaRequestSchema', () => {
+    it('validates MFA verify and step-up transfer proof payloads', () => {
+      expect(
+        verifyMfaRequestSchema.safeParse({
+          challengeToken: 'mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0',
+          totpCode: '482910',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          toAccountId: VALID_ACCOUNT_B,
+          amount: '2500.01',
+        }).success,
+      ).toBe(true)
+    })
+
+    it('rejects numeric amount and unknown keys on step-up request', () => {
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          toAccountId: VALID_ACCOUNT_B,
+          amount: 3000,
+        }).success,
+      ).toBe(false)
+
+      expect(
+        verifyMfaRequestSchema.safeParse({
+          challengeToken: 'mfa_chg_01',
+          totpCode: '482910',
+          unexpected: 'nope',
+        }).success,
+      ).toBe(false)
+    })
+  })
+
+  describe('recovery and unlock schemas', () => {
+    it('enforces XOR between totpCode and backupCode on password recovery confirm', () => {
+      expect(passwordRecoveryRequestSchema.safeParse({ email: 'alice@sigma.local' }).success).toBe(
+        true,
+      )
+
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: 'NewSecureBankingPass!2026',
+          totpCode: '482910',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: 'NewSecureBankingPass!2026',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: 'NewSecureBankingPass!2026',
+          totpCode: '482910',
+          backupCode: 'A7K9M2P4Q8',
+        }).success,
+      ).toBe(false)
+    })
+
+    it('validates MFA recovery methods and cooldown response', () => {
+      expect(
+        mfaRecoveryRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          recoveryMethod: 'BACKUP_CODE',
+          backupCode: 'A7K9M2P4Q8',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        mfaRecoveryRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          recoveryMethod: 'STAFF_KYC_VERIFICATION',
+          staffVerificationReference: 'KYC-CLR-2026-00419',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        mfaRecoveryRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          recoveryMethod: 'BACKUP_CODE',
+          staffVerificationReference: 'KYC-CLR-2026-00419',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        mfaRecoveryResponseSchema.safeParse({
+          status: 'MFA_RECOVERY_COMPLETED',
+          sessionsRevoked: true,
+          recoveryCooldownUntil: '2026-12-11T18:32:00.000Z',
+          dailyOutboundCap: '200.0000',
+          currency: 'USD',
+          completedAt: '2026-12-10T18:32:00.000Z',
+        }).success,
+      ).toBe(true)
+    })
+
+    it('validates staff unlock request and rejects unknown keys', () => {
+      expect(
+        unlockAccountRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        unlockAccountRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
+          extra: 1,
+        }).success,
+      ).toBe(false)
+    })
+  })
+})

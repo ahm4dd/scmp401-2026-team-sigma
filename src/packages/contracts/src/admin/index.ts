@@ -1,2 +1,1 @@
-// Admin request and response Zod schemas will be added in S3-13 / S3-23.
-export type AdminContractsReserved = never
+export * from './admin.schema.js'
