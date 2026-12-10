@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Enforces Rule 05: branch names, Conventional Commit subjects, PR title, and
-# "Closes #<issue>" in the PR body. Inputs arrive as environment variables so
+# Enforces Rule 05: branch names, Conventional Commit subjects, PR title,
+# "Closes #<issue>" in the PR body, and Rule 00: no AI attribution in commits. Inputs arrive as environment variables so
 # untrusted PR text is never interpolated into the shell.
 #
 # Required env: HEAD_REF, BASE_REF, PR_TITLE, PR_BODY, BASE_SHA, HEAD_SHA
@@ -11,6 +11,8 @@ scopes='auth|accounts|risk|transfers|payments|admin|outbox|database|api-types|ui
 subject_re='^('"${types}"')\(('"${scopes}"')\)!?: [a-z0-9`].*[^.]$'
 branch_re='^(feature|fix|docs|test|chore|ci|refactor|perf)/[a-z0-9]+(-[a-z0-9]+)*$'
 max_len=72
+# AI co-author trailers and "Generated with" lines (Rule 00). Human co-authors stay allowed.
+ai_re='^(co-authored-by:.*(claude|anthropic|openai|codex|chatgpt|gemini|google-labs|copilot|opencode|cursor|devin|aider|windsurf|codeium)|.*generated (with|by) \[?(claude|codex|gemini|copilot|opencode|cursor|chatgpt))'
 status=0
 
 error() {
@@ -42,6 +44,15 @@ check_subject "${PR_TITLE}" 'PR title'
 while IFS= read -r subject; do
   [[ -n ${subject} ]] && check_subject "${subject}" 'Commit subject'
 done < <(git log --no-merges --format=%s "${BASE_SHA}..${HEAD_SHA}")
+
+# No AI attribution in any commit message (merges included)
+while IFS= read -r sha; do
+  # Read the message first: with pipefail, grep -q closing the pipe early would mask a match.
+  message="$(git show -s --format=%B "${sha}")"
+  if grep -Eiq "${ai_re}" <<<"${message}"; then
+    error "Commit ${sha:0:7} credits an AI tool (Co-authored-by or 'Generated with'). Remove it: AI attribution is forbidden (Rule 00)."
+  fi
+done < <(git rev-list "${BASE_SHA}..${HEAD_SHA}")
 
 # Issue link for PRs into develop
 if [[ ${BASE_REF} == 'develop' ]]; then

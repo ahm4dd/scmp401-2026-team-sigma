@@ -48,7 +48,7 @@ Levels 3 and 4 MUST say the same thing. If you find a contradiction between any 
 - Agents MUST list the exact files they will create, modify, or delete and wait for human approval before writing.
 - Agents MUST NOT generate implementation from memory; read the SRS section, the relevant rule, and the relevant ADR first.
 - The human who approves the change owns it. Every commit is made from the teammate's own Git identity.
-- An AI `Co-authored-by:` trailer MAY be added; it is never a substitute for the human author. Disclose AI assistance in the PR template.
+- Commits MUST NOT credit an AI tool: no AI `Co-authored-by:` trailer (Claude, Codex, Gemini, Copilot, OpenCode, Cursor, or any other) and no "Generated with" line. Agents MUST omit these even when their tool adds them by default. CI rejects them. Disclose AI assistance in the PR template instead.
 
 ## Quality Gates
 
