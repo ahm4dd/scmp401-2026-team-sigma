@@ -14,7 +14,8 @@ This is the practical runbook for humans and AI agents. Architecture rules live 
 - requirements, architecture diagrams, ADRs, and standards;
 - root pnpm/Turborepo/oxlint/oxfmt tooling, `.editorconfig`, `.gitattributes`;
 - CI, CodeQL, Dependabot, `CODEOWNERS`, PR and issue templates;
-- Docker Compose for PostgreSQL 16 and Redis 7;
+- Docker Compose for PostgreSQL 18 and Redis 8;
+- the version catalog in `pnpm-workspace.yaml` ([ADR 0008](../adr/0008-runtime-and-dependency-baseline.md));
 - the local, untracked `nestjs-boilerplate/` reference clone.
 
 The root `pnpm install` installs only root tooling. Workspace commands such as `pnpm dev`, `pnpm build`, and `pnpm test` become meaningful after `S3-19` creates `src/apps/*` and `src/packages/*`.
@@ -36,25 +37,28 @@ If a workspace task reports `No tasks were executed` or `No packages found`, tha
 
 ## 2. Prerequisites
 
-- **Node.js 22** (`lts/jod`; see `.nvmrc`)
-- **pnpm 10.32.1** (see `packageManager` in `package.json`)
+- **Node.js 26 LTS** (see `.nvmrc`; `engines` rejects other majors)
+- **pnpm 12.28.0** (see `packageManager` in `package.json`)
 - **Docker** with Compose v2
 - **Git** with your own name and email configured
 - No global PostgreSQL or Redis required; use Docker Compose
 
 ```bash
-node --version    # v22.x
-pnpm --version    # 10.32.x
+node --version    # v26.x
+pnpm --version    # 12.28.x
 docker --version
 docker compose version
 ```
 
-Enable pnpm through Corepack if needed:
+Install pnpm with npm. Node 25+ no longer ships Corepack, so `corepack enable` does not work on Node 26:
 
 ```bash
-corepack enable
-corepack prepare pnpm@10.32.1 --activate
+npm install -g pnpm@12.28.0
 ```
+
+pnpm settings live in `pnpm-workspace.yaml`, not `.npmrc` or the `pnpm` field of `package.json`. New dependencies are added to the catalog there and referenced as `"<name>": "catalog:"`. Packages published less than 24 hours ago are not installed (`minimumReleaseAge`), and a dependency that needs an install script must be listed under `allowBuilds`.
+
+If you used PostgreSQL 16 locally before, its old Compose volume is no longer mounted; remove it with `docker volume rm scmp401-2026-team-sigma_postgres_data`.
 
 ---
 
@@ -84,13 +88,14 @@ pnpm dev
 
 Expected local endpoints after `S3-19`:
 
-| Service           | URL                                                 |
-| :---------------- | :-------------------------------------------------- |
-| API               | `http://localhost:3000/api/v1`                      |
-| Swagger / OpenAPI | `http://localhost:3000/swagger`, `/openapi.yaml`    |
-| Web SPA           | `http://localhost:8080`                             |
-| PostgreSQL        | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
-| Redis             | `localhost:6379`                                    |
+| Service          | URL                                                 |
+| :--------------- | :-------------------------------------------------- |
+| API              | `http://localhost:3000/api/v1`                      |
+| API reference    | `http://localhost:3000/docs` (Scalar, dev only)     |
+| OpenAPI document | `/openapi.json`, `/openapi.yaml`                    |
+| Web SPA          | `http://localhost:8080`                             |
+| PostgreSQL       | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
+| Redis            | `localhost:6379`                                    |
 
 **Never commit `.env`.** It is ignored. Use `.env.example` as the documented template.
 
@@ -179,10 +184,10 @@ pnpm --filter @workspace/api-types api:gen
 1. Read the SRS requirement and the relevant rule.
 2. Decide whether the context needs full DDD (see [`architecture.md`](./architecture.md) §3.2).
 3. Create only the layers the context needs.
-4. Add class-validator DTOs and Swagger decorators.
+4. Add or extend the Zod request/response schemas in `@workspace/contracts`, bind them in the controller (`@Body({ schema })`, `@ApiResponse({ standardSchema })`), and add `@ApiOperation`.
 5. Throw `DomainError` with an existing code from ADR 0002 for new business failure paths (`ProblemException` only for HTTP-protocol failures in `app/`/`presentation/`).
 6. Add unit tests for domain/application logic and an E2E test for the route.
-7. Regenerate OpenAPI and `@workspace/api-types` if the contract changed.
+7. Re-export OpenAPI (`pnpm openapi:export`) and regenerate `@workspace/api-types` if the contract changed.
 
 Controllers must stay thin: guards, decorators, one use-case call, response mapping. No business rules.
 
@@ -200,8 +205,9 @@ Never hand-edit a generated migration. Never query another module's schema direc
 ### 6.3 Sync API types
 
 ```bash
-# After changing controllers/DTOs and regenerating the spec
-pnpm --filter @workspace/api-types api:gen
+# After changing contract schemas or controllers
+pnpm openapi:export
+pnpm api:types
 ```
 
 If the generated types differ, commit both the OpenAPI document and the generated package output. Do not hand-edit `@workspace/api-types`.
@@ -209,7 +215,7 @@ If the generated types differ, commit both the OpenAPI document and the generate
 ### 6.4 Add a web feature
 
 1. Create `src/apps/web/src/features/<feature>/`.
-2. Add a Zod form schema for any forms.
+2. Build forms on the contract schemas from `@workspace/contracts` (`zodResolver`); extend them only for UI-only fields.
 3. Add TanStack Query hooks using `@workspace/api-types`.
 4. Add the route in `app/` and the path in `config/app-paths.ts`.
 5. Wrap staff/admin controls in `<RoleGate>`.
@@ -310,8 +316,8 @@ CI runs the same commands, plus checks that do not need a local run:
 | `standards`   | Valid JSON/Compose, `oxfmt --check .` (docs included), `pnpm audit` with no critical advisories |
 | `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body                   |
 | `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds         |
-| `contract`    | `@workspace/api-types` regenerated from `docs/ui-ux/openapi.yaml` matches what is committed     |
-| `e2e`         | `db:migrate` against PostgreSQL 16, then `test:e2e` including the RTM suites                    |
+| `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed       |
+| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                    |
 | CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                |
 
 A red pipeline blocks merge.
@@ -380,22 +386,24 @@ Boundary enforcement is mechanical:
 
 ## 11. Troubleshooting
 
-| Symptom                                                                        | Fix                                                                                                                                                             |
-| :----------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm` not found                                                               | `corepack enable && corepack prepare pnpm@10.32.1 --activate`                                                                                                   |
-| Install fails because `@darraghor/eslint-plugin-nestjs-typed` requires Node 24 | The root `pnpm.overrides` pins `7.2.5`, the last Node-22-compatible release. Keep Node 22; remove the override only when the project baseline moves to Node 24. |
-| `docker compose up` port conflict                                              | Stop the local PostgreSQL/Redis using ports 5432/6379, or change the host port mapping                                                                          |
-| `ECONNREFUSED 5432`                                                            | `docker compose ps`; wait for the PostgreSQL health check                                                                                                       |
-| `428 ERR_PRECONDITION_REQUIRED`                                                | Send `If-Match` from the latest `GET`                                                                                                                           |
-| `412 ERR_PRECONDITION_FAILED`                                                  | Refresh the resource; the version is stale                                                                                                                      |
-| `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`                                         | Use a new `X-Idempotency-Key` for a different payload                                                                                                           |
-| `409 ERR_CONCURRENT_TX_CONFLICT`                                               | Expected under stress; retry with the same idempotency key                                                                                                      |
-| API types out of sync                                                          | Regenerate OpenAPI, then `pnpm --filter @workspace/api-types api:gen`                                                                                           |
-| `domain/` import lint error                                                    | Move the infrastructure call behind a port                                                                                                                      |
-| Migration drift                                                                | Reset the local DB, re-run migrations, and regenerate; never hand-edit history                                                                                  |
-| CI `conventions` fails on a commit subject                                     | `git rebase -i develop` and reword to `<type>(<scope>): <lowercase summary>` (≤ 72 chars, scope from §9)                                                        |
-| CI `conventions` fails on the PR body                                          | Add `Closes #<issue>` to the PR description                                                                                                                     |
-| CI `standards` fails on formatting                                             | `pnpm exec oxfmt .` and commit the result                                                                                                                       |
+| Symptom                                                   | Fix                                                                                                      |
+| :-------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `pnpm` not found                                          | `npm install -g pnpm@12.28.0` (Corepack is not bundled with Node 26)                                     |
+| `ERR_PNPM_UNSUPPORTED_ENGINE`                             | Switch to Node 26 (`nvm use` reads `.nvmrc`)                                                             |
+| Install fails: package "is too new" / `minimumReleaseAge` | Wait 24 h for the release to age, or pin the previous version in the catalog                             |
+| Install fails: build script not allowed                   | Add the package to `allowBuilds` in `pnpm-workspace.yaml` (`true` only if it truly needs to build)       |
+| `docker compose up` port conflict                         | Stop the local PostgreSQL/Redis using ports 5432/6379, or change the host port mapping                   |
+| `ECONNREFUSED 5432`                                       | `docker compose ps`; wait for the PostgreSQL health check                                                |
+| `428 ERR_PRECONDITION_REQUIRED`                           | Send `If-Match` from the latest `GET`                                                                    |
+| `412 ERR_PRECONDITION_FAILED`                             | Refresh the resource; the version is stale                                                               |
+| `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`                    | Use a new `X-Idempotency-Key` for a different payload                                                    |
+| `409 ERR_CONCURRENT_TX_CONFLICT`                          | Expected under stress; retry with the same idempotency key                                               |
+| API types out of sync                                     | Regenerate OpenAPI, then `pnpm --filter @workspace/api-types api:gen`                                    |
+| `domain/` import lint error                               | Move the infrastructure call behind a port                                                               |
+| Migration drift                                           | Reset the local DB, re-run migrations, and regenerate; never hand-edit history                           |
+| CI `conventions` fails on a commit subject                | `git rebase -i develop` and reword to `<type>(<scope>): <lowercase summary>` (≤ 72 chars, scope from §9) |
+| CI `conventions` fails on the PR body                     | Add `Closes #<issue>` to the PR description                                                              |
+| CI `standards` fails on formatting                        | `pnpm exec oxfmt .` and commit the result                                                                |
 
 ---
 

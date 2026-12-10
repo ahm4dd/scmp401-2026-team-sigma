@@ -11,7 +11,7 @@ This is the HTTP contract exposed by `src/apps/api`. Every rule here is enforced
 
 - Global business prefix: **`/api/v1`**.
 - Operational endpoints: `/health`, `/.well-known/*` (excluded from the prefix).
-- API docs: `/docs` (Scalar), `/swagger` (Swagger UI), `/openapi.yaml` (raw contract) — served only when `NODE_ENV !== 'production'`.
+- API docs: `/docs` (Scalar API reference), `/openapi.json` and `/openapi.yaml` (raw document) — served only when `NODE_ENV !== 'production'`. There is no Swagger UI route (ADR 0009).
 - Resource names: plural, lowercase, kebab-case.
   - `/api/v1/accounts/me`
   - `/api/v1/transfers`
@@ -116,14 +116,37 @@ Who throws what:
 
 ---
 
-## 4. DTO Validation
+## 4. Request and Response Validation
 
-- NestJS DTOs use **class-validator** + class-transformer, with `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`.
-- Validation failures return `422 ERR_VALIDATION_FAILED` with `errors[]`.
-- Every DTO property has `@ApiProperty({ description, example, type })`; every controller method has `@ApiOperation({ summary })`.
-- Zod is used for **frontend forms** and **environment schemas**, not as the Nest DTO layer.
+Shapes are Zod schemas in `@workspace/contracts`, shared with the web app ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)). `class-validator`, `class-transformer`, and `ValidationPipe` are not used.
 
-Money fields are accepted as strings with at most two decimal places and normalized to `numeric(19,4)` server-side.
+```ts
+// src/packages/contracts/src/transfers/create-transfer.schema.ts
+import { z } from 'zod'
+
+import { moneyAmountInput } from '../common/money.schema.js'
+
+export const createTransferRequestSchema = z.strictObject({
+  fromAccountId: z.uuid(),
+  toAccountId: z.uuid(),
+  amount: moneyAmountInput.meta({ description: 'Up to 2 decimal places', examples: ['250.00'] }),
+})
+export type CreateTransferRequest = z.infer<typeof createTransferRequestSchema>
+```
+
+```ts
+// src/apps/api/src/modules/transfers/presentation/controllers/transfers.controller.ts
+@Post()
+@ApiOperation({ summary: 'Transfer funds between two accounts' })
+@ApiResponse({ status: 201, standardSchema: transferResultSchema })
+@SerializeOptions({ schema: transferResultSchema })
+create(@Body({ schema: createTransferRequestSchema }) body: CreateTransferRequest) { ... }
+```
+
+- A global `StandardSchemaValidationPipe({ errorHttpStatusCode: 422, exceptionFactory })` turns issues into `422 ERR_VALIDATION_FAILED` with `errors[]` (`pointer` per RFC 6901, `detail` without the submitted value).
+- Request bodies use `z.strictObject` (unknown keys rejected); response schemas use `z.object` (unknown keys stripped by `StandardSchemaSerializerInterceptor`).
+- Money is `z.string()` with at most two decimal places, never `z.number()`; the use case parses it with `Money.parsePositiveAmount` and the database stores `numeric(19,4)`.
+- Describe fields with `.meta({ description, examples })` so they appear in the OpenAPI document.
 
 ---
 
@@ -201,7 +224,7 @@ Business-set ETags from versioned aggregates are preserved; `If-None-Match` supp
 - `page` — 1-based, offset mode.
 - `pageSize` — default 20, max 100.
 - `cursor` — opaque, cursor mode for large/append-only collections.
-- Each module owns its query DTO (`status`, `from`, `to`, `sort`, `q`, ...). Document every filter with `@ApiProperty({ description })`.
+- Each module owns its query schema (`status`, `from`, `to`, `sort`, `q`, ...) in `@workspace/contracts`, bound with `@Query({ schema })`. Describe every filter with `.meta({ description })`.
 - Report date ranges that are invalid → `422 ERR_INVALID_DATE_RANGE`.
 
 ---
@@ -212,16 +235,17 @@ The contract is committed at `docs/ui-ux/openapi.yaml`.
 
 Recommended workflow:
 
-1. NestJS Swagger decorators define the API.
-2. Export the generated spec to `docs/ui-ux/openapi.yaml`.
+1. Zod schemas in `@workspace/contracts` plus `@ApiOperation`/`@ApiResponse` on controllers define the API.
+2. `pnpm --filter api openapi:export` writes `docs/ui-ux/openapi.yaml` (no database or Redis needed).
 3. `@workspace/api-types` runs `openapi-typescript` against the committed file.
-4. Add a CI drift check (S3-13/S3-19) that fails if the generated spec or `api-types` differ from what is committed.
+4. The CI `contract` job re-exports the document, regenerates the types, and fails on any diff.
 
 ```bash
-pnpm --filter @workspace/api-types api:gen
+pnpm openapi:export
+pnpm api:types
 ```
 
-Never hand-write request/response types in `src/apps/web`. Import `components['schemas'][...]` from `@workspace/api-types`.
+Never hand-write request/response types in `src/apps/web`. Import `components['schemas'][...]` from `@workspace/api-types`, or the schema and its inferred type from `@workspace/contracts`.
 
 ---
 

@@ -29,6 +29,8 @@ An ADR never changes a requirement. If a decision would require an SRS change, s
 | [0005](./0005-outbox-worker-and-audit-hash-chain.md)    | Outbox worker and audit hash chain                      | Proposed |
 | [0006](./0006-money-arithmetic.md)                      | Money arithmetic and the `Money` value object           | Proposed |
 | [0007](./0007-concurrency-control-for-ledger-writes.md) | Concurrency control for ledger writes                   | Proposed |
+| [0008](./0008-runtime-and-dependency-baseline.md)       | Runtime and dependency version baseline                 | Proposed |
+| [0009](./0009-zod-contracts-and-openapi.md)             | Zod contracts, Standard Schema validation, and OpenAPI  | Proposed |
 
 ## Statuses
 

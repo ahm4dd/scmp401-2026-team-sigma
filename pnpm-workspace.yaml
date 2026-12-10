@@ -1,7 +1,108 @@
+# pnpm 11+ reads settings only from this file: not from package.json "pnpm" and
+# not from .npmrc (auth/registry only). Versions and rationale: ADR 0008.
 packages:
   - src/apps/*
   - src/packages/*
 
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+engineStrict: true
+
+# Supply-chain protection (pnpm 11+ defaults, stated so they survive edits):
+# packages younger than 24h are not resolved; git/tarball subdependencies are
+# blocked; any dependency build script not listed below fails the install.
+minimumReleaseAge: 1440
+blockExoticSubdeps: true
+strictDepBuilds: true
+
+allowBuilds:
+  '@swc/core': true
+  bcrypt: true
+  esbuild: true
+  '@nestjs/core': false
+  '@scarf/scarf': false
+  sharp: false
+  unrs-resolver: false
+
+# Single source of truth for dependency versions (ADR 0008).
+# Workspace packages MUST reference these as "catalog:"; never a literal range.
+catalog:
+  # Toolchain
+  turbo: ^2.11.14
+  oxlint: ^1.97.0
+  oxfmt: ^0.82.0
+  '@infra-x/code-quality': ^0.7.0
+  # TypeScript 7 provides `tsc` (fast type-checking); the TypeScript 6 API stays
+  # under the `typescript` name for tools that import it (Nest CLI/schematics,
+  # @nestjs/swagger, openapi-typescript). Drop the alias once they support TS 7.
+  typescript: npm:@typescript/typescript6@^6.0.2
+  typescript7: npm:typescript@^7.0.2
+  '@types/node': ^26.6.12
+  dependency-cruiser: ^18.9.1
+  tsdown: ^0.23.10
+
+  # Backend (src/apps/api)
+  '@nestjs/common': ^12.6.3
+  '@nestjs/core': ^12.6.3
+  '@nestjs/platform-express': ^12.6.3
+  '@nestjs/testing': ^12.6.3
+  '@nestjs/config': ^12.1.1
+  '@nestjs/schedule': ^12.0.4
+  '@nestjs/swagger': ^12.1.3
+  '@nestjs/terminus': ^12.2.1
+  '@nestjs/throttler': ^6.8.0
+  '@nestjs/cli': ^12.0.15
+  '@nestjs/schematics': ^12.0.17
+  '@scalar/nestjs-api-reference': ^1.2.48
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
+  nestjs-cls: ^7.1.0
+  nestjs-pino: ^5.3.2
+  pino: ^10.4.0
+  pino-http: ^11.0.0
+  bcrypt: ^6.0.0
+  '@types/bcrypt': ^6.0.0
+  canonicalize: ^5.1.0
+  decimal.js: ^10.6.0
+
+  # Contracts (src/packages/contracts), shared by api and web
+  zod: ^4.6.7
+
+  # Database (src/packages/database). Stay on 0.45 until Drizzle 1.0.0 is final.
+  drizzle-orm: ~0.45.4
+  drizzle-kit: ~0.31.11
+  pg: ^8.23.1
+  '@types/pg': ^8.23.1
+
+  # API types (src/packages/api-types)
+  openapi-typescript: ^7.13.0
+  openapi-fetch: ^0.17.0
+
+  # Frontend (src/apps/web, src/packages/ui)
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  '@types/react': ^19.3.3
+  '@types/react-dom': ^19.3.0
+  react-router: ^8.5.4
+  '@tanstack/react-query': ^5.108.7
+  react-hook-form: ^7.93.0
+  '@hookform/resolvers': ^7.0.13
+  '@base-ui/react': ^1.9.0
+  tailwindcss: ^4.3.5
+  '@tailwindcss/vite': ^4.3.5
+  vite: ^8.4.2
+  '@vitejs/plugin-react': ^6.3.1
+
+  # Testing
+  vitest: ^5.1.2
+  '@vitest/coverage-v8': ^5.1.2
+  '@golevelup/ts-vitest': ^4.0.1
+  unplugin-swc: ^2.0.0
+  '@swc/core': ^1.16.30
+  supertest: ^7.3.2
+  '@types/supertest': ^7.2.1
+  msw: ^3.0.10
+  jsdom: ^31.1.0
+  '@testing-library/react': ^16.3.3
+  '@testing-library/user-event': ^14.6.15
+  '@testing-library/jest-dom': ^8.0.0
+  '@chialab/vitest-axe': ^0.19.3
+  axe-core: ^4.14.1

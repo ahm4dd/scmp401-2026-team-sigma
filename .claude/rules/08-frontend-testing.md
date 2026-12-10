@@ -37,5 +37,5 @@ Integration tests are the primary layer: render a feature, interact as a user, a
 - Handler responses are typed with `components['schemas'][...]`; error handlers return real RFC 9457 bodies with `errorCode` and `requestId`.
 - Drive tests with `userEvent`; query by role and accessible name (`getByRole('button', { name: /transfer/i })`), not by test IDs or class names.
 - Assert behaviour that matters for the SRS: idempotency header present and reused on retry, submit disabled while pending, `role="alert"` banner shows `errorCode` and `requestId`, staff controls absent for `CUSTOMER`, no balance changes before the server confirms.
-- Add an automated accessibility check (`vitest-axe` or equivalent) to every dialog and form test.
+- Add an automated accessibility check (`@chialab/vitest-axe` with `axe-core`) to every dialog and form test. Do not use `vitest-axe`; it has been unmaintained since 2022.
 - No `it.skip`, no `it.only`, no arbitrary `setTimeout`; use `findBy*` / `waitFor`.

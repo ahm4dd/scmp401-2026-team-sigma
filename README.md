@@ -1,7 +1,7 @@
 # Team SIGMA — Secure Web-Based Banking System
 
 **SCMP 401 — Software Engineering Studio**
-NestJS 11 · Drizzle ORM · PostgreSQL 16 · Redis 7 · React 19 · Vite · TanStack Query · Zod · Turborepo · pnpm · Vitest
+Node.js 26 · NestJS 12 · Zod 4 · Drizzle ORM · PostgreSQL 18 · Redis 8 · React 19 · Vite 8 · TanStack Query · Turborepo · pnpm 12 · Vitest 5
 
 A regulated banking prototype with fixed-point money, deadlock-free ACID transfers, idempotent financial mutations, cookie-based authentication, role-based access control, and a tamper-evident audit trail.
 
@@ -16,7 +16,8 @@ What exists today:
 - SRS v2.1, Milestone 2 architecture, diagrams, and engineering standards.
 - Root pnpm/Turborepo workspace configuration.
 - oxlint/oxfmt quality tooling.
-- Docker Compose for PostgreSQL 16 and Redis 7.
+- Docker Compose for PostgreSQL 18 and Redis 8.
+- A pnpm version catalog pinning the whole stack ([ADR 0008](docs/adr/0008-runtime-and-dependency-baseline.md)).
 - CI (standards, conventions, quality, contract, E2E), CodeQL, Dependabot, PR and issue templates, `CODEOWNERS`.
 - Architecture decision records in `docs/adr/`.
 - Path-scoped AI rules in `.claude/rules/` (00–08).
@@ -40,7 +41,7 @@ Until S3-19, `pnpm dev`, `pnpm test`, and the database scripts have no workspace
 
 ```text
 Browser (Vite + React 19)
-   │  cookie-authenticated REST + generated types
+   │  cookie-authenticated REST · shared Zod contracts · generated types
    ▼
 NestJS API (/api/v1)
    │  guards: JWT · CSRF · RBAC · throttling · idempotency
@@ -48,7 +49,7 @@ NestJS API (/api/v1)
 Application services ──► domain invariants (Money, limits, risk)
    │
    ▼
-Drizzle repositories ──► PostgreSQL 16 (five schemas)
+Drizzle repositories ──► PostgreSQL 18 (five schemas)
    │
    └──► outbox event ──► SHA-256 audit chain + notifications
 ```
@@ -59,6 +60,7 @@ Key decisions:
 - **Five PostgreSQL schemas.** `auth_schema`, `accounts_schema`, `ledger_schema`, `risk_schema`, `audit_schema`; append-only journal and audit tables enforced by grants; module ownership enforced by dependency-cruiser ([ADR 0003](docs/adr/0003-database-roles-and-schema-isolation.md)).
 - **Exact money.** `numeric(19,4)` in PostgreSQL, decimal strings across boundaries, a `Money` value object on a private `decimal.js` clone with `ROUND_HALF_EVEN` ([ADR 0006](docs/adr/0006-money-arithmetic.md)).
 - **Durable writes.** `X-Idempotency-Key` recorded inside the financial transaction ([ADR 0004](docs/adr/0004-idempotency-processing.md)), `ETag`/`If-Match` for non-ledger state, ascending-ID `FOR UPDATE` with a lock timeout ([ADR 0007](docs/adr/0007-concurrency-control-for-ledger-writes.md)).
+- **One schema per shape.** Zod schemas in `@workspace/contracts` validate requests in NestJS, drive React forms, and generate the OpenAPI document that Scalar renders ([ADR 0009](docs/adr/0009-zod-contracts-and-openapi.md)).
 - **Uniform errors.** RFC 9457 `application/problem+json` with catalogued `ERR_*` codes and `requestId` ([ADR 0002](docs/adr/0002-error-model-and-error-codes.md)); S3-02 freezes the catalog.
 - **No mock state.** The UI calls the API; tokens live in `HttpOnly` cookies, never `localStorage`.
 
@@ -72,9 +74,9 @@ See [`docs/standards/architecture.md`](docs/standards/architecture.md) for the f
 scmp401-2026-team-sigma/
 ├── AGENTS.md / CLAUDE.md           # universal + Claude entry points
 ├── package.json                    # root scripts and tooling
-├── pnpm-workspace.yaml             # src/apps/* and src/packages/*
+├── pnpm-workspace.yaml             # workspace globs, pnpm settings, version catalog
 ├── turbo.json                      # build, lint, typecheck, test pipeline
-├── docker-compose.yml              # PostgreSQL 16 + Redis 7
+├── docker-compose.yml              # PostgreSQL 18 + Redis 8
 ├── .env.example
 ├── .claude/rules/                  # path-scoped AI rules 00..08
 ├── .github/                        # CI, CodeQL, Dependabot, templates, CODEOWNERS
@@ -104,8 +106,8 @@ Local-only Claude execution prompts may live under `docs/local/`, which is gitig
 
 ### Prerequisites
 
-- Node.js 22 (`.nvmrc` = `lts/jod`)
-- pnpm 10.32.1 (`corepack enable`)
+- Node.js 26 LTS (`.nvmrc` = `26`)
+- pnpm 12.28.0: `npm install -g pnpm@12.28.0` (Node 25+ no longer ships Corepack)
 - Docker with Compose v2
 - Git configured with your own identity
 
@@ -128,13 +130,14 @@ pnpm db:seed
 pnpm dev
 ```
 
-| Endpoint          | URL                                                 |
-| :---------------- | :-------------------------------------------------- |
-| API               | `http://localhost:3000/api/v1`                      |
-| OpenAPI / Swagger | `http://localhost:3000/openapi.yaml`, `/swagger`    |
-| Web SPA           | `http://localhost:8080`                             |
-| PostgreSQL        | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
-| Redis             | `localhost:6379`                                    |
+| Endpoint         | URL                                                 |
+| :--------------- | :-------------------------------------------------- |
+| API              | `http://localhost:3000/api/v1`                      |
+| API reference    | `http://localhost:3000/docs` (Scalar, dev only)     |
+| OpenAPI document | `/openapi.json`, `/openapi.yaml`                    |
+| Web SPA          | `http://localhost:8080`                             |
+| PostgreSQL       | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
+| Redis            | `localhost:6379`                                    |
 
 Never commit `.env`. It is gitignored.
 

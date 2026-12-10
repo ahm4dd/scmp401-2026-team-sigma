@@ -11,16 +11,16 @@ paths:
 
 ## Document Roles
 
-| File / folder                                               | Role                                | Changed by                                                                      |
-| :---------------------------------------------------------- | :---------------------------------- | :------------------------------------------------------------------------------ |
-| `docs/software_requirements_specification.md`               | Requirements contract (graded, M1)  | Product Owner approval only; add a revision-history row                         |
-| `docs/architecture/software_architecture_specification.md`  | Architecture rationale (graded, M2) | System Architects; add a revision-history row; notes over rewrites              |
-| `docs/architecture/*.drawio` + `*.png`                      | Diagram source + export             | Commit both together; the PNG must be re-exported from the source               |
-| `docs/adr/NNNN-*.md`                                        | Binding decisions                   | Any engineer via PR; accepted by ScrumMaster or System Architect                |
-| `docs/standards/*.md`                                       | Human engineering guides            | Must match `.claude/rules/*` in the same PR                                     |
-| `docs/database/schema.sql`, `seed.sql`, `acid_transfer.sql` | Database contract (S3-11, S3-12)    | Generated from / verified against Drizzle migrations                            |
-| `docs/ui-ux/openapi.yaml`                                   | HTTP contract (S3-13)               | Exported from NestJS Swagger; `@workspace/api-types` regenerated in the same PR |
-| `docs/local/`                                               | Local-only prompts (gitignored)     | Never committed                                                                 |
+| File / folder                                               | Role                                | Changed by                                                                     |
+| :---------------------------------------------------------- | :---------------------------------- | :----------------------------------------------------------------------------- |
+| `docs/software_requirements_specification.md`               | Requirements contract (graded, M1)  | Product Owner approval only; add a revision-history row                        |
+| `docs/architecture/software_architecture_specification.md`  | Architecture rationale (graded, M2) | System Architects; add a revision-history row; notes over rewrites             |
+| `docs/architecture/*.drawio` + `*.png`                      | Diagram source + export             | Commit both together; the PNG must be re-exported from the source              |
+| `docs/adr/NNNN-*.md`                                        | Binding decisions                   | Any engineer via PR; accepted by ScrumMaster or System Architect               |
+| `docs/standards/*.md`                                       | Human engineering guides            | Must match `.claude/rules/*` in the same PR                                    |
+| `docs/database/schema.sql`, `seed.sql`, `acid_transfer.sql` | Database contract (S3-11, S3-12)    | Generated from / verified against Drizzle migrations                           |
+| `docs/ui-ux/openapi.yaml`                                   | HTTP contract (S3-13)               | `pnpm openapi:export` from Zod contracts (ADR 0009); api-types regenerated too |
+| `docs/local/`                                               | Local-only prompts (gitignored)     | Never committed                                                                |
 
 ## Rules
 

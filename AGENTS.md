@@ -2,7 +2,7 @@
 
 **Project:** Secure Web-Based Banking System (`scmp401-2026-team-sigma`)
 **Course:** SCMP 401 — Software Engineering Studio
-**Stack:** NestJS 11 · Drizzle ORM · PostgreSQL 16 · Redis 7 · React 19 · Vite · shadcn/Base UI · TanStack Query · Zod · Turborepo · pnpm · oxlint/oxfmt · Vitest
+**Stack:** Node.js 26 · NestJS 12 · Zod 4 · Drizzle ORM · PostgreSQL 18 · Redis 8 · React 19 · Vite 8 · shadcn/Base UI · TanStack Query · Turborepo · pnpm 12 · TypeScript 7 (checker) · oxlint/oxfmt · Vitest 5 — versions in the `pnpm-workspace.yaml` catalog ([ADR 0008](./docs/adr/0008-runtime-and-dependency-baseline.md))
 
 You are operating inside a regulated financial application repository. Every artifact, diagram, SQL script, test, and line of code you generate MUST conform to the documents below. This file is read by every AI tool (Claude Code, Codex, Cursor, Copilot, Gemini). Normative keywords (MUST, SHOULD, MAY) follow RFC 2119.
 
@@ -54,7 +54,7 @@ If `docs/local/` exists, read the prompt for your issue. It is gitignored; never
 6. **Durable writes:** financial mutations require `X-Idempotency-Key` (UUID v4, 24 h, RFC 8785 canonical SHA-256 hash, DB unique constraint inserted in the transaction). Non-ledger state changes use strong `ETag`/`If-Match`. Redis is a cache, never the guarantee. ([ADR 0004](docs/adr/0004-idempotency-processing.md))
 7. **No direct DB calls from the UI and no mock state:** the SPA calls REST only. Never store tokens, balances, or auth state in browser storage.
 8. **PII and secret redaction:** never log passwords, hashes, MFA secrets, OTPs, reset tokens, backup codes, authorization headers, cookies, CSRF tokens, or raw PII. Redaction happens in the logger configuration.
-9. **Scope discipline:** only modify files belonging to the assigned issue (`S3-xx`). Do not change `package.json`, `schema.sql`, or `openapi.yaml` without the coordination the issue requires.
+9. **Scope discipline:** only modify files belonging to the assigned issue (`S3-xx`). Do not change `package.json`, the `pnpm-workspace.yaml` catalog, `schema.sql`, or `openapi.yaml` without the coordination the issue requires.
 10. **No cross-package leakage:** `src/apps/web` never imports `@workspace/database`, `drizzle-orm`, or NestJS code. Only `src/apps/api` connects to PostgreSQL or Redis.
 
 ---
@@ -76,7 +76,9 @@ The boilerplate is the chassis. These are deliberate Sigma decisions; do not "fi
 | Frontend             | Next.js admin app                                  | Vite + React 19 SPA with React Router                                        |
 | Base classes         | `app/base/` (docs) / `shared-kernel/domain` (code) | `shared-kernel/domain/` only                                                 |
 | Tests                | Vitest                                             | Vitest; SRS RTM suite names retained in `/tests`                             |
-| DTO validation       | class-validator + Swagger                          | class-validator + Swagger; Zod for frontend forms and env                    |
+| DTO validation       | class-validator + Swagger                          | Zod schemas in `@workspace/contracts`, Nest Standard Schema pipe (ADR 0009)  |
+| API docs             | Swagger UI                                         | Scalar at `/docs` (dev only), document from `@nestjs/swagger` (ADR 0009)     |
+| Versions             | per-package ranges                                 | pnpm catalog, `catalog:` only; TS 7 checker + TS 6 API (ADR 0008)            |
 | Git                  | `master` + `feat/*`                                | `main` + `develop` + `feature/*`, CI-checked Conventional Commits            |
 
 Patterns worth keeping from the boilerplate: progressive layering, the DI wiring contract, shared-kernel admission rules, dependency-cruiser boundaries, colocated unit tests, and `globalThis.e2ePrefix` isolation (all codified in Rule 01 and Rule 05).
@@ -101,9 +103,9 @@ scmp401-2026-team-sigma/
 │   ├── ui-ux/openapi.yaml                  # S3-13
 │   └── database/schema.sql                 # S3-11
 ├── src/                                    # S3-19
-│   ├── apps/api/                           # NestJS 11 backend
+│   ├── apps/api/                           # NestJS 12 backend
 │   ├── apps/web/                           # Vite + React 19 SPA
-│   └── packages/{database,api-types,ui}/
+│   └── packages/{contracts,database,api-types,ui}/
 └── tests/                                  # S3-24 RTM suites
 ```
 
@@ -112,11 +114,11 @@ scmp401-2026-team-sigma/
 ## 6. Commands
 
 ```bash
-docker compose up -d          # PostgreSQL 16 + Redis 7
+docker compose up -d          # PostgreSQL 18 + Redis 8
 pnpm install
 pnpm dev | build | lint | format:check | typecheck | test | test:e2e | deps
 pnpm db:generate | db:migrate | db:seed   # db:push only for throwaway local DBs
-pnpm api:types
+pnpm openapi:export && pnpm api:types   # after S3-19/S3-13
 ```
 
 Until S3-19 creates the packages, workspace tasks report "no tasks"; that is expected. Record it in the PR instead of inventing packages.
@@ -158,7 +160,7 @@ Stop and ask the human before:
 
 - creating or changing a database schema, role, grant, API contract, or cross-module port;
 - adding a dependency at the root or in a shared package;
-- changing `main`, `develop`, `package.json`, `schema.sql`, or `openapi.yaml`;
+- changing `main`, `develop`, `package.json`, the version catalog, `schema.sql`, or `openapi.yaml`;
 - introducing a new architectural layer, context, or schema, or deviating from the five-schema/two-app layout;
 - making a security-sensitive trade-off (cookie/CSRF, MFA, encryption, session lifetime, audit retention);
 - using an error code, limit, or formula that is not in the SRS or ADR 0002, or resolving an item in Rule 06 "Open SRS Questions";

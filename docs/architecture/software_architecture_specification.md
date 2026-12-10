@@ -25,7 +25,7 @@
 
 > **Milestone 3 implementation alignment note:** The architectural patterns, boundaries, and decisions in this document are unchanged. The implementation uses **Drizzle ORM** instead of Prisma/TypeORM, **Vitest** instead of Jest, and a **Vite + React 19 SPA** inside a **Turborepo/pnpm** workspace under `/src`. Historic diagrams may retain earlier labels; [`../standards/architecture.md`](../standards/architecture.md) is authoritative for the implementation.
 >
-> **Implementation decisions recorded after v1.1** (see [`../adr/`](../adr/README.md)): the per-module role names in §4.4 describe logical schema ownership; the physical database roles and append-only grants are defined in [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md). The outbox worker in §2.1 polls PostgreSQL instead of using BullMQ ([ADR 0005](../adr/0005-outbox-worker-and-audit-hash-chain.md)). No architectural pattern or requirement changed.
+> **Implementation decisions recorded after v1.1** (see [`../adr/`](../adr/README.md)): the per-module role names in §4.4 describe logical schema ownership; the physical database roles and append-only grants are defined in [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md). The outbox worker in §2.1 polls PostgreSQL instead of using BullMQ ([ADR 0005](../adr/0005-outbox-worker-and-audit-hash-chain.md)). Version labels in this document (for example PostgreSQL 16 and Redis 7 in §2.2) are superseded by the runtime baseline in [ADR 0008](../adr/0008-runtime-and-dependency-baseline.md) (PostgreSQL 18, Redis 8, NestJS 12, Node.js 26), and API validation uses Zod contracts with Scalar as the documentation UI ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)). No architectural pattern or requirement changed.
 
 ---
 

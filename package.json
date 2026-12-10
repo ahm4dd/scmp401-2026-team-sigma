@@ -20,30 +20,19 @@
     "db:migrate": "pnpm --filter @workspace/database db:migrate",
     "db:push": "pnpm --filter @workspace/database db:push",
     "db:seed": "pnpm --filter @workspace/database db:seed",
+    "openapi:export": "pnpm --filter api openapi:export",
     "api:types": "pnpm --filter @workspace/api-types api:gen"
   },
   "devDependencies": {
-    "@infra-x/code-quality": "^0.6.2",
-    "oxfmt": "^0.44.0",
-    "oxlint": "^1.59.0",
-    "turbo": "^2.8.20"
+    "@infra-x/code-quality": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:",
+    "typescript7": "catalog:"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^26.15.0"
   },
-  "packageManager": "pnpm@10.32.1",
-  "pnpm": {
-    "overrides": {
-      "@darraghor/eslint-plugin-nestjs-typed": "7.2.5",
-      "tinypool": "^2.1.2"
-    },
-    "onlyBuiltDependencies": [
-      "@nestjs/core",
-      "@scarf/scarf",
-      "@swc/core",
-      "bcrypt",
-      "better-sqlite3",
-      "esbuild"
-    ]
-  }
+  "packageManager": "pnpm@12.28.0"
 }
