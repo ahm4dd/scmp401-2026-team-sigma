@@ -6,6 +6,9 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "moduleDetection": "force",
+    "paths": {
+      "@/*": ["./src/*"]
+    },
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "strict": true,

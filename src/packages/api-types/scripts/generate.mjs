@@ -19,3 +19,8 @@ execFileSync('pnpm', ['exec', 'openapi-typescript', openApiPath, '-o', outputPat
   cwd: packageDir,
   stdio: 'inherit',
 })
+
+execFileSync('pnpm', ['exec', 'oxfmt', '--write', outputPath], {
+  cwd: packageDir,
+  stdio: 'inherit',
+})

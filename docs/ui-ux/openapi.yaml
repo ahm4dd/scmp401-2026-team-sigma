@@ -1,0 +1,4415 @@
+openapi: 3.0.3
+info:
+  title: Team SIGMA Secure Banking API
+  version: 1.0.0
+  description: |
+    Authoritative OpenAPI 3.0.3 contract for the Team SIGMA Secure Web-Based Banking System
+    (SCMP 401 — Software Engineering Studio, Issue #31 / S3-13).
+
+    ### Wire & Security Guarantees
+    - **Prefix:** All 25 business endpoints live under `/api/v1`. The 4 operational endpoints
+      (`/health`, `/docs`, `/openapi.json`, `/openapi.yaml`) live outside `/api/v1`; `/docs`
+      and `/openapi.*` are mounted only when `NODE_ENV !== 'production'` (ADR 0009).
+    - **Authentication & CSRF:** Access JWT is transmitted exclusively via the
+      `sigma_session` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/`) backed by a
+      server-enforced 15-minute sliding idle TTL and 8-hour absolute TTL in Redis (SR-1.1).
+      Every unsafe (`POST`, `PUT`, `PATCH`, `DELETE`) cookie-authenticated operation requires
+      the `X-CSRF-Token` header matching the `sigma_csrf` double-submit cookie.
+    - **Money Precision (DR-1, ADR 0006):** Monetary values are always decimal strings — never
+      JSON numbers. Input amounts match `^(0|[1-9]\d{0,14})(\.\d{1,2})?$` (`> 0`). Output
+      amounts and balances match `^-?(0|[1-9]\d{0,14})\.\d{4}$` (`numeric(19,4)`). Currency is
+      single-currency `"USD"`.
+    - **Durability (ADR 0004, ADR 0007):** Financial mutations require a UUID v4
+      `X-Idempotency-Key` (24-hour deduplication window, RFC 8785 canonical SHA-256 payload
+      hash, DB unique constraint inserted inside the ACID ledger transaction). Non-ledger state
+      mutations (`freeze`/`unfreeze`) require strong `ETag` (`"v<version>"`) and `If-Match`.
+    - **Errors (ADR 0002):** Every `4xx`/`5xx` response returns `application/problem+json`
+      (RFC 9457) with `Cache-Control: no-store` and one of the 36 frozen `ERR_*` codes from
+      `docs/ui-ux/error_catalog.md`.
+  contact:
+    name: Team SIGMA — SCMP 401 Architecture & Security Leads
+  license:
+    name: Academic Coursework License (SCMP 401)
+    url: https://github.com/ahm4dd/scmp401-2026-team-sigma
+
+servers:
+  - url: https://api.bank.sigma.local
+    description: Production TLS 1.3 API origin
+  - url: http://127.0.0.1:3000
+    description: Local development API origin
+
+security:
+  - cookieAuth: []
+
+tags:
+  - name: Operational
+    description: Liveness/readiness health checks and development-only API documentation routes.
+  - name: Auth
+    description: Multi-factor authentication, session inspection/logout, step-up MFA, and credential/account recovery (UR-1, UR-8, SR-1.1–SR-1.5, UC-01, UC-08).
+  - name: Accounts
+    description: Risk-aware account creation, balance/limit inquiry, cursor-paginated ledger history, and atomic deposits/withdrawals (UR-2–UR-5, SR-2.1–SR-2.3, SR-3.1–SR-3.3, UC-02–UC-05).
+  - name: Transfers
+    description: Atomic double-entry monetary transfers with ordered row locking and step-up MFA > $2,500 (UR-6, SR-3.4, DR-2, UC-06).
+  - name: Payments
+    description: Registered merchant/biller directory and two-phase hold/settlement external gateway payments (UR-7, SR-3.5, DR-2, UC-07).
+  - name: Admin
+    description: Administrative freeze/unfreeze governance and signed financial, security audit, and risk-exposure reports (UR-9, SR-1.5, SR-2.4, SR-4.1–SR-4.4, DR-4, UC-09, UC-10).
+
+paths:
+  # ==========================================================================
+  # Operational Endpoints (Outside /api/v1)
+  # ==========================================================================
+  /health:
+    get:
+      tags:
+        - Operational
+      summary: Operational liveness and PostgreSQL/Redis readiness check
+      description: |
+        Public operational health probe excluded from the `/api/v1` prefix.
+        Reports connectivity status for PostgreSQL and Redis without exposing internal credentials.
+      operationId: getHealth
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Service health status
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /docs:
+    get:
+      tags:
+        - Operational
+      summary: Scalar interactive API reference (development only)
+      description: |
+        Serves the pinned Scalar API reference HTML UI backed by `/openapi.json` (ADR 0009).
+        **Development only:** NOT mounted when `NODE_ENV === 'production'` (returns `404 ERR_NOT_FOUND`).
+      operationId: getApiDocs
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Scalar API reference HTML page
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            text/html:
+              schema:
+                type: string
+                example: '<!doctype html><html><head><title>Team SIGMA Secure Banking API</title></head><body></body></html>'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /openapi.json:
+    get:
+      tags:
+        - Operational
+      summary: Raw OpenAPI 3.0.3 JSON document (development only)
+      description: |
+        Returns the OpenAPI 3.0.3 contract as JSON (ADR 0009).
+        **Development only:** NOT mounted when `NODE_ENV === 'production'`.
+      operationId: getOpenApiJson
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: OpenAPI 3.0.3 JSON specification
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - openapi
+                  - info
+                  - paths
+                properties:
+                  openapi:
+                    type: string
+                    example: 3.0.3
+                  info:
+                    type: object
+                    required:
+                      - title
+                      - version
+                    properties:
+                      title:
+                        type: string
+                        example: Team SIGMA Secure Banking API
+                      version:
+                        type: string
+                        example: 1.0.0
+                  paths:
+                    type: object
+                    description: Map of OpenAPI path items.
+                  components:
+                    type: object
+                    description: Reusable OpenAPI components.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /openapi.yaml:
+    get:
+      tags:
+        - Operational
+      summary: Raw OpenAPI 3.0.3 YAML document (development only)
+      description: |
+        Returns the OpenAPI 3.0.3 contract as YAML (ADR 0009).
+        **Development only:** NOT mounted when `NODE_ENV === 'production'`.
+      operationId: getOpenApiYaml
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: OpenAPI 3.0.3 YAML specification
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/yaml:
+              schema:
+                type: string
+                example: "openapi: 3.0.3\ninfo:\n  title: Team SIGMA Secure Banking API\n"
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  # Auth & Credential Recovery (/api/v1/auth/*)
+  # ==========================================================================
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Authenticate user credentials and optional inline TOTP
+      description: |
+        Validates email and BCrypt (cost 12) password hash (UR-1, SR-1.1, UC-01).
+        - If `totpCode` is provided inline, verifies the 6-digit TOTP immediately and issues
+          `sigma_session` (`HttpOnly; Secure; SameSite=Strict; Path=/`) and `sigma_csrf` cookies.
+        - If `totpCode` is omitted, returns `{ mfaRequired: true, challengeToken }` for
+          `POST /api/v1/auth/mfa/verify`.
+        - Three consecutive invalid credential or TOTP attempts within 5 minutes transition
+          `users.auth_status` to `LOCKED` for 15 minutes (`423 ERR_ACCOUNT_LOCKED`, SR-1.2).
+        - Rate limit: `5 req/min`. Public route (`@Public`).
+      operationId: login
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: MFA challenge issued or authenticated session established via HttpOnly cookie
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedCredentials'
+        '403':
+          $ref: '#/components/responses/ForbiddenAccountFrozen'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '423':
+          $ref: '#/components/responses/LockedAccount'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/mfa/verify:
+    post:
+      tags:
+        - Auth
+      summary: Complete second-step TOTP MFA verification
+      description: |
+        Verifies a 6-digit TOTP code against a pending `challengeToken` issued by
+        `POST /api/v1/auth/login` (SR-1.1, UC-01). Shares the 3-failure / 5-minute lockout
+        counter (`423 ERR_ACCOUNT_LOCKED`, SR-1.2). Invalid TOTP returns `401 ERR_INVALID_CREDENTIALS`
+        without revealing which factor failed. Sets `sigma_session` and `sigma_csrf` cookies on success.
+        Rate limit: `5 req/min`. Public route (`@Public`).
+      operationId: verifyMfa
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyMfaRequest'
+      responses:
+        '200':
+          description: MFA verified and session cookies issued
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedCredentials'
+        '403':
+          $ref: '#/components/responses/ForbiddenAccountFrozen'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '423':
+          $ref: '#/components/responses/LockedAccount'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/mfa/step-up:
+    post:
+      tags:
+        - Auth
+      summary: Obtain a single-use step-up MFA token for transfers > $2,500.00
+      description: |
+        Verifies a fresh 6-digit TOTP code for an authenticated user and issues a single-use,
+        5-minute `stepUpToken` bound in Redis to `(userId, action, canonicalPayloadHash)` for use
+        in the `X-Step-Up-Token` header on `POST /api/v1/transfers` (SR-3.4, UC-06).
+        Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`. Rate limit: `5 req/min`.
+      operationId: requestStepUpMfa
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpMfaRequest'
+      responses:
+        '200':
+          description: Single-use step-up MFA token issued
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpMfaResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedSessionOrCredentials'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrf'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '423':
+          $ref: '#/components/responses/LockedAccount'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: Get authenticated user profile and active session metadata
+      description: |
+        Validates the `sigma_session` cookie and active Redis JTI session, refreshes the
+        15-minute sliding idle TTL, and returns the caller's public profile and session expiry
+        timestamps (SR-1.1). Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getCurrentUser
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Current authenticated principal and session expiry timestamps
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUserResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Revoke current session and clear authentication cookies
+      description: |
+        Immediately deletes the caller's Redis JTI session record, writes an audit event, and
+        clears `sigma_session` and `sigma_csrf` cookies (SR-1.1).
+        Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: logout
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      responses:
+        '204':
+          description: Session revoked and cookies cleared
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrf'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/recover/password/request:
+    post:
+      tags:
+        - Auth
+      summary: Initiate password recovery with a single-use 15-minute reset token
+      description: |
+        Generates a 256-bit cryptographic reset token (stored SHA-256 hashed with a 15-minute TTL)
+        and dispatches it to the verified secondary channel (UR-8, SR-1.3, UC-08). Always returns
+        a uniform `202 Accepted` response to prevent account enumeration.
+        Rate limit: `5 req/min`. Public route (`@Public`).
+      operationId: requestPasswordRecovery
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordRecoveryRequest'
+      responses:
+        '202':
+          description: Uniform acceptance response
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordRecoveryRequestedResponse'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/recover/password/confirm:
+    post:
+      tags:
+        - Auth
+      summary: Confirm password reset using reset token and secondary verification
+      description: |
+        Consumes the single-use SHA-256 reset token together with valid TOTP or backup code,
+        enforces non-reuse of the last 5 passwords (`422 ERR_PASSWORD_REUSE_NOT_ALLOWED`),
+        rehashes with BCrypt cost 12, and immediately revokes all active sessions (SR-1.3, UC-08).
+        Expired/invalid tokens or > 3 failed recovery attempts return `400 ERR_RECOVERY_TOKEN_INVALID`.
+        Rate limit: `5 req/min`. Public route (`@Public`).
+      operationId: confirmPasswordRecovery
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordRecoveryConfirmRequest'
+      responses:
+        '200':
+          description: Password updated and all active sessions revoked
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordRecoveryConfirmResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestRecoveryToken'
+        '401':
+          $ref: '#/components/responses/UnauthorizedCredentials'
+        '403':
+          $ref: '#/components/responses/ForbiddenAccountFrozen'
+        '422':
+          description: Validation failed or password reuses one of the last 5 passwords
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                passwordReuseNotAllowed:
+                  $ref: '#/components/examples/ProblemPasswordReuseNotAllowed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/recover/mfa:
+    post:
+      tags:
+        - Auth
+      summary: Recover lost MFA factor and activate 24-hour $200/day outbound cooldown
+      description: |
+        Rebinds a lost MFA factor using either a single-use hashed 10-character backup code OR an
+        Authorized Bank Staff KYC verification reference (SR-1.4, UC-08). Immediately revokes all
+        active sessions and activates a 24-hour cooling-off cap restricting combined outbound
+        transfers and payments to `$200.00/day` (`ERR_RECOVERY_COOLDOWN_LIMIT`).
+        Rate limit: `5 req/min`. Public route (`@Public`).
+      operationId: recoverMfa
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaRecoveryRequest'
+      responses:
+        '200':
+          description: MFA factor recovered, sessions revoked, and 24-hour cooldown applied
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaRecoveryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestRecoveryToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenAccountFrozen'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/auth/recover/unlock:
+    post:
+      tags:
+        - Auth
+      summary: Staff-verified early unlock of a LOCKED user account
+      description: |
+        Restores a time-locked (`LOCKED`) user's `authStatus` to `ACTIVE` prior to the automatic
+        15-minute expiry after staff verification and writes an immutable audit record (SR-1.5, UC-08).
+        Note: `FROZEN` accounts are restored only via `POST /api/v1/accounts/{accountId}/unfreeze`.
+        Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: unlockUserAccount
+      x-roles:
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlockAccountRequest'
+      responses:
+        '200':
+          description: User account unlocked and audit entry recorded
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnlockAccountResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================================================
+  # Accounts & Ledger Inquiry (/api/v1/accounts/*, /api/v1/transactions/history)
+  # ==========================================================================
+  /api/v1/accounts:
+    post:
+      tags:
+        - Accounts
+      summary: Create a risk-tiered Current or Savings bank account
+      description: |
+        Evaluates the customer's Trust Score `T = clamp(K_KYC + H_credit + B_tenure - F_flags, 0, 100)`
+        (UR-2, SR-2.1–SR-2.3, DR-3, UC-02):
+        - `T < 30` (Critical): blocks creation (`422 ERR_KYC_MANUAL_REVIEW_REQUIRED`).
+        - `30 <= T < 50` (High): Savings only (`L_max = $0.00`, `B_min = $100.00`); Current
+          requests rejected (`422 ERR_RISK_THRESHOLD_EXCEEDED`).
+        - `50 <= T < 75` (Medium): Current (`L_max = $200.00`) or Savings.
+        - `T >= 75` (Low): Current (`L_max = $500.00`) or Savings.
+        - Savings accounts require an opening deposit `>= $100.00` (`422 ERR_MIN_BALANCE_FLOOR`).
+        Allowed roles: `CUSTOMER`, `BANK_STAFF`.
+      operationId: createAccount
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+      responses:
+        '201':
+          description: Active bank account created with strong ETag
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Validation, KYC/risk eligibility, or Savings floor violation
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                kycManualReviewRequired:
+                  $ref: '#/components/examples/ProblemKycManualReviewRequired'
+                riskThresholdExceeded:
+                  $ref: '#/components/examples/ProblemRiskThresholdExceeded'
+                minBalanceFloor:
+                  $ref: '#/components/examples/ProblemMinBalanceFloor'
+                invalidDepositAmount:
+                  $ref: '#/components/examples/ProblemInvalidDepositAmount'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/TransactionRollbackOrInternal'
+
+  /api/v1/accounts/me:
+    get:
+      tags:
+        - Accounts
+      summary: List all bank accounts owned by the authenticated customer
+      description: |
+        Returns an offset-paginated list of the caller's accounts with real-time balances,
+        effective available balances, overdraft/floor limits, and Trust Tier (UR-3, SR-3.3, UC-04).
+        Allowed roles: `CUSTOMER`.
+      operationId: listMyAccounts
+      x-roles:
+        - CUSTOMER
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: accountType
+          in: query
+          required: false
+          description: Optional filter by account product type.
+          schema:
+            $ref: '#/components/schemas/AccountType'
+        - name: accountStatus
+          in: query
+          required: false
+          description: Optional filter by account operational status.
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+      responses:
+        '200':
+          description: Offset-paginated list of customer bank accounts
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/accounts/{accountId}:
+    get:
+      tags:
+        - Accounts
+      summary: Get real-time balance, limits, and ETag for an account
+      description: |
+        Returns a read-consistent snapshot of balance, available balance, overdraft/floor limits,
+        Trust Tier, and version (`ETag: "v<version>"`) in `< 1.5s` (UR-3, SR-3.3, UC-04).
+        Supports conditional `If-None-Match` (`304 Not Modified`). Accessing another customer's
+        account returns `403 ERR_FORBIDDEN_RESOURCE` and writes a security audit alert.
+        Allowed roles: `CUSTOMER` (owner), `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getAccountById
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/AccountIdPath'
+        - $ref: '#/components/parameters/IfNoneMatchHeader'
+      responses:
+        '200':
+          description: Real-time account details with strong ETag
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '304':
+          description: Resource unchanged (matches strong If-None-Match ETag)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/transactions/history:
+    get:
+      tags:
+        - Accounts
+      summary: Query cursor-paginated immutable ledger transaction history
+      description: |
+        Returns cursor-paginated ledger entries scoped to the caller's owned accounts (or across
+        accounts for `BANK_STAFF` / `ADMIN_AUDITOR`) (UR-3, SR-3.3, UC-04). If `from > to`,
+        returns `422 ERR_INVALID_DATE_RANGE`.
+        Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getTransactionHistory
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CursorQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: accountId
+          in: query
+          required: false
+          description: Filter history to a specific account UUID (must be owned by caller if CUSTOMER).
+          schema:
+            $ref: '#/components/schemas/UuidV4'
+        - name: transactionType
+          in: query
+          required: false
+          description: Filter by ledger transaction type.
+          schema:
+            $ref: '#/components/schemas/TransactionType'
+        - name: status
+          in: query
+          required: false
+          description: Filter by ledger settlement status.
+          schema:
+            $ref: '#/components/schemas/TransactionStatus'
+        - $ref: '#/components/parameters/FromDateOptionalQuery'
+        - $ref: '#/components/parameters/ToDateOptionalQuery'
+      responses:
+        '200':
+          description: Cursor-paginated ledger transaction history
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionHistoryResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenResource'
+        '422':
+          description: Validation failed or invalid date range
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidDateRange:
+                  $ref: '#/components/examples/ProblemInvalidDateRange'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================================================
+  # Atomic Financial Mutations & Receipts
+  # ==========================================================================
+  /api/v1/accounts/{accountId}/deposits:
+    post:
+      tags:
+        - Accounts
+      summary: Execute an atomic, idempotent deposit into an active account
+      description: |
+        Locks the account row (`SELECT ... FOR UPDATE`), validates `ACTIVE` status, checks the
+        `$50,000.00` single-deposit ceiling (`422 ERR_DEPOSIT_CEILING_EXCEEDED` + separate AML
+        audit event), applies AML flag when `amount >= $10,000.00` (DR-3), credits the balance,
+        and writes ledger, idempotency, and outbox rows in one `READ COMMITTED` transaction
+        (UR-4, SR-3.2, UC-05, ADR 0004, ADR 0007).
+        Allowed roles: `CUSTOMER` (owner).
+      operationId: createDeposit
+      x-roles:
+        - CUSTOMER
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/AccountIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDepositRequest'
+      responses:
+        '201':
+          description: Deposit committed (or replayed from stored committed idempotency record)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/Idempotent-Replayed'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepositResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestIdempotency'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfRoleOrResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictFinancialMutation'
+        '422':
+          description: Validation error, invalid deposit amount, or > $50,000.00 ceiling exceeded
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidDepositAmount:
+                  $ref: '#/components/examples/ProblemInvalidDepositAmount'
+                depositCeilingExceeded:
+                  $ref: '#/components/examples/ProblemDepositCeilingExceeded'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/TransactionRollbackOrInternal'
+
+  /api/v1/accounts/{accountId}/withdrawals:
+    post:
+      tags:
+        - Accounts
+      summary: Execute an atomic, idempotent withdrawal from an active account
+      description: |
+        Locks the account row (`SELECT ... FOR UPDATE`), verifies `ACTIVE` status, daily UTC
+        withdrawal limit (`<= $2,000.00/day`), and Current overdraft (`balance_new >= -L_max`) or
+        Savings floor (`balance_new >= $100.00`), then atomically debits and persists journal,
+        idempotency, and outbox rows (UR-5, SR-3.1, SR-2.2, SR-2.3, UC-03, ADR 0004, ADR 0007).
+        Allowed roles: `CUSTOMER` (owner).
+      operationId: createWithdrawal
+      x-roles:
+        - CUSTOMER
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/AccountIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWithdrawalRequest'
+      responses:
+        '201':
+          description: Withdrawal committed (or replayed from stored committed idempotency record)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/Idempotent-Replayed'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WithdrawalResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestIdempotency'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfRoleOrResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictFinancialMutation'
+        '422':
+          description: Validation error, invalid amount, daily limit exceeded, or insufficient funds
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidAmount:
+                  $ref: '#/components/examples/ProblemInvalidAmount'
+                dailyLimitExceeded:
+                  $ref: '#/components/examples/ProblemDailyLimitExceeded'
+                insufficientFunds:
+                  $ref: '#/components/examples/ProblemInsufficientFunds'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/TransactionRollbackOrInternal'
+
+  /api/v1/transfers:
+    post:
+      tags:
+        - Transfers
+      summary: Execute an atomic double-entry transfer between two accounts
+      description: |
+        Rejects self-transfers (`fromAccountId === toAccountId`, `422 ERR_SELF_TRANSFER_NOT_ALLOWED`)
+        before opening the transaction, locks both accounts in ascending UUID order
+        (`SELECT ... FOR UPDATE`, `SET LOCAL lock_timeout`), verifies daily transfer cap
+        (`<= $5,000.00/day` UTC), 24-hour MFA recovery cooldown (`<= $200.00/day` combined outbound),
+        step-up MFA proof (`X-Step-Up-Token`) for amounts `> $2,500.00` (`403 ERR_STEP_UP_MFA_REQUIRED`),
+        destination active status (`422 ERR_INVALID_DESTINATION_ACCOUNT`), and source balance/overdraft/floor,
+        then commits paired zero-sum `DEBIT`/`CREDIT` journal rows, idempotency row, and outbox event
+        (UR-6, SR-3.4, DR-2, UC-06, ADR 0004, ADR 0007).
+        Allowed roles: `CUSTOMER` (source account owner).
+      operationId: createTransfer
+      x-roles:
+        - CUSTOMER
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/StepUpTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransferRequest'
+      responses:
+        '201':
+          description: Atomic transfer committed (or replayed from stored committed idempotency record)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/Idempotent-Replayed'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestIdempotency'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          description: CSRF invalid, unauthorized role/resource, or missing/invalid step-up MFA proof (> $2,500)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                csrfInvalid:
+                  $ref: '#/components/examples/ProblemCsrfInvalid'
+                forbiddenRole:
+                  $ref: '#/components/examples/ProblemForbiddenRole'
+                forbiddenResource:
+                  $ref: '#/components/examples/ProblemForbiddenResource'
+                stepUpMfaRequired:
+                  $ref: '#/components/examples/ProblemStepUpMfaRequired'
+        '409':
+          $ref: '#/components/responses/ConflictFinancialMutation'
+        '422':
+          description: Validation or banking-rule violation on transfer
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidAmount:
+                  $ref: '#/components/examples/ProblemInvalidAmount'
+                selfTransferNotAllowed:
+                  $ref: '#/components/examples/ProblemSelfTransferNotAllowed'
+                invalidDestinationAccount:
+                  $ref: '#/components/examples/ProblemInvalidDestinationAccount'
+                insufficientFunds:
+                  $ref: '#/components/examples/ProblemInsufficientFunds'
+                dailyLimitExceeded:
+                  $ref: '#/components/examples/ProblemDailyLimitExceeded'
+                recoveryCooldownLimit:
+                  $ref: '#/components/examples/ProblemRecoveryCooldownLimit'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/TransactionRollbackOrInternal'
+
+  /api/v1/transfers/{transferId}:
+    get:
+      tags:
+        - Transfers
+      summary: Get transfer status and immutable receipt by ID
+      description: |
+        Retrieves the receipt for a committed transfer. Customers may read only transfers where
+        they own the source or destination account (`403 ERR_FORBIDDEN_RESOURCE` otherwise)
+        (UR-6, SR-3.4, UC-06).
+        Allowed roles: `CUSTOMER` (participant), `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getTransferById
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/TransferIdPath'
+      responses:
+        '200':
+          description: Transfer receipt
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/merchants:
+    get:
+      tags:
+        - Payments
+      summary: List registered billers and merchants with fee schedule
+      description: |
+        Returns an offset-paginated list of registered billers/merchants and their fixed
+        `feeAmount` (`"0.0000"` default) so customers see exact `P + Fee` totals prior to payment
+        (UR-7, SR-3.5, UC-07).
+        Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: listMerchants
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - name: activeOnly
+          in: query
+          required: false
+          description: When true (default), return only active merchants.
+          schema:
+            type: boolean
+            default: true
+        - name: category
+          in: query
+          required: false
+          description: Optional merchant category filter.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: Offset-paginated list of registered merchants
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantListResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/payments:
+    post:
+      tags:
+        - Payments
+      summary: Execute a bill or merchant payment with gateway hold and atomic rollback
+      description: |
+        Two-phase durable payment workflow (UR-7, SR-3.5, DR-2, UC-07, ADR 0004, ADR 0007):
+        1. Validates active merchant registry (`422 ERR_INVALID_MERCHANT`), MFA recovery cooldown
+           (`422 ERR_RECOVERY_COOLDOWN_LIMIT`), and balance/overdraft/floor for `P + Fee`, then
+           commits an atomic `PENDING_SETTLEMENT` ledger hold.
+        2. Calls External Payment Gateway outside the database transaction (TLS 1.3, 5-second
+           timeout, circuit breaker opening after 5 consecutive failures).
+        3. On `SETTLED`, finalizes the double-entry debit and outbox audit row. On decline
+           (`422 ERR_PAYMENT_DECLINED`) or timeout/5xx (`504 ERR_PAYMENT_GATEWAY_TIMEOUT`),
+           atomically releases the pending hold and writes a failure audit record.
+        Allowed roles: `CUSTOMER` (source account owner).
+      operationId: createPayment
+      x-roles:
+        - CUSTOMER
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Payment settled (or replayed from stored committed idempotency record)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Idempotent-Replayed:
+              $ref: '#/components/headers/Idempotent-Replayed'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestIdempotency'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfRoleOrResource'
+        '409':
+          $ref: '#/components/responses/ConflictFinancialMutation'
+        '422':
+          description: Validation failure, invalid merchant, insufficient funds, cooldown cap, or gateway decline
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidAmount:
+                  $ref: '#/components/examples/ProblemInvalidAmount'
+                invalidMerchant:
+                  $ref: '#/components/examples/ProblemInvalidMerchant'
+                insufficientFunds:
+                  $ref: '#/components/examples/ProblemInsufficientFunds'
+                recoveryCooldownLimit:
+                  $ref: '#/components/examples/ProblemRecoveryCooldownLimit'
+                paymentDeclined:
+                  $ref: '#/components/examples/ProblemPaymentDeclined'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/TransactionRollbackOrInternal'
+        '504':
+          $ref: '#/components/responses/PaymentGatewayTimeout'
+
+  /api/v1/payments/{paymentId}:
+    get:
+      tags:
+        - Payments
+      summary: Get merchant payment settlement status and receipt by ID
+      description: |
+        Retrieves the payment settlement status (`PENDING_SETTLEMENT`, `COMPLETED`, `FAILED`,
+        `REVERSED`), principal, fee, and total debited amount (UR-7, SR-3.5, UC-07).
+        Allowed roles: `CUSTOMER` (owner), `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getPaymentById
+      x-roles:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/PaymentIdPath'
+      responses:
+        '200':
+          description: Payment receipt
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenResource'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ==========================================================================
+  # Admin Governance & Reporting
+  # ==========================================================================
+  /api/v1/accounts/{accountId}/freeze:
+    post:
+      tags:
+        - Admin
+      summary: Freeze an active account with optimistic locking and session revocation
+      description: |
+        Transitions an `ACTIVE` account to `FROZEN` with a mandatory `reasonCode`, immediately
+        revokes all active owner sessions via the `auth` port, and emits an immutable audit event
+        (UR-9, SR-4.1, SR-4.4, UC-10). Protected by strong `If-Match: "v<version>"` optimistic
+        locking (`428 ERR_PRECONDITION_REQUIRED` if absent, `412 ERR_PRECONDITION_FAILED` if stale).
+        Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: freezeAccount
+      x-roles:
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+        - $ref: '#/components/parameters/AccountIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreezeAccountRequest'
+      responses:
+        '200':
+          description: Account frozen, sessions revoked, and updated strong ETag returned
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountStateTransitionResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictAccountState'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/accounts/{accountId}/unfreeze:
+    post:
+      tags:
+        - Admin
+      summary: Unfreeze a FROZEN account after compliance clearance (BANK_STAFF only)
+      description: |
+        Restores a `FROZEN` account to `ACTIVE` after documented compliance clearance and
+        dual-logged audit approval (SR-1.5, SR-4.4, UC-10). Revokes stale sessions and increments
+        account version under strong `If-Match` optimistic locking.
+        Allowed roles: `BANK_STAFF`.
+      operationId: unfreezeAccount
+      x-roles:
+        - BANK_STAFF
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+        - $ref: '#/components/parameters/AccountIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnfreezeAccountRequest'
+      responses:
+        '200':
+          description: Account unfrozen and updated strong ETag returned
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountStateTransitionResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ConflictAccountState'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/reports/financial-summary:
+    get:
+      tags:
+        - Admin
+      summary: Generate Financial Activity Summary report (JSON, CSV, or PDF)
+      description: |
+        Aggregates counts and exact 4-dp volumes for deposits, withdrawals, transfers, payments,
+        failed/rolled-back transactions, and AML flags across `[from, to]` via the read-only
+        `sigma_reporting` pool (UR-9, SR-4.1, SR-4.2, UC-09). CSV and PDF exports include
+        `X-Content-SHA256` integrity checksums. If `from > to`, returns `422 ERR_INVALID_DATE_RANGE`.
+        Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getFinancialSummaryReport
+      x-roles:
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/FromDateRequiredQuery'
+        - $ref: '#/components/parameters/ToDateRequiredQuery'
+        - $ref: '#/components/parameters/ReportFormatQuery'
+      responses:
+        '200':
+          description: Financial Activity Summary report in requested format
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            X-Content-SHA256:
+              $ref: '#/components/headers/X-Content-SHA256'
+            Content-Disposition:
+              $ref: '#/components/headers/Content-Disposition'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialSummaryReportResponse'
+            text/csv:
+              schema:
+                type: string
+                example: "category,count,volume,currency\ndeposits,15,32500.0000,USD\n"
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '422':
+          description: Validation failure or invalid date range (from > to)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidDateRange:
+                  $ref: '#/components/examples/ProblemInvalidDateRange'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/reports/security-audit:
+    get:
+      tags:
+        - Admin
+      summary: Generate Security & Recovery Audit report (JSON, CSV, or PDF)
+      description: |
+        Queries immutable SHA-256 hash-chained audit records covering lockouts, password/MFA
+        resets, AML flags (`>= $10,000.00`), and unauthorized access attempts (UR-9, SR-4.2,
+        DR-4, UC-09, ADR 0005). CSV and PDF exports include `X-Content-SHA256`.
+        Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getSecurityAuditReport
+      x-roles:
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/FromDateRequiredQuery'
+        - $ref: '#/components/parameters/ToDateRequiredQuery'
+        - name: action
+          in: query
+          required: false
+          description: Optional dot-separated audit action filter (e.g., auth.lockout).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: outcome
+          in: query
+          required: false
+          description: Optional audit outcome filter.
+          schema:
+            $ref: '#/components/schemas/AuditOutcome'
+        - name: amlOnly
+          in: query
+          required: false
+          description: When true, return only AML-flagged (>= $10,000.00) compliance events.
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/CursorQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+        - $ref: '#/components/parameters/ReportFormatQuery'
+      responses:
+        '200':
+          description: Security & Recovery Audit report in requested format
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            X-Content-SHA256:
+              $ref: '#/components/headers/X-Content-SHA256'
+            Content-Disposition:
+              $ref: '#/components/headers/Content-Disposition'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityAuditReportResponse'
+            text/csv:
+              schema:
+                type: string
+                example: "eventId,timestamp,action,outcome,requestId,prevHash,entryHash\n"
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '422':
+          description: Validation failure or invalid date range (from > to)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                validationFailed:
+                  $ref: '#/components/examples/ProblemValidationFailed'
+                invalidDateRange:
+                  $ref: '#/components/examples/ProblemInvalidDateRange'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/reports/risk-exposure:
+    get:
+      tags:
+        - Admin
+      summary: Generate live Risk & Profit/Loss Exposure report (EL and NRP)
+      description: |
+        Generates a live portfolio Risk Exposure Report grouping customers by Trust Tier
+        (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), displaying aggregate `EAD`, `EL = PD(T) * EAD * LGD`,
+        `GP`, and `NRP = GP - EL`, and highlighting accounts with negative `NRP` or suspended
+        overdrafts after 2 consecutive negative calendar-month cycles (UR-9, SR-2.4, SR-4.3, UC-09).
+        CSV and PDF exports include `X-Content-SHA256`.
+        Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
+      operationId: getRiskExposureReport
+      x-roles:
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - name: tier
+          in: query
+          required: false
+          description: Optional Trust Tier filter.
+          schema:
+            $ref: '#/components/schemas/RiskTier'
+        - name: negativeNrpOnly
+          in: query
+          required: false
+          description: When true, return only cohorts/profiles with negative NRP.
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/ReportFormatQuery'
+      responses:
+        '200':
+          description: Risk & Profit/Loss Exposure report in requested format
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+            X-Content-SHA256:
+              $ref: '#/components/headers/X-Content-SHA256'
+            Content-Disposition:
+              $ref: '#/components/headers/Content-Disposition'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskExposureReportResponse'
+            text/csv:
+              schema:
+                type: string
+                example: "riskTier,customerCount,totalExposureAtDefault,totalExpectedLoss,totalGrossProfit,totalNetRiskAdjustedProfit\n"
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/UnauthorizedAccess'
+        '403':
+          $ref: '#/components/responses/ForbiddenRole'
+        '422':
+          $ref: '#/components/responses/UnprocessableValidation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+# ============================================================================
+# Reusable Components
+# ============================================================================
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sigma_session
+      description: |
+        Signed JWT access token delivered exclusively in an `HttpOnly; Secure; SameSite=Strict; Path=/`
+        cookie, validated against an active Redis JTI session with a 15-minute sliding idle TTL and
+        8-hour absolute maximum lifetime (SR-1.1). Unsafe routes also require `X-CSRF-Token`.
+
+  headers:
+    X-Request-Id:
+      description: Request correlation identifier propagated in logs, outbound calls, and RFC 9457 responses.
+      required: true
+      schema:
+        type: string
+        example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+    ETag:
+      description: Strong entity tag matching `"v<version>"` (never weak `W/` prefix, RFC 9110 §13.1.1).
+      required: true
+      schema:
+        type: string
+        pattern: '^"v[1-9]\d*"$'
+        example: '"v4"'
+    Idempotent-Replayed:
+      description: Present with value `"true"` when replaying a stored committed idempotent response.
+      required: false
+      schema:
+        type: string
+        enum:
+          - 'true'
+        example: 'true'
+    Cache-Control:
+      description: Prevents intermediary and browser caching of sensitive financial or error payloads.
+      required: true
+      schema:
+        type: string
+        enum:
+          - no-store
+        example: no-store
+    Retry-After:
+      description: Seconds until the client may retry (rate limit window or 15-minute lockout remaining).
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        example: 60
+    X-Content-SHA256:
+      description: Hex-encoded SHA-256 integrity checksum returned on CSV and PDF report exports (SR-4.2, SR-4.3).
+      required: false
+      schema:
+        $ref: '#/components/schemas/Sha256Hex'
+    Content-Disposition:
+      description: Download filename header returned on CSV and PDF report exports.
+      required: false
+      schema:
+        type: string
+        example: attachment; filename="financial-summary-2026-12.csv"
+
+  parameters:
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional caller correlation ID (generated by the API if absent).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+    CsrfTokenHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Double-submit CSRF token matching the `sigma_csrf` cookie (`403 ERR_CSRF_INVALID` on mismatch).
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        example: csrf_8f7a6d5c4b3a291807f6e5d4c3b2a190
+    IdempotencyKeyHeader:
+      name: X-Idempotency-Key
+      in: header
+      required: true
+      description: UUID v4 idempotency key (24-hour window, RFC 8785 canonical payload hash, ADR 0004).
+      schema:
+        $ref: '#/components/schemas/UuidV4'
+    StepUpTokenHeader:
+      name: X-Step-Up-Token
+      in: header
+      required: false
+      description: Single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` (mandatory when transfer amount > $2,500.00, SR-3.4).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        example: stp_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag `"v<version>"` of the target account (`428` if missing, `412` if stale).
+      schema:
+        type: string
+        pattern: '^"v[1-9]\d*"$'
+        example: '"v4"'
+    IfNoneMatchHeader:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Optional strong ETag `"v<version>"` for conditional GET (`304 Not Modified` when unchanged).
+      schema:
+        type: string
+        pattern: '^"v[1-9]\d*"$'
+        example: '"v4"'
+    AccountIdPath:
+      name: accountId
+      in: path
+      required: true
+      description: Target bank account UUID v4.
+      schema:
+        $ref: '#/components/schemas/UuidV4'
+    TransferIdPath:
+      name: transferId
+      in: path
+      required: true
+      description: Transfer receipt UUID v4.
+      schema:
+        $ref: '#/components/schemas/UuidV4'
+    PaymentIdPath:
+      name: paymentId
+      in: path
+      required: true
+      description: Payment record UUID v4.
+      schema:
+        $ref: '#/components/schemas/UuidV4'
+    PageQuery:
+      name: page
+      in: query
+      required: false
+      description: 1-based page number for offset pagination.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+        example: 1
+    PageSizeQuery:
+      name: pageSize
+      in: query
+      required: false
+      description: Maximum items returned per page (1–100, default 20).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+        example: 20
+    CursorQuery:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque base64url pagination cursor returned by a previous page.
+      schema:
+        type: string
+        minLength: 1
+        example: eyJpZCI6IjU1MGU4NDAwIn0
+    FromDateOptionalQuery:
+      name: from
+      in: query
+      required: false
+      description: Inclusive UTC ISO 8601 start timestamp.
+      schema:
+        type: string
+        format: date-time
+        example: '2026-12-01T00:00:00.000Z'
+    ToDateOptionalQuery:
+      name: to
+      in: query
+      required: false
+      description: Inclusive UTC ISO 8601 end timestamp (`from > to` returns `422 ERR_INVALID_DATE_RANGE`).
+      schema:
+        type: string
+        format: date-time
+        example: '2026-12-10T23:59:59.999Z'
+    FromDateRequiredQuery:
+      name: from
+      in: query
+      required: true
+      description: Inclusive UTC ISO 8601 report start timestamp.
+      schema:
+        type: string
+        format: date-time
+        example: '2026-12-01T00:00:00.000Z'
+    ToDateRequiredQuery:
+      name: to
+      in: query
+      required: true
+      description: Inclusive UTC ISO 8601 report end timestamp (`from > to` returns `422 ERR_INVALID_DATE_RANGE`).
+      schema:
+        type: string
+        format: date-time
+        example: '2026-12-10T23:59:59.999Z'
+    ReportFormatQuery:
+      name: format
+      in: query
+      required: false
+      description: Output format (`json` default, `csv`, or `pdf` with `X-Content-SHA256`).
+      schema:
+        $ref: '#/components/schemas/ReportFormat'
+
+  schemas:
+    # ------------------------------------------------------------------------
+    # Primitives & Frozen Enums
+    # ------------------------------------------------------------------------
+    UuidV4:
+      type: string
+      format: uuid
+      description: RFC 4122 / RFC 9562 UUID v4 identifier.
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+    NullableUuidV4:
+      type: string
+      format: uuid
+      nullable: true
+      description: Nullable RFC 4122 / RFC 9562 UUID v4 identifier.
+      example: null
+
+    Currency:
+      type: string
+      enum:
+        - USD
+      description: Single supported ISO 4217 currency code.
+      example: USD
+
+    MoneyAmountInput:
+      type: string
+      pattern: '^(0|[1-9]\d{0,14})(\.\d{1,2})?$'
+      description: Positive USD amount as a decimal string with at most 2 decimal places (DR-1, ADR 0006). Never a JSON number.
+      example: '250.00'
+
+    MoneyAmountOutput:
+      type: string
+      pattern: '^-?(0|[1-9]\d{0,14})\.\d{4}$'
+      description: Exact USD decimal string formatted to 4 decimal places matching PostgreSQL numeric(19,4) (DR-1, ADR 0006).
+      example: '1250.0000'
+
+    NullableMoneyAmountOutput:
+      type: string
+      pattern: '^-?(0|[1-9]\d{0,14})\.\d{4}$'
+      nullable: true
+      description: Nullable exact USD decimal string formatted to 4 decimal places matching PostgreSQL numeric(19,4).
+      example: null
+
+    RateDecimalOutput:
+      type: string
+      pattern: '^(0|[1-9]\d?)\.\d{4}$'
+      description: Exact 4-decimal-place rate/ratio string matching PostgreSQL numeric(6,4).
+      example: '0.0250'
+
+    Sha256Hex:
+      type: string
+      pattern: '^[a-f0-9]{64}$'
+      description: Lowercase 64-character hex-encoded SHA-256 digest (ADR 0005).
+      example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+    Role:
+      type: string
+      enum:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      description: RBAC actor role (SR-4.1).
+      example: CUSTOMER
+
+    NullableRole:
+      type: string
+      enum:
+        - CUSTOMER
+        - BANK_STAFF
+        - ADMIN_AUDITOR
+      nullable: true
+      description: Nullable RBAC actor role (null for system or unauthenticated audit events).
+      example: CUSTOMER
+
+    UserAuthStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - LOCKED
+        - FROZEN
+      description: Authentication lifecycle status of a user (users.auth_status).
+      example: ACTIVE
+
+    AccountType:
+      type: string
+      enum:
+        - CURRENT
+        - SAVINGS
+      description: Bank account product type.
+      example: CURRENT
+
+    AccountStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - FROZEN
+        - CLOSED
+      description: Operational status of a bank account (accounts.status).
+      example: ACTIVE
+
+    RiskTier:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - CRITICAL
+      description: Trust-score derived risk tier (SR-2.1).
+      example: LOW
+
+    TransactionType:
+      type: string
+      enum:
+        - DEPOSIT
+        - WITHDRAWAL
+        - TRANSFER
+        - PAYMENT
+        - INTEREST
+      description: Ledger transaction category.
+      example: TRANSFER
+
+    TransactionStatus:
+      type: string
+      enum:
+        - PENDING_SETTLEMENT
+        - COMPLETED
+        - FAILED
+        - REVERSED
+      description: Ledger transaction settlement state.
+      example: COMPLETED
+
+    AuditOutcome:
+      type: string
+      enum:
+        - SUCCESS
+        - FAILURE
+      description: Outcome recorded in the immutable audit log.
+      example: SUCCESS
+
+    ReportFormat:
+      type: string
+      enum:
+        - json
+        - csv
+        - pdf
+      default: json
+      description: Requested export format for administrative reports (SR-4.2, SR-4.3).
+      example: json
+
+    ErrorCode:
+      type: string
+      description: Frozen canonical Team SIGMA error catalog (36 codes, docs/ui-ux/error_catalog.md, ADR 0002).
+      enum:
+        - ERR_RECOVERY_TOKEN_INVALID
+        - ERR_INVALID_CREDENTIALS
+        - ERR_UNAUTHORIZED_ACCESS
+        - ERR_ACCOUNT_FROZEN
+        - ERR_FORBIDDEN_RESOURCE
+        - ERR_FORBIDDEN_ROLE
+        - ERR_ACCOUNT_STATE_INVALID
+        - ERR_CONCURRENT_TX_CONFLICT
+        - ERR_DAILY_LIMIT_EXCEEDED
+        - ERR_INSUFFICIENT_FUNDS
+        - ERR_INVALID_AMOUNT
+        - ERR_INVALID_DEPOSIT_AMOUNT
+        - ERR_INVALID_DESTINATION_ACCOUNT
+        - ERR_INVALID_MERCHANT
+        - ERR_KYC_MANUAL_REVIEW_REQUIRED
+        - ERR_MIN_BALANCE_FLOOR
+        - ERR_PAYMENT_DECLINED
+        - ERR_RECOVERY_COOLDOWN_LIMIT
+        - ERR_RISK_THRESHOLD_EXCEEDED
+        - ERR_SELF_TRANSFER_NOT_ALLOWED
+        - ERR_ACCOUNT_LOCKED
+        - ERR_TX_ROLLBACK
+        - ERR_PAYMENT_GATEWAY_TIMEOUT
+        - ERR_IDEMPOTENCY_KEY_INVALID
+        - ERR_CSRF_INVALID
+        - ERR_NOT_FOUND
+        - ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
+        - ERR_PRECONDITION_FAILED
+        - ERR_INVALID_DATE_RANGE
+        - ERR_VALIDATION_FAILED
+        - ERR_PRECONDITION_REQUIRED
+        - ERR_RATE_LIMITED
+        - ERR_INTERNAL
+        - ERR_STEP_UP_MFA_REQUIRED
+        - ERR_PASSWORD_REUSE_NOT_ALLOWED
+        - ERR_DEPOSIT_CEILING_EXCEEDED
+      example: ERR_VALIDATION_FAILED
+
+    # ------------------------------------------------------------------------
+    # RFC 9457 Problem Details
+    # ------------------------------------------------------------------------
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required:
+        - pointer
+        - detail
+      properties:
+        pointer:
+          type: string
+          description: RFC 6901 JSON Pointer to the invalid request field.
+          example: /amount
+        detail:
+          type: string
+          description: Safe constraint message without echoing the submitted value.
+          example: Amount must be a positive decimal string with at most 2 decimal places.
+
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - errorCode
+        - requestId
+        - timestamp
+      properties:
+        type:
+          type: string
+          format: uri
+          description: Stable problem URI `https://bank.sigma.local/problems/<errorCode>`.
+          example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+        title:
+          type: string
+          description: Standard HTTP status reason phrase.
+          example: Unprocessable Entity
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: HTTP status code mapped from the frozen error catalog.
+          example: 422
+        detail:
+          type: string
+          description: Safe human-readable error explanation (never leaks SQL, stack traces, or account existence).
+          example: Request validation failed.
+        instance:
+          type: string
+          description: Request path where the error occurred.
+          example: /api/v1/transfers
+        errorCode:
+          $ref: '#/components/schemas/ErrorCode'
+        requestId:
+          type: string
+          description: Correlation ID identical to the `X-Request-Id` response header.
+          example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 timestamp when the problem response was emitted.
+          example: '2026-12-10T18:30:00.000Z'
+        errors:
+          type: array
+          description: Present ONLY on `422 ERR_VALIDATION_FAILED` responses (ADR 0009).
+          items:
+            $ref: '#/components/schemas/ValidationIssue'
+
+    # ------------------------------------------------------------------------
+    # Operational Schemas
+    # ------------------------------------------------------------------------
+    DependencyHealthStatus:
+      type: string
+      enum:
+        - up
+        - down
+        - unconfigured
+      example: up
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+        - checks
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+          example: ok
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+        checks:
+          type: object
+          required:
+            - database
+            - redis
+          properties:
+            database:
+              $ref: '#/components/schemas/DependencyHealthStatus'
+            redis:
+              $ref: '#/components/schemas/DependencyHealthStatus'
+
+    # ------------------------------------------------------------------------
+    # Auth & Recovery Schemas
+    # ------------------------------------------------------------------------
+    AuthUserProfile:
+      type: object
+      required:
+        - userId
+        - email
+        - fullName
+        - phoneNumber
+        - role
+        - authStatus
+        - mfaEnabled
+        - kycVerified
+        - lockedUntil
+        - recoveryCooldownUntil
+        - createdAt
+        - updatedAt
+      properties:
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: alice@sigma.local
+        fullName:
+          type: string
+          maxLength: 120
+          example: Alice Carter
+        phoneNumber:
+          type: string
+          maxLength: 32
+          example: '+1-555-0199'
+        role:
+          $ref: '#/components/schemas/Role'
+        authStatus:
+          $ref: '#/components/schemas/UserAuthStatus'
+        mfaEnabled:
+          type: boolean
+          example: true
+        kycVerified:
+          type: boolean
+          example: true
+        lockedUntil:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        recoveryCooldownUntil:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00.000Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:00:00.000Z'
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: alice@sigma.local
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+          example: CorrectHorseBatteryStaple!9
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          description: Optional inline 6-digit TOTP code; omit to trigger second-step MFA challenge.
+          example: '482910'
+
+    LoginChallengeResponse:
+      type: object
+      required:
+        - mfaRequired
+        - challengeToken
+        - challengeExpiresAt
+      properties:
+        mfaRequired:
+          type: boolean
+          enum:
+            - true
+          example: true
+        challengeToken:
+          type: string
+          example: mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        challengeExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:35:00.000Z'
+
+    AuthSessionResponse:
+      type: object
+      required:
+        - mfaRequired
+        - user
+        - sessionIdleExpiresAt
+        - sessionAbsoluteExpiresAt
+      properties:
+        mfaRequired:
+          type: boolean
+          enum:
+            - false
+          example: false
+        user:
+          $ref: '#/components/schemas/AuthUserProfile'
+        sessionIdleExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:45:00.000Z'
+        sessionAbsoluteExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-11T02:30:00.000Z'
+
+    LoginResponse:
+      oneOf:
+        - $ref: '#/components/schemas/LoginChallengeResponse'
+        - $ref: '#/components/schemas/AuthSessionResponse'
+
+    VerifyMfaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - challengeToken
+        - totpCode
+      properties:
+        challengeToken:
+          type: string
+          minLength: 1
+          maxLength: 512
+          example: mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          example: '482910'
+
+    StepUpMfaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - totpCode
+        - action
+        - fromAccountId
+        - toAccountId
+        - amount
+      properties:
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          example: '482910'
+        action:
+          type: string
+          enum:
+            - TRANSFER
+          example: TRANSFER
+        fromAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        toAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountInput'
+
+    StepUpMfaResponse:
+      type: object
+      required:
+        - stepUpToken
+        - action
+        - expiresAt
+      properties:
+        stepUpToken:
+          type: string
+          example: stp_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        action:
+          type: string
+          enum:
+            - TRANSFER
+          example: TRANSFER
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:35:00.000Z'
+
+    CurrentUserResponse:
+      type: object
+      required:
+        - user
+        - sessionIdleExpiresAt
+        - sessionAbsoluteExpiresAt
+      properties:
+        user:
+          $ref: '#/components/schemas/AuthUserProfile'
+        sessionIdleExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:45:00.000Z'
+        sessionAbsoluteExpiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-11T02:30:00.000Z'
+
+    PasswordRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: alice@sigma.local
+
+    PasswordRecoveryRequestedResponse:
+      type: object
+      required:
+        - accepted
+        - message
+        - tokenTtlMinutes
+      properties:
+        accepted:
+          type: boolean
+          enum:
+            - true
+          example: true
+        message:
+          type: string
+          example: If an eligible account exists, a single-use recovery token has been dispatched.
+        tokenTtlMinutes:
+          type: integer
+          minimum: 1
+          example: 15
+
+    PasswordRecoveryConfirmRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - resetToken
+        - newPassword
+      properties:
+        resetToken:
+          type: string
+          minLength: 32
+          maxLength: 256
+          example: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        newPassword:
+          type: string
+          minLength: 12
+          maxLength: 128
+          format: password
+          example: NewSecureBankingPass!2026
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          description: Provide exactly one of `totpCode` or `backupCode`.
+          example: '482910'
+        backupCode:
+          type: string
+          pattern: '^[A-Z0-9]{10}$'
+          description: Provide exactly one of `totpCode` or `backupCode`.
+          example: A7K9M2P4Q8
+
+    PasswordRecoveryConfirmResponse:
+      type: object
+      required:
+        - status
+        - sessionsRevoked
+        - completedAt
+      properties:
+        status:
+          type: string
+          enum:
+            - PASSWORD_RESET_COMPLETED
+          example: PASSWORD_RESET_COMPLETED
+        sessionsRevoked:
+          type: boolean
+          enum:
+            - true
+          example: true
+        completedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:32:00.000Z'
+
+    MfaRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - recoveryMethod
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: alice@sigma.local
+        recoveryMethod:
+          type: string
+          enum:
+            - BACKUP_CODE
+            - STAFF_KYC_VERIFICATION
+          example: BACKUP_CODE
+        backupCode:
+          type: string
+          pattern: '^[A-Z0-9]{10}$'
+          description: Required when `recoveryMethod` is `BACKUP_CODE`.
+          example: A7K9M2P4Q8
+        staffVerificationReference:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Required when `recoveryMethod` is `STAFF_KYC_VERIFICATION`.
+          example: KYC-CLR-2026-00419
+
+    MfaRecoveryResponse:
+      type: object
+      required:
+        - status
+        - sessionsRevoked
+        - recoveryCooldownUntil
+        - dailyOutboundCap
+        - currency
+        - completedAt
+      properties:
+        status:
+          type: string
+          enum:
+            - MFA_RECOVERY_COMPLETED
+          example: MFA_RECOVERY_COMPLETED
+        sessionsRevoked:
+          type: boolean
+          enum:
+            - true
+          example: true
+        recoveryCooldownUntil:
+          type: string
+          format: date-time
+          example: '2026-12-11T18:32:00.000Z'
+        dailyOutboundCap:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        completedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:32:00.000Z'
+
+    UnlockAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - reasonCode
+      properties:
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: CUSTOMER_KYC_VERIFIED_UNLOCK
+        complianceNote:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Verified government ID via video desk ticket #8841.
+
+    UnlockAccountResponse:
+      type: object
+      required:
+        - userId
+        - authStatus
+        - unlockedBy
+        - reasonCode
+        - unlockedAt
+      properties:
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        authStatus:
+          $ref: '#/components/schemas/UserAuthStatus'
+        unlockedBy:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          example: CUSTOMER_KYC_VERIFIED_UNLOCK
+        unlockedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:35:00.000Z'
+
+    # ------------------------------------------------------------------------
+    # Accounts, Ledger History, Deposits & Withdrawals
+    # ------------------------------------------------------------------------
+    CreateAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - accountType
+      properties:
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        openingDeposit:
+          $ref: '#/components/schemas/MoneyAmountInput'
+        ownerUserId:
+          $ref: '#/components/schemas/UuidV4'
+
+    AccountResponse:
+      type: object
+      required:
+        - accountId
+        - accountNumber
+        - userId
+        - accountType
+        - accountStatus
+        - currency
+        - balance
+        - availableBalance
+        - overdraftLimit
+        - minBalanceFloor
+        - interestRate
+        - trustTier
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        accountId:
+          $ref: '#/components/schemas/UuidV4'
+        accountNumber:
+          type: string
+          maxLength: 24
+          example: SIGMA-000001
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        balance:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        availableBalance:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        overdraftLimit:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        minBalanceFloor:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        interestRate:
+          $ref: '#/components/schemas/RateDecimalOutput'
+        trustTier:
+          $ref: '#/components/schemas/RiskTier'
+        version:
+          type: integer
+          minimum: 1
+          example: 4
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00.000Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:00:00.000Z'
+
+    AccountListResponse:
+      type: object
+      required:
+        - object
+        - data
+        - page
+        - pageSize
+        - total
+        - hasMore
+      properties:
+        object:
+          type: string
+          enum:
+            - list
+          example: list
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountResponse'
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 2
+        hasMore:
+          type: boolean
+          example: false
+
+    TransactionHistoryItem:
+      type: object
+      required:
+        - transactionId
+        - fromAccountId
+        - toAccountId
+        - merchantId
+        - invoiceReference
+        - amount
+        - feeAmount
+        - totalAmount
+        - currency
+        - transactionType
+        - status
+        - referenceNote
+        - amlFlagged
+        - balanceAfter
+        - createdAt
+        - settledAt
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/UuidV4'
+        fromAccountId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        toAccountId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        merchantId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        invoiceReference:
+          type: string
+          maxLength: 64
+          nullable: true
+          example: null
+        amount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        feeAmount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        totalAmount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        transactionType:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        referenceNote:
+          type: string
+          maxLength: 140
+          nullable: true
+          example: Monthly savings allocation
+        amlFlagged:
+          type: boolean
+          example: false
+        balanceAfter:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+        settledAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-10T18:30:00.000Z'
+
+    TransactionHistoryResponse:
+      type: object
+      required:
+        - object
+        - data
+        - nextCursor
+        - hasMore
+      properties:
+        object:
+          type: string
+          enum:
+            - list
+          example: list
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionHistoryItem'
+        nextCursor:
+          type: string
+          nullable: true
+          example: eyJpZCI6IjU1MGU4NDAwIn0
+        hasMore:
+          type: boolean
+          example: true
+
+    CreateDepositRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - amount
+      properties:
+        amount:
+          $ref: '#/components/schemas/MoneyAmountInput'
+        referenceNote:
+          type: string
+          minLength: 1
+          maxLength: 140
+          example: Payroll deposit
+
+    DepositResponse:
+      type: object
+      required:
+        - transactionId
+        - accountId
+        - transactionType
+        - status
+        - amount
+        - currency
+        - balanceAfter
+        - amlFlagged
+        - referenceNote
+        - createdAt
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/UuidV4'
+        accountId:
+          $ref: '#/components/schemas/UuidV4'
+        transactionType:
+          type: string
+          enum:
+            - DEPOSIT
+          example: DEPOSIT
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        balanceAfter:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        amlFlagged:
+          type: boolean
+          example: false
+        referenceNote:
+          type: string
+          maxLength: 140
+          nullable: true
+          example: Payroll deposit
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+
+    CreateWithdrawalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - amount
+      properties:
+        amount:
+          $ref: '#/components/schemas/MoneyAmountInput'
+        referenceNote:
+          type: string
+          minLength: 1
+          maxLength: 140
+          example: Branch cash withdrawal
+
+    WithdrawalResponse:
+      type: object
+      required:
+        - transactionId
+        - accountId
+        - transactionType
+        - status
+        - amount
+        - currency
+        - balanceAfter
+        - amlFlagged
+        - referenceNote
+        - createdAt
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/UuidV4'
+        accountId:
+          $ref: '#/components/schemas/UuidV4'
+        transactionType:
+          type: string
+          enum:
+            - WITHDRAWAL
+          example: WITHDRAWAL
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        balanceAfter:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        amlFlagged:
+          type: boolean
+          example: false
+        referenceNote:
+          type: string
+          maxLength: 140
+          nullable: true
+          example: Branch cash withdrawal
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+
+    # ------------------------------------------------------------------------
+    # Transfers Schemas
+    # ------------------------------------------------------------------------
+    CreateTransferRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - fromAccountId
+        - toAccountId
+        - amount
+      properties:
+        fromAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        toAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountInput'
+        referenceNote:
+          type: string
+          minLength: 1
+          maxLength: 140
+          example: Invoice settlement #42
+
+    TransferResponse:
+      type: object
+      required:
+        - transferId
+        - transactionId
+        - fromAccountId
+        - toAccountId
+        - transactionType
+        - status
+        - amount
+        - currency
+        - balanceAfter
+        - amlFlagged
+        - referenceNote
+        - createdAt
+      properties:
+        transferId:
+          $ref: '#/components/schemas/UuidV4'
+        transactionId:
+          $ref: '#/components/schemas/UuidV4'
+        fromAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        toAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        transactionType:
+          type: string
+          enum:
+            - TRANSFER
+          example: TRANSFER
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        balanceAfter:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        amlFlagged:
+          type: boolean
+          example: false
+        referenceNote:
+          type: string
+          maxLength: 140
+          nullable: true
+          example: Invoice settlement #42
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+
+    # ------------------------------------------------------------------------
+    # Payments & Merchants Schemas
+    # ------------------------------------------------------------------------
+    MerchantSummary:
+      type: object
+      required:
+        - merchantId
+        - merchantCode
+        - name
+        - category
+        - feeAmount
+        - currency
+        - active
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/UuidV4'
+        merchantCode:
+          type: string
+          maxLength: 32
+          example: UTIL-POWER-01
+        name:
+          type: string
+          maxLength: 120
+          example: Metro Electric Utility
+        category:
+          type: string
+          maxLength: 64
+          example: UTILITIES
+        feeAmount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        active:
+          type: boolean
+          example: true
+
+    MerchantListResponse:
+      type: object
+      required:
+        - object
+        - data
+        - page
+        - pageSize
+        - total
+        - hasMore
+      properties:
+        object:
+          type: string
+          enum:
+            - list
+          example: list
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantSummary'
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 5
+        hasMore:
+          type: boolean
+          example: false
+
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - fromAccountId
+        - merchantId
+        - invoiceReference
+        - amount
+      properties:
+        fromAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        merchantId:
+          $ref: '#/components/schemas/UuidV4'
+        invoiceReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: INV-2026-12-88412
+        amount:
+          $ref: '#/components/schemas/MoneyAmountInput'
+
+    PaymentResponse:
+      type: object
+      required:
+        - paymentId
+        - transactionId
+        - fromAccountId
+        - merchantId
+        - merchantName
+        - invoiceReference
+        - transactionType
+        - status
+        - amount
+        - feeAmount
+        - totalAmount
+        - currency
+        - balanceAfter
+        - amlFlagged
+        - createdAt
+        - settledAt
+      properties:
+        paymentId:
+          $ref: '#/components/schemas/UuidV4'
+        transactionId:
+          $ref: '#/components/schemas/UuidV4'
+        fromAccountId:
+          $ref: '#/components/schemas/UuidV4'
+        merchantId:
+          $ref: '#/components/schemas/UuidV4'
+        merchantName:
+          type: string
+          maxLength: 120
+          example: Metro Electric Utility
+        invoiceReference:
+          type: string
+          maxLength: 64
+          example: INV-2026-12-88412
+        transactionType:
+          type: string
+          enum:
+            - PAYMENT
+          example: PAYMENT
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        amount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        feeAmount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        totalAmount:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        balanceAfter:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        amlFlagged:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+        settledAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-10T18:30:02.120Z'
+
+    # ------------------------------------------------------------------------
+    # Admin & Reporting Schemas
+    # ------------------------------------------------------------------------
+    FreezeAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: FRAUD_SUSPECTED
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Multiple high-velocity transfer attempts flagged by risk desk.
+
+    UnfreezeAccountRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+        - complianceReference
+      properties:
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: COMPLIANCE_CLEARED
+        complianceReference:
+          type: string
+          minLength: 3
+          maxLength: 128
+          example: COMP-2026-99142
+        approverNote:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Secondary reviewer confirmed customer identity and cleared fraud alert.
+
+    AccountStateTransitionResponse:
+      type: object
+      required:
+        - accountId
+        - accountNumber
+        - previousStatus
+        - accountStatus
+        - reasonCode
+        - version
+        - sessionsRevoked
+        - actorId
+        - updatedAt
+      properties:
+        accountId:
+          $ref: '#/components/schemas/UuidV4'
+        accountNumber:
+          type: string
+          maxLength: 24
+          example: SIGMA-000001
+        previousStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        reasonCode:
+          type: string
+          example: FRAUD_SUSPECTED
+        version:
+          type: integer
+          minimum: 1
+          example: 5
+        sessionsRevoked:
+          type: boolean
+          enum:
+            - true
+          example: true
+        actorId:
+          $ref: '#/components/schemas/UuidV4'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:40:00.000Z'
+
+    ActivityMetric:
+      type: object
+      required:
+        - count
+        - volume
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          example: 42
+        volume:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+
+    PaymentActivityMetric:
+      type: object
+      required:
+        - count
+        - volume
+        - feeVolume
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          example: 11
+        volume:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        feeVolume:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+
+    FinancialSummaryReportResponse:
+      type: object
+      required:
+        - reportType
+        - generatedAt
+        - from
+        - to
+        - currency
+        - totals
+      properties:
+        reportType:
+          type: string
+          enum:
+            - FINANCIAL_SUMMARY
+          example: FINANCIAL_SUMMARY
+        generatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:45:00.000Z'
+        from:
+          type: string
+          format: date-time
+          example: '2026-12-01T00:00:00.000Z'
+        to:
+          type: string
+          format: date-time
+          example: '2026-12-10T23:59:59.999Z'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        totals:
+          type: object
+          required:
+            - deposits
+            - withdrawals
+            - transfers
+            - payments
+            - failedTransactions
+            - amlFlaggedCount
+          properties:
+            deposits:
+              $ref: '#/components/schemas/ActivityMetric'
+            withdrawals:
+              $ref: '#/components/schemas/ActivityMetric'
+            transfers:
+              $ref: '#/components/schemas/ActivityMetric'
+            payments:
+              $ref: '#/components/schemas/PaymentActivityMetric'
+            failedTransactions:
+              $ref: '#/components/schemas/ActivityMetric'
+            amlFlaggedCount:
+              type: integer
+              minimum: 0
+              example: 2
+
+    AuditLogEntry:
+      type: object
+      required:
+        - eventId
+        - timestamp
+        - actorId
+        - role
+        - accountId
+        - action
+        - resourceType
+        - resourceId
+        - amount
+        - outcome
+        - reasonCode
+        - requestId
+        - prevHash
+        - entryHash
+      properties:
+        eventId:
+          $ref: '#/components/schemas/UuidV4'
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:30:00.000Z'
+        actorId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        role:
+          $ref: '#/components/schemas/NullableRole'
+        accountId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        action:
+          type: string
+          maxLength: 64
+          example: transfer.completed
+        resourceType:
+          type: string
+          maxLength: 48
+          nullable: true
+          example: transfer
+        resourceId:
+          $ref: '#/components/schemas/NullableUuidV4'
+        amount:
+          $ref: '#/components/schemas/NullableMoneyAmountOutput'
+        outcome:
+          $ref: '#/components/schemas/AuditOutcome'
+        reasonCode:
+          type: string
+          maxLength: 64
+          nullable: true
+          example: null
+        requestId:
+          type: string
+          maxLength: 64
+          example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        prevHash:
+          $ref: '#/components/schemas/Sha256Hex'
+        entryHash:
+          $ref: '#/components/schemas/Sha256Hex'
+
+    SecurityAuditReportResponse:
+      type: object
+      required:
+        - reportType
+        - generatedAt
+        - from
+        - to
+        - summary
+        - entries
+      properties:
+        reportType:
+          type: string
+          enum:
+            - SECURITY_AUDIT
+          example: SECURITY_AUDIT
+        generatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:45:00.000Z'
+        from:
+          type: string
+          format: date-time
+          example: '2026-12-01T00:00:00.000Z'
+        to:
+          type: string
+          format: date-time
+          example: '2026-12-10T23:59:59.999Z'
+        summary:
+          type: object
+          required:
+            - totalEvents
+            - lockoutCount
+            - recoveryResetCount
+            - amlFlagCount
+            - unauthorizedAccessCount
+          properties:
+            totalEvents:
+              type: integer
+              minimum: 0
+              example: 14
+            lockoutCount:
+              type: integer
+              minimum: 0
+              example: 2
+            recoveryResetCount:
+              type: integer
+              minimum: 0
+              example: 1
+            amlFlagCount:
+              type: integer
+              minimum: 0
+              example: 2
+            unauthorizedAccessCount:
+              type: integer
+              minimum: 0
+              example: 3
+        entries:
+          type: object
+          required:
+            - object
+            - data
+            - nextCursor
+            - hasMore
+          properties:
+            object:
+              type: string
+              enum:
+                - list
+              example: list
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditLogEntry'
+            nextCursor:
+              type: string
+              nullable: true
+              example: null
+            hasMore:
+              type: boolean
+              example: false
+
+    RiskTierCohort:
+      type: object
+      required:
+        - riskTier
+        - customerCount
+        - probabilityOfDefault
+        - lossGivenDefault
+        - totalExposureAtDefault
+        - totalExpectedLoss
+        - totalGrossProfit
+        - totalNetRiskAdjustedProfit
+        - negativeNrpAccountCount
+      properties:
+        riskTier:
+          $ref: '#/components/schemas/RiskTier'
+        customerCount:
+          type: integer
+          minimum: 0
+          example: 18
+        probabilityOfDefault:
+          $ref: '#/components/schemas/RateDecimalOutput'
+        lossGivenDefault:
+          $ref: '#/components/schemas/RateDecimalOutput'
+        totalExposureAtDefault:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        totalExpectedLoss:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        totalGrossProfit:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        totalNetRiskAdjustedProfit:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        negativeNrpAccountCount:
+          type: integer
+          minimum: 0
+          example: 1
+
+    RiskProfileExposure:
+      type: object
+      required:
+        - riskProfileId
+        - userId
+        - trustScore
+        - riskTier
+        - kycScore
+        - creditScore
+        - tenureScore
+        - penaltyFlags
+        - probabilityOfDefault
+        - exposureAtDefault
+        - lossGivenDefault
+        - expectedLoss
+        - grossProfit
+        - netRiskAdjustedProfit
+        - consecutiveNegativeCycles
+        - overdraftSuspended
+        - evaluatedAt
+      properties:
+        riskProfileId:
+          $ref: '#/components/schemas/UuidV4'
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        trustScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 42
+        riskTier:
+          $ref: '#/components/schemas/RiskTier'
+        kycScore:
+          type: integer
+          minimum: 0
+          maximum: 40
+          example: 25
+        creditScore:
+          type: integer
+          minimum: 0
+          maximum: 35
+          example: 15
+        tenureScore:
+          type: integer
+          minimum: 0
+          maximum: 25
+          example: 12
+        penaltyFlags:
+          type: integer
+          minimum: 0
+          example: 10
+        probabilityOfDefault:
+          $ref: '#/components/schemas/RateDecimalOutput'
+        exposureAtDefault:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        lossGivenDefault:
+          $ref: '#/components/schemas/RateDecimalOutput'
+        expectedLoss:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        grossProfit:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        netRiskAdjustedProfit:
+          $ref: '#/components/schemas/MoneyAmountOutput'
+        consecutiveNegativeCycles:
+          type: integer
+          minimum: 0
+          example: 2
+        overdraftSuspended:
+          type: boolean
+          example: true
+        evaluatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:40:00.000Z'
+
+    RiskExposureReportResponse:
+      type: object
+      required:
+        - reportType
+        - generatedAt
+        - billingCycle
+        - currency
+        - portfolio
+        - cohorts
+        - flaggedProfiles
+      properties:
+        reportType:
+          type: string
+          enum:
+            - RISK_EXPOSURE
+          example: RISK_EXPOSURE
+        generatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:45:00.000Z'
+        billingCycle:
+          type: string
+          pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+          example: '2026-12'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        portfolio:
+          type: object
+          required:
+            - totalCustomers
+            - totalExposureAtDefault
+            - totalExpectedLoss
+            - totalGrossProfit
+            - totalNetRiskAdjustedProfit
+            - overdraftSuspendedCount
+          properties:
+            totalCustomers:
+              type: integer
+              minimum: 0
+              example: 42
+            totalExposureAtDefault:
+              $ref: '#/components/schemas/MoneyAmountOutput'
+            totalExpectedLoss:
+              $ref: '#/components/schemas/MoneyAmountOutput'
+            totalGrossProfit:
+              $ref: '#/components/schemas/MoneyAmountOutput'
+            totalNetRiskAdjustedProfit:
+              $ref: '#/components/schemas/MoneyAmountOutput'
+            overdraftSuspendedCount:
+              type: integer
+              minimum: 0
+              example: 2
+        cohorts:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskTierCohort'
+        flaggedProfiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskProfileExposure'
+
+  # ==========================================================================
+  # Canonical RFC 9457 Examples (All 36 Frozen ERR_* Codes)
+  # ==========================================================================
+  examples:
+    ProblemIdempotencyKeyInvalid:
+      summary: 400 ERR_IDEMPOTENCY_KEY_INVALID
+      value:
+        type: https://bank.sigma.local/problems/ERR_IDEMPOTENCY_KEY_INVALID
+        title: Bad Request
+        status: 400
+        detail: Header X-Idempotency-Key is required and must be a valid UUID v4.
+        instance: /api/v1/transfers
+        errorCode: ERR_IDEMPOTENCY_KEY_INVALID
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemRecoveryTokenInvalid:
+      summary: 400 ERR_RECOVERY_TOKEN_INVALID
+      value:
+        type: https://bank.sigma.local/problems/ERR_RECOVERY_TOKEN_INVALID
+        title: Bad Request
+        status: 400
+        detail: Recovery token or backup code is invalid, expired, or exceeded retry limit.
+        instance: /api/v1/auth/recover/password/confirm
+        errorCode: ERR_RECOVERY_TOKEN_INVALID
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidCredentials:
+      summary: 401 ERR_INVALID_CREDENTIALS
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_CREDENTIALS
+        title: Unauthorized
+        status: 401
+        detail: Authentication failed. Verify your credentials and verification code.
+        instance: /api/v1/auth/login
+        errorCode: ERR_INVALID_CREDENTIALS
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemUnauthorizedAccess:
+      summary: 401 ERR_UNAUTHORIZED_ACCESS
+      value:
+        type: https://bank.sigma.local/problems/ERR_UNAUTHORIZED_ACCESS
+        title: Unauthorized
+        status: 401
+        detail: Session is missing, expired, or has been revoked.
+        instance: /api/v1/accounts/me
+        errorCode: ERR_UNAUTHORIZED_ACCESS
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemAccountFrozen:
+      summary: 403 ERR_ACCOUNT_FROZEN
+      value:
+        type: https://bank.sigma.local/problems/ERR_ACCOUNT_FROZEN
+        title: Forbidden
+        status: 403
+        detail: Account is frozen. Contact bank staff for compliance clearance.
+        instance: /api/v1/auth/login
+        errorCode: ERR_ACCOUNT_FROZEN
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemCsrfInvalid:
+      summary: 403 ERR_CSRF_INVALID
+      value:
+        type: https://bank.sigma.local/problems/ERR_CSRF_INVALID
+        title: Forbidden
+        status: 403
+        detail: CSRF verification failed.
+        instance: /api/v1/transfers
+        errorCode: ERR_CSRF_INVALID
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemForbiddenResource:
+      summary: 403 ERR_FORBIDDEN_RESOURCE
+      value:
+        type: https://bank.sigma.local/problems/ERR_FORBIDDEN_RESOURCE
+        title: Forbidden
+        status: 403
+        detail: You do not have permission to access the requested account.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000
+        errorCode: ERR_FORBIDDEN_RESOURCE
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemForbiddenRole:
+      summary: 403 ERR_FORBIDDEN_ROLE
+      value:
+        type: https://bank.sigma.local/problems/ERR_FORBIDDEN_ROLE
+        title: Forbidden
+        status: 403
+        detail: Your role is not authorized to perform this administrative operation.
+        instance: /api/v1/admin/reports/risk-exposure
+        errorCode: ERR_FORBIDDEN_ROLE
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemStepUpMfaRequired:
+      summary: 403 ERR_STEP_UP_MFA_REQUIRED
+      value:
+        type: https://bank.sigma.local/problems/ERR_STEP_UP_MFA_REQUIRED
+        title: Forbidden
+        status: 403
+        detail: Step-up MFA verification is required before executing this high-value operation.
+        instance: /api/v1/transfers
+        errorCode: ERR_STEP_UP_MFA_REQUIRED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemNotFound:
+      summary: 404 ERR_NOT_FOUND
+      value:
+        type: https://bank.sigma.local/problems/ERR_NOT_FOUND
+        title: Not Found
+        status: 404
+        detail: Requested resource was not found.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000
+        errorCode: ERR_NOT_FOUND
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemAccountStateInvalid:
+      summary: 409 ERR_ACCOUNT_STATE_INVALID
+      value:
+        type: https://bank.sigma.local/problems/ERR_ACCOUNT_STATE_INVALID
+        title: Conflict
+        status: 409
+        detail: Account is not active and cannot process financial transactions.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/withdrawals
+        errorCode: ERR_ACCOUNT_STATE_INVALID
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemConcurrentTxConflict:
+      summary: 409 ERR_CONCURRENT_TX_CONFLICT
+      value:
+        type: https://bank.sigma.local/problems/ERR_CONCURRENT_TX_CONFLICT
+        title: Conflict
+        status: 409
+        detail: Transaction conflicted with a concurrent update. Retry with the same idempotency key.
+        instance: /api/v1/transfers
+        errorCode: ERR_CONCURRENT_TX_CONFLICT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemIdempotencyPayloadMismatch:
+      summary: 409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
+      value:
+        type: https://bank.sigma.local/problems/ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
+        title: Conflict
+        status: 409
+        detail: X-Idempotency-Key was previously used with a different request payload.
+        instance: /api/v1/transfers
+        errorCode: ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPreconditionFailed:
+      summary: 412 ERR_PRECONDITION_FAILED
+      value:
+        type: https://bank.sigma.local/problems/ERR_PRECONDITION_FAILED
+        title: Precondition Failed
+        status: 412
+        detail: Resource version does not match If-Match header; refresh and retry.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/freeze
+        errorCode: ERR_PRECONDITION_FAILED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemDailyLimitExceeded:
+      summary: 422 ERR_DAILY_LIMIT_EXCEEDED
+      value:
+        type: https://bank.sigma.local/problems/ERR_DAILY_LIMIT_EXCEEDED
+        title: Unprocessable Entity
+        status: 422
+        detail: Transaction exceeds the daily limit for this operation.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/withdrawals
+        errorCode: ERR_DAILY_LIMIT_EXCEEDED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemDepositCeilingExceeded:
+      summary: 422 ERR_DEPOSIT_CEILING_EXCEEDED
+      value:
+        type: https://bank.sigma.local/problems/ERR_DEPOSIT_CEILING_EXCEEDED
+        title: Unprocessable Entity
+        status: 422
+        detail: Deposits exceeding $50,000.00 require staff verification and AML compliance review.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/deposits
+        errorCode: ERR_DEPOSIT_CEILING_EXCEEDED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInsufficientFunds:
+      summary: 422 ERR_INSUFFICIENT_FUNDS
+      value:
+        type: https://bank.sigma.local/problems/ERR_INSUFFICIENT_FUNDS
+        title: Unprocessable Entity
+        status: 422
+        detail: Available balance and overdraft limit are insufficient.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/withdrawals
+        errorCode: ERR_INSUFFICIENT_FUNDS
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidAmount:
+      summary: 422 ERR_INVALID_AMOUNT
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_AMOUNT
+        title: Unprocessable Entity
+        status: 422
+        detail: Amount must be positive with at most 2 decimal places.
+        instance: /api/v1/transfers
+        errorCode: ERR_INVALID_AMOUNT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidDateRange:
+      summary: 422 ERR_INVALID_DATE_RANGE
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_DATE_RANGE
+        title: Unprocessable Entity
+        status: 422
+        detail: Report start date must be earlier than or equal to end date.
+        instance: /api/v1/admin/reports/financial-summary
+        errorCode: ERR_INVALID_DATE_RANGE
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidDepositAmount:
+      summary: 422 ERR_INVALID_DEPOSIT_AMOUNT
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_DEPOSIT_AMOUNT
+        title: Unprocessable Entity
+        status: 422
+        detail: Deposit amount must be positive with at most 2 decimal places.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/deposits
+        errorCode: ERR_INVALID_DEPOSIT_AMOUNT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidDestinationAccount:
+      summary: 422 ERR_INVALID_DESTINATION_ACCOUNT
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_DESTINATION_ACCOUNT
+        title: Unprocessable Entity
+        status: 422
+        detail: Destination account is unavailable for transfers.
+        instance: /api/v1/transfers
+        errorCode: ERR_INVALID_DESTINATION_ACCOUNT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInvalidMerchant:
+      summary: 422 ERR_INVALID_MERCHANT
+      value:
+        type: https://bank.sigma.local/problems/ERR_INVALID_MERCHANT
+        title: Unprocessable Entity
+        status: 422
+        detail: Merchant or biller is not registered or is currently inactive.
+        instance: /api/v1/payments
+        errorCode: ERR_INVALID_MERCHANT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemKycManualReviewRequired:
+      summary: 422 ERR_KYC_MANUAL_REVIEW_REQUIRED
+      value:
+        type: https://bank.sigma.local/problems/ERR_KYC_MANUAL_REVIEW_REQUIRED
+        title: Unprocessable Entity
+        status: 422
+        detail: Risk evaluation requires manual staff KYC review before account creation.
+        instance: /api/v1/accounts
+        errorCode: ERR_KYC_MANUAL_REVIEW_REQUIRED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemMinBalanceFloor:
+      summary: 422 ERR_MIN_BALANCE_FLOOR
+      value:
+        type: https://bank.sigma.local/problems/ERR_MIN_BALANCE_FLOOR
+        title: Unprocessable Entity
+        status: 422
+        detail: Savings account requires an opening deposit of at least $100.00.
+        instance: /api/v1/accounts
+        errorCode: ERR_MIN_BALANCE_FLOOR
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPasswordReuseNotAllowed:
+      summary: 422 ERR_PASSWORD_REUSE_NOT_ALLOWED
+      value:
+        type: https://bank.sigma.local/problems/ERR_PASSWORD_REUSE_NOT_ALLOWED
+        title: Unprocessable Entity
+        status: 422
+        detail: New password cannot match any of your last 5 passwords.
+        instance: /api/v1/auth/recover/password/confirm
+        errorCode: ERR_PASSWORD_REUSE_NOT_ALLOWED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPaymentDeclined:
+      summary: 422 ERR_PAYMENT_DECLINED
+      value:
+        type: https://bank.sigma.local/problems/ERR_PAYMENT_DECLINED
+        title: Unprocessable Entity
+        status: 422
+        detail: Payment was declined by the external payment gateway.
+        instance: /api/v1/payments
+        errorCode: ERR_PAYMENT_DECLINED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemRecoveryCooldownLimit:
+      summary: 422 ERR_RECOVERY_COOLDOWN_LIMIT
+      value:
+        type: https://bank.sigma.local/problems/ERR_RECOVERY_COOLDOWN_LIMIT
+        title: Unprocessable Entity
+        status: 422
+        detail: Outbound transactions are capped at $200.00/day during the 24-hour MFA cooldown.
+        instance: /api/v1/transfers
+        errorCode: ERR_RECOVERY_COOLDOWN_LIMIT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemRiskThresholdExceeded:
+      summary: 422 ERR_RISK_THRESHOLD_EXCEEDED
+      value:
+        type: https://bank.sigma.local/problems/ERR_RISK_THRESHOLD_EXCEEDED
+        title: Unprocessable Entity
+        status: 422
+        detail: Trust tier is not eligible for a Current Account with overdraft privileges.
+        instance: /api/v1/accounts
+        errorCode: ERR_RISK_THRESHOLD_EXCEEDED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemSelfTransferNotAllowed:
+      summary: 422 ERR_SELF_TRANSFER_NOT_ALLOWED
+      value:
+        type: https://bank.sigma.local/problems/ERR_SELF_TRANSFER_NOT_ALLOWED
+        title: Unprocessable Entity
+        status: 422
+        detail: Source and destination accounts must be different.
+        instance: /api/v1/transfers
+        errorCode: ERR_SELF_TRANSFER_NOT_ALLOWED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemValidationFailed:
+      summary: 422 ERR_VALIDATION_FAILED
+      value:
+        type: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+        title: Unprocessable Entity
+        status: 422
+        detail: Request validation failed.
+        instance: /api/v1/transfers
+        errorCode: ERR_VALIDATION_FAILED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+        errors:
+          - pointer: /amount
+            detail: Amount must be a positive decimal string with at most 2 decimal places.
+
+    ProblemAccountLocked:
+      summary: 423 ERR_ACCOUNT_LOCKED
+      value:
+        type: https://bank.sigma.local/problems/ERR_ACCOUNT_LOCKED
+        title: Locked
+        status: 423
+        detail: Account is temporarily locked for 15 minutes after repeated failed attempts.
+        instance: /api/v1/auth/login
+        errorCode: ERR_ACCOUNT_LOCKED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPreconditionRequired:
+      summary: 428 ERR_PRECONDITION_REQUIRED
+      value:
+        type: https://bank.sigma.local/problems/ERR_PRECONDITION_REQUIRED
+        title: Precondition Required
+        status: 428
+        detail: Header If-Match with a strong ETag is required for this mutation.
+        instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/freeze
+        errorCode: ERR_PRECONDITION_REQUIRED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemRateLimited:
+      summary: 429 ERR_RATE_LIMITED
+      value:
+        type: https://bank.sigma.local/problems/ERR_RATE_LIMITED
+        title: Too Many Requests
+        status: 429
+        detail: Rate limit exceeded. Retry after the duration specified in Retry-After.
+        instance: /api/v1/auth/login
+        errorCode: ERR_RATE_LIMITED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemInternal:
+      summary: 500 ERR_INTERNAL
+      value:
+        type: https://bank.sigma.local/problems/ERR_INTERNAL
+        title: Internal Server Error
+        status: 500
+        detail: An unexpected error occurred. Quote requestId when contacting support.
+        instance: /api/v1/accounts/me
+        errorCode: ERR_INTERNAL
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemTxRollback:
+      summary: 500 ERR_TX_ROLLBACK
+      value:
+        type: https://bank.sigma.local/problems/ERR_TX_ROLLBACK
+        title: Internal Server Error
+        status: 500
+        detail: Transaction could not be completed and was safely rolled back.
+        instance: /api/v1/transfers
+        errorCode: ERR_TX_ROLLBACK
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPaymentGatewayTimeout:
+      summary: 504 ERR_PAYMENT_GATEWAY_TIMEOUT
+      value:
+        type: https://bank.sigma.local/problems/ERR_PAYMENT_GATEWAY_TIMEOUT
+        title: Gateway Timeout
+        status: 504
+        detail: External payment gateway did not respond in time; any pending hold has been released.
+        instance: /api/v1/payments
+        errorCode: ERR_PAYMENT_GATEWAY_TIMEOUT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+  # ==========================================================================
+  # Reusable RFC 9457 Error Responses
+  # ==========================================================================
+  responses:
+    BadRequestIdempotency:
+      description: Missing or malformed X-Idempotency-Key header (must be UUID v4)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            idempotencyKeyInvalid:
+              $ref: '#/components/examples/ProblemIdempotencyKeyInvalid'
+
+    BadRequestRecoveryToken:
+      description: Invalid, expired, or retry-exhausted recovery token or backup code
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            recoveryTokenInvalid:
+              $ref: '#/components/examples/ProblemRecoveryTokenInvalid'
+
+    UnauthorizedCredentials:
+      description: Invalid credentials or TOTP verification code
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            invalidCredentials:
+              $ref: '#/components/examples/ProblemInvalidCredentials'
+
+    UnauthorizedAccess:
+      description: Session cookie missing, expired, or revoked
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            unauthorizedAccess:
+              $ref: '#/components/examples/ProblemUnauthorizedAccess'
+
+    UnauthorizedSessionOrCredentials:
+      description: Missing/expired session or invalid step-up TOTP verification code
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            unauthorizedAccess:
+              $ref: '#/components/examples/ProblemUnauthorizedAccess'
+            invalidCredentials:
+              $ref: '#/components/examples/ProblemInvalidCredentials'
+
+    ForbiddenAccountFrozen:
+      description: Account is frozen and requires staff compliance clearance
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            accountFrozen:
+              $ref: '#/components/examples/ProblemAccountFrozen'
+
+    ForbiddenCsrf:
+      description: CSRF token missing or does not match sigma_csrf cookie
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            csrfInvalid:
+              $ref: '#/components/examples/ProblemCsrfInvalid'
+
+    ForbiddenRole:
+      description: Authenticated role is not authorized for this endpoint
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            forbiddenRole:
+              $ref: '#/components/examples/ProblemForbiddenRole'
+
+    ForbiddenResource:
+      description: Caller does not own or have access to the requested account or transaction
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            forbiddenResource:
+              $ref: '#/components/examples/ProblemForbiddenResource'
+
+    ForbiddenCsrfOrRole:
+      description: CSRF verification failed or caller role is not authorized
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            csrfInvalid:
+              $ref: '#/components/examples/ProblemCsrfInvalid'
+            forbiddenRole:
+              $ref: '#/components/examples/ProblemForbiddenRole'
+
+    ForbiddenCsrfRoleOrResource:
+      description: CSRF verification failed, role unauthorized, or account not owned by caller
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            csrfInvalid:
+              $ref: '#/components/examples/ProblemCsrfInvalid'
+            forbiddenRole:
+              $ref: '#/components/examples/ProblemForbiddenRole'
+            forbiddenResource:
+              $ref: '#/components/examples/ProblemForbiddenResource'
+
+    NotFound:
+      description: Requested resource was not found
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            notFound:
+              $ref: '#/components/examples/ProblemNotFound'
+
+    ConflictAccountState:
+      description: Account state does not allow this transition
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            accountStateInvalid:
+              $ref: '#/components/examples/ProblemAccountStateInvalid'
+
+    ConflictFinancialMutation:
+      description: Account not ACTIVE, concurrent row-lock conflict, or idempotency key payload mismatch
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            accountStateInvalid:
+              $ref: '#/components/examples/ProblemAccountStateInvalid'
+            concurrentTxConflict:
+              $ref: '#/components/examples/ProblemConcurrentTxConflict'
+            idempotencyPayloadMismatch:
+              $ref: '#/components/examples/ProblemIdempotencyPayloadMismatch'
+
+    PreconditionFailed:
+      description: Stale If-Match ETag version
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            preconditionFailed:
+              $ref: '#/components/examples/ProblemPreconditionFailed'
+
+    UnprocessableValidation:
+      description: Request payload, query parameter, or path parameter failed strict Zod validation
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            validationFailed:
+              $ref: '#/components/examples/ProblemValidationFailed'
+
+    LockedAccount:
+      description: Account temporarily locked for 15 minutes after 3 failed authentication attempts
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            accountLocked:
+              $ref: '#/components/examples/ProblemAccountLocked'
+
+    PreconditionRequired:
+      description: Missing mandatory If-Match strong ETag header
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            preconditionRequired:
+              $ref: '#/components/examples/ProblemPreconditionRequired'
+
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            rateLimited:
+              $ref: '#/components/examples/ProblemRateLimited'
+
+    InternalServerError:
+      description: Unexpected internal server error
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            internalError:
+              $ref: '#/components/examples/ProblemInternal'
+
+    TransactionRollbackOrInternal:
+      description: Financial transaction rolled back cleanly or unexpected internal server error
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            txRollback:
+              $ref: '#/components/examples/ProblemTxRollback'
+            internalError:
+              $ref: '#/components/examples/ProblemInternal'
+
+    PaymentGatewayTimeout:
+      description: External payment gateway timed out after 5s; pending hold atomically released
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            paymentGatewayTimeout:
+              $ref: '#/components/examples/ProblemPaymentGatewayTimeout'

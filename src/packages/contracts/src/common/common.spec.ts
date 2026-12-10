@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  currencySchema,
   healthResponseSchema,
   moneyAmountInputSchema,
   moneyAmountOutputSchema,
   problemDetailsSchema,
+  rateDecimalOutputSchema,
+  uuidV4Schema,
 } from './index.js'
 
 describe('common contract schemas', () => {
@@ -42,6 +45,32 @@ describe('common contract schemas', () => {
         expect(moneyAmountOutputSchema.safeParse(value).success).toBe(false)
       },
     )
+  })
+
+  describe('rateDecimalOutputSchema', () => {
+    it.each(['0.0000', '0.0250', '0.1000', '0.7500', '1.0000'])(
+      'accepts 4-dp rate string %s',
+      (value) => {
+        expect(rateDecimalOutputSchema.safeParse(value).success).toBe(true)
+      },
+    )
+
+    it.each(['-0.0250', '0.025', '100.0000', 0.025])('rejects invalid rate %s', (value) => {
+      expect(rateDecimalOutputSchema.safeParse(value).success).toBe(false)
+    })
+  })
+
+  describe('currencySchema and uuidV4Schema', () => {
+    it('accepts USD only', () => {
+      expect(currencySchema.safeParse('USD').success).toBe(true)
+      expect(currencySchema.safeParse('EUR').success).toBe(false)
+    })
+
+    it('accepts UUID v4 and rejects non-v4 UUIDs', () => {
+      expect(uuidV4Schema.safeParse('550e8400-e29b-41d4-a716-446655440000').success).toBe(true)
+      expect(uuidV4Schema.safeParse('550e8400-e29b-11d4-a716-446655440000').success).toBe(false)
+      expect(uuidV4Schema.safeParse('not-a-uuid').success).toBe(false)
+    })
   })
 
   describe('problemDetailsSchema', () => {
