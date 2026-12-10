@@ -105,6 +105,8 @@ function expectedClaudeSettings(secrets) {
   return {
     $schema: 'https://json.schemastore.org/claude-code-settings.json',
     ...settings,
+    // No AI co-author trailer on commits (Rule 00).
+    attribution: { ...settings.attribution, commit: '' },
     permissions: { ...settings.permissions, deny: [...managed, ...custom] },
   }
 }

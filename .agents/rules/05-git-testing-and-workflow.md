@@ -16,12 +16,13 @@
 
 [optional body: why, formulas, constraints]
 
-[optional footer: Closes #<issue>, Co-authored-by: Name <email>]
+[optional footer: Closes #<issue>, Co-authored-by: <human teammate> <email>]
 ```
 
 - Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `style`, `build`, `revert`.
 - Scope is required and comes from: `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`, `repo`, `deps`.
 - Subject line ≤ 72 characters, lowercase after the colon, no trailing period. `!` after the scope marks a breaking change.
+- `Co-authored-by:` is for human teammates only. AI co-author trailers are forbidden (Rule 00) and fail the conventions check.
 - CI checks every non-merge commit subject and the PR title with the same pattern.
 - Every PR into `develop` includes `Closes #<issue>` (CI checks the PR body), passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
 - GitHub auto-closes linked issues only when a PR merges into the default branch (`main`). After a PR merges into `develop`, its author closes the linked issue with a comment naming the PR.

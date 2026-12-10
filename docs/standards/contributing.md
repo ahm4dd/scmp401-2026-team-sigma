@@ -347,7 +347,7 @@ Repository settings (maintainers): protect `main` and `develop` with "require a 
 - Scopes (required): `auth`, `accounts`, `risk`, `transfers`, `payments`, `admin`, `outbox`, `database`, `api-types`, `ui`, `web`, `standards`, `srs`, `arch`, `tests`, `release`, `repo`, `deps`.
 - Max 72 characters, lowercase after the colon, no trailing period. CI rejects non-conforming subjects.
 - Body explains **why**, formulas/constraints, and affected files.
-- Footer: `Closes #<issue>`. An AI `Co-authored-by:` trailer is allowed but never replaces the human author.
+- Footer: `Closes #<issue>`. `Co-authored-by:` is for human teammates only. AI co-author trailers and "Generated with" lines are forbidden, and CI rejects them; disclose AI assistance in the PR template instead. Claude Code's trailer is already off through `attribution.commit` in the generated `.claude/settings.json`; turn off the equivalent default in any other tool you use.
 - GitHub auto-closes issues only for PRs merged into the default branch (`main`). After your PR merges into `develop`, close the linked issue yourself with a comment naming the PR.
 
 Each teammate commits from their own Git identity, even when an AI agent assisted.

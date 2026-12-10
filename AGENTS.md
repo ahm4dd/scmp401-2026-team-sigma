@@ -169,7 +169,7 @@ Checklist before finishing:
 - `main`: milestone releases from `develop` only. `develop`: integration; PRs from work branches.
 - Branches: `<type>/<kebab-topic>`; commits: `<type>(<scope>): <imperative lowercase summary>` (≤ 72 chars). Both are CI-checked (Rule 05).
 - Every PR into `develop` includes `Closes #<issue>`, passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
-- Every teammate commits from their own Git identity. AI `Co-authored-by:` trailers are allowed but never replace the human author.
+- Every teammate commits from their own Git identity. AI `Co-authored-by:` trailers and "Generated with" lines are forbidden, even when a tool adds them by default; CI rejects them. Disclose AI assistance in the PR template.
 
 ---
 
