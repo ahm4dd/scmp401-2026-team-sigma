@@ -13,7 +13,7 @@ Human-facing detail: [`docs/standards/api-conventions.md`](../../docs/standards/
 - Every business route lives under `/api/v1/...`. Operational endpoints (`/health`, `/.well-known/*`) are excluded from the prefix.
 - Plural, lowercase, kebab-case nouns: `/api/v1/accounts/me`, `/api/v1/transfers`, `/api/v1/transactions/history`.
 - Actions on a resource use a nested path: `POST /api/v1/accounts/:id/freeze`.
-- Serve `/docs` (Scalar), `/swagger`, and `/openapi.yaml` only when `NODE_ENV !== 'production'`.
+- Serve `/docs` (Scalar), `/openapi.json`, and `/openapi.yaml` only when `NODE_ENV !== 'production'`. There is no Swagger UI route (ADR 0009).
 
 ## Request Pipeline (in order)
 
@@ -26,8 +26,8 @@ NestJS runs middleware → guards → interceptors → pipes → handler; the li
 4. JwtAuthGuard + RolesGuard  HttpOnly cookie, Redis session/JTI check, RBAC; deny by default
 5. CsrfGuard                  unsafe methods on cookie-authenticated routes
 6. IdempotencyInterceptor     @Idempotent() routes: key check, canonical hash, committed-replay (ADR 0004)
-7. ValidationPipe             class-validator DTOs: whitelist, forbidNonWhitelisted, transform
-8. Controller                 extract headers/ETag, call one use case, map to a response DTO
+7. StandardSchemaValidationPipe  Zod schemas from @workspace/contracts; unknown keys rejected (ADR 0009)
+8. Controller                 extract headers/ETag, call one use case, map to the response schema
 9. Use case + UnitOfWork      one transaction: lock, validate, mutate, journal, idempotency row, outbox row
 10. ProblemDetailsFilter      every error → application/problem+json
 ```
@@ -63,11 +63,14 @@ Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Ca
 - `errors[]` appears only for validation failures; `pointer` is an RFC 6901 JSON Pointer.
 - `detail` never contains SQL, stack traces, internal IDs of other users, or whether an account exists. Unknown errors become `500 ERR_INTERNAL` with a generic detail.
 
-## Validation & DTOs
+## Validation & Schemas (ADR 0009)
 
-- `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })`. Failures → `422 ERR_VALIDATION_FAILED` with `errors[]`.
-- Every DTO property has `@ApiProperty({ description, example })`; every controller method has `@ApiOperation({ summary })` and declares its problem responses.
-- Money fields are `string` in DTOs, validated as at most 2 decimal places, and parsed with `Money.parsePositiveAmount(value, code)` in the use case (ADR 0006).
+- Request and response shapes are Zod schemas in `@workspace/contracts`. Do not use `class-validator`, `class-transformer`, `ValidationPipe`, or `@ApiProperty` DTO classes.
+- Bind them with `@Body({ schema })`, `@Query({ schema })`, `@Param(name, { schema })`. Request bodies are `z.strictObject` (unknown keys rejected).
+- Global `StandardSchemaValidationPipe({ errorHttpStatusCode: 422, exceptionFactory })`: failures → `422 ERR_VALIDATION_FAILED` with `errors[]` of `{ pointer, detail }`; `detail` never echoes the submitted value.
+- Every route declares `@ApiOperation({ summary })`, `@ApiResponse({ status, standardSchema })` for success, and its problem responses. `StandardSchemaSerializerInterceptor` + `@SerializeOptions({ schema })` enforce the response shape.
+- Money fields are `z.string()` matching the ADR 0006 input pattern, and are parsed with `Money.parsePositiveAmount(value, code)` in the use case. Never `z.number()` or `z.coerce` for money.
+- Environment variables are validated with a Zod schema through `ConfigModule.forRoot({ validationSchema })`.
 
 ## Response Shape
 
@@ -110,6 +113,6 @@ Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Ca
 
 ## OpenAPI & Generated Types
 
-- Swagger decorators are mandatory on every DTO field and route.
-- The committed `docs/ui-ux/openapi.yaml` is the contract (S3-13). `@workspace/api-types` is generated from it with `openapi-typescript`; never hand-edit.
-- An API change MUST update `openapi.yaml` and regenerate `@workspace/api-types` in the same PR. CI fails on drift.
+- `@nestjs/swagger` builds the document from the route schemas; Scalar renders it at `/docs` (development only).
+- `pnpm --filter api openapi:export` writes the committed `docs/ui-ux/openapi.yaml` (S3-13) without needing PostgreSQL or Redis. `@workspace/api-types` is generated from it with `openapi-typescript`; never hand-edit.
+- An API change MUST re-export `openapi.yaml` and regenerate `@workspace/api-types` in the same PR. CI fails on drift.

@@ -10,7 +10,7 @@ Testing rules for the SPA live in Rule 08.
 
 ## Stack
 
-Vite · React 19 · TypeScript · React Router · TanStack Query v5 · `openapi-fetch` · React Hook Form · Zod · shadcn/ui on `@base-ui/react` · Tailwind CSS v4 · Vitest · Testing Library · MSW v2.
+Vite 8 · React 19 · TypeScript · React Router 8 · TanStack Query v5 · `openapi-fetch` · React Hook Form · Zod 4 (`@workspace/contracts`) · shadcn/ui on `@base-ui/react` · Tailwind CSS v4 · Vitest 5 · Testing Library · MSW v3. Versions come from the catalog (ADR 0008).
 
 ## Feature-Based Organization
 
@@ -20,7 +20,7 @@ src/apps/web/src/
 ├── features/{feature}/
 │   ├── components/   # optional
 │   ├── hooks/        # optional (TanStack Query hooks live here)
-│   ├── schemas/      # optional (Zod form schemas)
+│   ├── schemas/      # optional (UI-only extensions of contract schemas)
 │   └── {entry}.tsx   # feature entry component
 ├── components/       # shared by ≥ 2 features
 ├── hooks/            # shared by ≥ 2 features
@@ -42,14 +42,14 @@ src/apps/web/src/
 
 ## API Types & Data Fetching
 
-- Request/response/error types come only from `@workspace/api-types` (`components['schemas'][...]`). Never hand-write an API shape.
+- Request/response/error types come only from `@workspace/api-types` (`components['schemas'][...]`) or `@workspace/contracts`. Never hand-write an API shape.
 - One typed `openapi-fetch` client in `lib/api-client.ts` with `credentials: 'include'`, a middleware that adds `X-CSRF-Token` on unsafe methods, and a parser that turns `application/problem+json` into a typed `ApiProblem`.
 - All server state uses TanStack Query. Invalidate the affected query keys after every mutation. Query keys are defined once per feature.
 - Never store balances, tokens, or auth state in `localStorage`, `sessionStorage`, IndexedDB, or a persisted store. Session state is derived from `GET /api/v1/auth/me` (or the S3-13 equivalent).
 
 ## Forms & Money
 
-- React Hook Form + Zod for every form.
+- React Hook Form + `zodResolver(<schema from @workspace/contracts>)` for every form that submits to the API. A form MAY `.extend()` a contract schema for UI-only fields; it MUST NOT loosen it (ADR 0009).
 - Money is a **string** validated as `/^(0|[1-9]\d{0,14})(\.\d{1,2})?$/` and sent as a string. Never `<input type="number">`, `parseFloat`, or `Number()` on money.
 - Display money with one shared formatter in `lib/` that takes the API's decimal string; do not do arithmetic in the browser.
 - Show field errors from `errors[]` and an RFC 9457 banner with `role="alert"` showing `detail`, `errorCode`, and `requestId`.

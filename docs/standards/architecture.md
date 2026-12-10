@@ -26,18 +26,19 @@ These principles are codified in [`.claude/rules/00-constitution.md`](../../.cla
 
 ```text
 src/apps/web (Vite + React 19, :8080)
-     │ imports types                 │ imports components
-     ▼                               ▼
-@workspace/api-types            @workspace/ui
-(openapi-typescript)            (shadcn / @base-ui/react)
-     ▲
-     │ generated from docs/ui-ux/openapi.yaml
-     │
-src/apps/api (NestJS 11, :3000)
+     │ imports types         │ imports schemas          │ imports components
+     ▼                       ▼                          ▼
+@workspace/api-types    @workspace/contracts       @workspace/ui
+(openapi-typescript)    (Zod 4, ADR 0009)          (shadcn / @base-ui/react)
+     ▲                       ▲
+     │ generated from        │ presentation/ only
+     │ docs/ui-ux/openapi.yaml
+     │                       │
+src/apps/api (NestJS 12, :3000) ── openapi:export ──► docs/ui-ux/openapi.yaml
      │ imports schemas and DB client
      ▼
 @workspace/database
-(PostgreSQL 16 schemas + migrations + seeds)
+(PostgreSQL 18 schemas + migrations + seeds)
 ```
 
 **Physical boundary enforcement:**
@@ -130,7 +131,7 @@ presentation → application/services → application/ports ← infrastructure
 - `domain/` imports only its own domain, `shared-kernel/domain/`, and `decimal.js`.
 - `application/services/` injects ports, never Drizzle clients.
 - `infrastructure/` implements ports and translates driver errors (SQLSTATE) into `DomainError`; it makes no business decisions.
-- `presentation/` is a thin HTTP adapter with class-validator DTOs, Swagger decorators, and response DTOs.
+- `presentation/` is a thin HTTP adapter: it binds Zod schemas from `@workspace/contracts` (`@Body({ schema })`, `@ApiResponse({ standardSchema })`) and maps them to commands and results. It is the only layer that imports `@workspace/contracts` ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
 - Business rules throw `DomainError`; only the HTTP layer throws `ProblemException` ([ADR 0002](../adr/0002-error-model-and-error-codes.md)).
 
 ### 3.4 Request lifecycle
@@ -143,7 +144,7 @@ HTTP request
   ├── 4. JwtAuthGuard & RolesGuard  ──► HttpOnly cookie, Redis session/JTI (15-min idle), RBAC
   ├── 5. CsrfGuard                  ──► double-submit token on unsafe methods
   ├── 6. IdempotencyInterceptor     ──► key format, RFC 8785 hash, replay of committed records
-  ├── 7. ValidationPipe             ──► class-validator DTOs, whitelist, forbidNonWhitelisted
+  ├── 7. StandardSchemaValidationPipe ──► Zod contract schemas; unknown keys rejected; 422 on failure
   ├── 8. Controller                 ──► extract headers/ETag, call one use case
   ├── 9. Use case + UnitOfWork      ──► one transaction: lock_timeout, ordered FOR UPDATE,
   │                                     balances, journal, idempotency row, outbox row

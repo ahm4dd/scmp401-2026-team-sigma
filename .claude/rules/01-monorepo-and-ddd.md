@@ -14,19 +14,24 @@ paths:
 | `src/apps/api`           | `api`                  | The only deployable backend; the only package that connects to PostgreSQL/Redis |
 | `src/apps/web`           | `web`                  | Customer/staff SPA                                                              |
 | `src/packages/database`  | `@workspace/database`  | Drizzle schemas, relations, migrations, seeds, role/grant migrations            |
+| `src/packages/contracts` | `@workspace/contracts` | Zod request/response schemas shared by API presentation and web (ADR 0009)      |
 | `src/packages/api-types` | `@workspace/api-types` | Types generated from `docs/ui-ux/openapi.yaml`; never hand-edited               |
 | `src/packages/ui`        | `@workspace/ui`        | shadcn/Base UI primitives; no business logic, no API calls                      |
 
 - Internal dependencies use `workspace:*`. Cross-package imports use the package name, never `../../../packages/...`.
+- External dependencies use `catalog:`; versions live only in the `pnpm-workspace.yaml` catalog (ADR 0008).
 - A dependency is declared in the package that imports it. The root `package.json` holds orchestration tooling only.
 
 Dependency direction (enforced by dependency-cruiser):
 
 ```text
 apps/web ──► @workspace/api-types ◄── generated from docs/ui-ux/openapi.yaml
-    └─────► @workspace/ui
+    ├─────► @workspace/ui
+    └─────► @workspace/contracts ◄── apps/api (presentation/ only)
 apps/api ──► @workspace/database
 ```
+
+`@workspace/contracts` depends only on `zod`. Inside `apps/api`, only `presentation/` may import it.
 
 `apps/web` MUST NOT import `@workspace/database`, `@nestjs/*`, `drizzle-orm`, or anything under `apps/api`.
 
@@ -127,7 +132,7 @@ Never admit: context-specific business rules, entities with business methods, mu
 
 ## Mechanical Enforcement (dependency-cruiser, S3-19)
 
-`src/apps/api/.dependency-cruiser.mjs` MUST include at least: `no-circular`; `no-cross-module` (except `application/ports/` and `domain/events/`); `app-no-modules`; `shared-kernel-no-modules`; `service-no-database-runtime` (type-only allowed); `presentation-no-database`; `domain-no-external-libs` with `decimal.js` as the **only** allowed npm package; and `schema-ownership` per ADR 0003 (each module's `infrastructure/` may import only its own `@workspace/database/<schema>` subpaths). `src/apps/web/.dependency-cruiser.mjs` MUST include `no-circular`, `no-cross-feature`, and `web-no-backend`.
+`src/apps/api/.dependency-cruiser.mjs` MUST include at least: `no-circular`; `no-cross-module` (except `application/ports/` and `domain/events/`); `app-no-modules`; `shared-kernel-no-modules`; `service-no-database-runtime` (type-only allowed); `presentation-no-database`; `domain-no-external-libs` with `decimal.js` as the **only** allowed npm package; `schema-ownership` per ADR 0003 (each module's `infrastructure/` may import only its own `@workspace/database/<schema>` subpaths); and `contracts-presentation-only` per ADR 0009 (`domain/` and `application/` MUST NOT import `@workspace/contracts` or `zod`). `src/apps/web/.dependency-cruiser.mjs` MUST include `no-circular`, `no-cross-feature`, and `web-no-backend`.
 
 ## Naming
 

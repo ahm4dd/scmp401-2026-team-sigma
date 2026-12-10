@@ -22,6 +22,7 @@
 - Subject line ≤ 72 characters, lowercase after the colon, no trailing period. `!` after the scope marks a breaking change.
 - CI checks every non-merge commit subject and the PR title with the same pattern.
 - Every PR into `develop` includes `Closes #<issue>` (CI checks the PR body), passes CI, and is approved by the ScrumMaster or a System Architect (`CODEOWNERS`).
+- GitHub auto-closes linked issues only when a PR merges into the default branch (`main`). After a PR merges into `develop`, its author closes the linked issue with a comment naming the PR.
 
 ## Test Strategy
 
@@ -72,7 +73,7 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 | `standards`   | JSON and Compose validity, root `oxfmt --check` (docs included), dependency audit (no critical)         |
 | `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body; PRs into `main` only from `develop`      |
 | `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists) |
-| `contract`    | `openapi.yaml` → `@workspace/api-types` drift check (once both exist)                                   |
+| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)      |
 | `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                    |
 
 CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.

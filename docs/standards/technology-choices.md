@@ -12,22 +12,24 @@ This document records **why** each major technology was selected and **why the a
 | Area         | Decision                                      | Primary reason                                                     |
 | :----------- | :-------------------------------------------- | :----------------------------------------------------------------- |
 | ORM          | **Drizzle ORM**                               | Typed SQL, native row locking, multi-schema, exact numeric strings |
-| Database     | **PostgreSQL 16, five schemas**               | ACID, `FOR UPDATE`, least-privilege schema roles, audit isolation  |
+| Database     | **PostgreSQL 18, five schemas**               | ACID, `FOR UPDATE`, least-privilege schema roles, audit isolation  |
 | Architecture | **Modular Monolith + Hexagonal + opt-in DDD** | Financial invariants protected without CRUD ceremony               |
 | Repository   | **Turborepo + pnpm, workspace under `/src`**  | Package boundaries, fast CI, Milestone 3 `/src` mandate            |
-| Backend      | **NestJS 11**                                 | Guards, interceptors, DI, Swagger, testability                     |
+| Backend      | **NestJS 12**                                 | Guards, interceptors, DI, Standard Schema validation, testability  |
 | Frontend     | **Vite + React 19 SPA**                       | SRS requires a REST SPA; no SSR/RSC requirement                    |
 | UI           | **shadcn/ui on Base UI**                      | Accessible primitives, owned source, WCAG 2.1 AA                   |
 | Server state | **TanStack Query**                            | Caching, invalidation, mutation lifecycle                          |
+| Validation   | **Zod 4 in `@workspace/contracts`**           | One schema for API validation, forms, and OpenAPI                  |
 | Forms        | **React Hook Form + Zod**                     | Typed validation, money-as-string discipline                       |
 | API contract | **OpenAPI committed + generated TS types**    | One source of truth, zero frontend drift                           |
+| API docs     | **Scalar**                                    | Readable reference rendered from the generated document            |
 | Errors       | **RFC 9457 Problem Details**                  | Machine-readable, standard, support-friendly                       |
 | Auth         | **HttpOnly cookie JWT + CSRF**                | XSS-resistant transport for a banking SPA                          |
 | Tests        | **Vitest + Supertest**                        | Fast, native TS/ESM, boilerplate baseline                          |
 | Lint/format  | **oxlint + oxfmt**                            | Millisecond feedback, low CI cost                                  |
 | Audit        | **Transactional outbox + SHA-256 chain**      | No lost events, tamper-evident retention                           |
 
-Major versions are pinned by the workspace manifests and exact resolutions live in `pnpm-lock.yaml`. Do not upgrade a major version without an ADR entry and a full regression run.
+Versions live in the `pnpm-workspace.yaml` catalog and exact resolutions in `pnpm-lock.yaml` ([ADR 0008](../adr/0008-runtime-and-dependency-baseline.md)). Do not upgrade a major version without updating ADR 0008 and running a full regression.
 
 ---
 
@@ -181,7 +183,7 @@ Major versions are pinned by the workspace manifests and exact resolutions live 
 
 **Context.** Backend and frontend are developed in parallel. Hand-written interfaces drift.
 
-**Decision.** Generate the OpenAPI document from NestJS Swagger, commit it to `docs/ui-ux/openapi.yaml`, and generate `@workspace/api-types` from that file with `openapi-typescript`.
+**Decision.** Generate the OpenAPI document with `@nestjs/swagger` from the Zod route schemas (ADR 0009), export it to `docs/ui-ux/openapi.yaml`, render it with Scalar in development, and generate `@workspace/api-types` from that file with `openapi-typescript`.
 
 **Why.**
 
@@ -215,21 +217,23 @@ Major versions are pinned by the workspace manifests and exact resolutions live 
 
 ---
 
-## 11. class-validator for DTOs, Zod for Frontend and Env
+## 11. Zod Everywhere: API, Forms, Configuration
 
-**Context.** NestJS Swagger integrates naturally with class-validator decorators. The frontend needs lightweight client-side schemas.
+> Superseded the original "class-validator for DTOs, Zod for frontend" decision. Full record: [ADR 0009](../adr/0009-zod-contracts-and-openapi.md).
 
-**Decision.** Use class-validator + class-transformer for API DTOs and Swagger metadata; use Zod for React forms and environment validation.
+**Context.** NestJS 12 validates and documents routes from any Standard Schema library natively. Keeping class-validator on the server and Zod in the browser would define every shape twice, and `class-transformer` has not been released since 2021.
+
+**Decision.** Request and response schemas are Zod schemas in `@workspace/contracts`. The API binds them with `@Body({ schema })` and `StandardSchemaValidationPipe`; `@nestjs/swagger` turns them into OpenAPI; React Hook Form uses the same schemas through `zodResolver`; `@nestjs/config` and the web `config/env.ts` validate environment variables with Zod.
 
 **Why.**
 
-- class-validator decorators generate OpenAPI schemas cleanly.
-- Nest's `ValidationPipe` gives consistent `422` errors and whitelisting.
-- Zod is ergonomic in React and can validate `import.meta.env` at startup.
+- One definition per shape: the browser, the server, the docs, and the generated types cannot disagree.
+- `z.strictObject` rejects unknown keys; response schemas strip internal fields.
+- No decorator metadata or reflection for validation.
 
-**Rejected alternative.** Using Zod only for DTOs weakens Swagger generation and requires custom pipes. Using class-validator in React adds decorator overhead and poor form ergonomics.
+**Rejected alternative.** `nestjs-zod` (redundant on NestJS 12 and limited to `@nestjs/swagger` 11), class-validator DTOs (duplication, stale transformer), and contract-first routers such as ts-rest (would replace the controller architecture).
 
-**Consequences.** Validation rules exist in two places for some forms. Keep server validation authoritative; client validation is a UX aid.
+**Consequences.** Server validation stays authoritative; the browser runs the same rules for UX. Schemas live in a package both apps depend on, so contract changes are reviewed in one place.
 
 ---
 
@@ -302,3 +306,5 @@ Decisions refined since this baseline:
 - Outbox worker: database polling, not BullMQ (refines §13) — [ADR 0005](../adr/0005-outbox-worker-and-audit-hash-chain.md)
 - Money arithmetic — [ADR 0006](../adr/0006-money-arithmetic.md)
 - Concurrency control for ledger writes — [ADR 0007](../adr/0007-concurrency-control-for-ledger-writes.md)
+- Runtime and dependency version baseline (Node 26, pnpm 12, NestJS 12, PostgreSQL 18) — [ADR 0008](../adr/0008-runtime-and-dependency-baseline.md)
+- Zod contracts, Standard Schema validation, OpenAPI, and Scalar (supersedes §11) — [ADR 0009](../adr/0009-zod-contracts-and-openapi.md)
