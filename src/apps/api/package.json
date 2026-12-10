@@ -13,9 +13,9 @@
     "format:check": "oxfmt --check src vitest.config.mts vitest.e2e.config.mts .dependency-cruiser.mjs oxlint.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
-    "test:e2e": "vitest run --config vitest.e2e.config.mts",
+    "test:e2e": "pnpm --filter api^... build && vitest run --config vitest.e2e.config.mts",
     "deps": "depcruise src --config .dependency-cruiser.mjs",
-    "openapi:export": "nest build -b swc && node dist/openapi-export.js"
+    "openapi:export": "pnpm --filter api^... build && nest build -b swc && node dist/openapi-export.js"
   },
   "dependencies": {
     "@nestjs/common": "catalog:",
