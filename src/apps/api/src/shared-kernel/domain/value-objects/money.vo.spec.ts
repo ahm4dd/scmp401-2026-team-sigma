@@ -84,4 +84,88 @@ describe('money value object (DR-1, ADR 0006)', () => {
     expect(() => Money.fromDb('not-a-number')).toThrowError(TypeError)
     expect(() => hundred.dividedBy('0')).toThrowError(RangeError)
   })
+
+  it('normalizes negative zero to positive 0.0000 across toDb, toJSON, toString, and roundToStorage (F20)', () => {
+    const tinyNegative = Money.fromDb('-0.00001')
+    expect(tinyNegative.isNegative()).toBe(true)
+    expect(tinyNegative.toDb()).toBe('0.0000')
+    expect(tinyNegative.toJSON()).toBe('0.0000')
+    expect(tinyNegative.toString()).toBe('0.0000')
+
+    const rounded = tinyNegative.roundToStorage()
+    expect(rounded.isZero()).toBe(true)
+    expect(rounded.isNegative()).toBe(false)
+    expect(rounded.toDb()).toBe('0.0000')
+
+    // -0.00005 rounds to even (0.0000), never -0.0000
+    const halfEvenToZero = Money.fromDb('-0.00005')
+    expect(halfEvenToZero.toDb()).toBe('0.0000')
+    expect(halfEvenToZero.roundToStorage().isNegative()).toBe(false)
+
+    // Explicit -0.0000 and negated zero stay positive zero
+    const negativeZero = Money.fromDb('-0.0000')
+    expect(negativeZero.isZero()).toBe(true)
+    expect(negativeZero.isNegative()).toBe(false)
+    expect(negativeZero.toDb()).toBe('0.0000')
+
+    const negatedZero = Money.zero().negate()
+    expect(negatedZero.isZero()).toBe(true)
+    expect(negatedZero.isNegative()).toBe(false)
+    expect(negatedZero.toDb()).toBe('0.0000')
+  })
+
+  it('accepts scientific notation and >15 integer digits in fromDb while rejecting invalid values (F20)', () => {
+    expect(Money.fromDb('1e-4').toDb()).toBe('0.0001')
+    expect(Money.fromDb('1.5E+2').toDb()).toBe('150.0000')
+    expect(Money.fromDb('-2.5e-6').toDb()).toBe('0.0000')
+    expect(Money.fromDb('0E-4').toDb()).toBe('0.0000')
+    expect(Money.fromDb('+1.25e3').toDb()).toBe('1250.0000')
+    expect(Money.fromDb('.5').toDb()).toBe('0.5000')
+
+    // >15 integer digits (e.g. PostgreSQL SUM() across large portfolios)
+    expect(Money.fromDb('123456789012345678.9012').toDb()).toBe('123456789012345678.9012')
+    expect(Money.fromDb('1234567890123456789012.3456').toDb()).toBe('1234567890123456789012.3456')
+    expect(Money.fromDb('-12345678901234567890.0001').toDb()).toBe('-12345678901234567890.0001')
+
+    for (const invalid of [
+      '',
+      '   ',
+      ' 10.00 ',
+      'NaN',
+      'Infinity',
+      '-Infinity',
+      '1e',
+      '1.2.3',
+      '100abc',
+      '.',
+      'e5',
+      '1e90000000000000000',
+    ]) {
+      expect(() => Money.fromDb(invalid)).toThrowError(TypeError)
+    }
+  })
+
+  it('supports negate, abs, Money.max, and Money.min (F20)', () => {
+    const neg = Money.fromDb('-250.5000')
+    const pos = Money.fromDb('250.5000')
+    const zero = Money.zero()
+
+    expect(neg.negate().toDb()).toBe('250.5000')
+    expect(pos.negate().toDb()).toBe('-250.5000')
+    expect(zero.negate().toDb()).toBe('0.0000')
+
+    expect(neg.abs().toDb()).toBe('250.5000')
+    expect(pos.abs().toDb()).toBe('250.5000')
+    expect(zero.abs().toDb()).toBe('0.0000')
+
+    expect(Money.max(neg, pos).toDb()).toBe('250.5000')
+    expect(Money.max(pos, neg).toDb()).toBe('250.5000')
+    expect(Money.max(zero, neg).toDb()).toBe('0.0000')
+    expect(Money.max(pos, Money.fromDb('250.5000')).toDb()).toBe('250.5000')
+
+    expect(Money.min(neg, pos).toDb()).toBe('-250.5000')
+    expect(Money.min(pos, neg).toDb()).toBe('-250.5000')
+    expect(Money.min(zero, pos).toDb()).toBe('0.0000')
+    expect(Money.min(neg, Money.fromDb('-250.5000')).toDb()).toBe('-250.5000')
+  })
 })

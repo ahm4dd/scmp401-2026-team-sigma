@@ -68,6 +68,7 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
         tenureScore: 10,
       }),
       evaluatedAt: new Date('2026-10-01T00:00:00.000Z'),
+      eventId: globalThis.crypto.randomUUID(),
     })
     await repository.save(initialProfile)
 

@@ -11,13 +11,18 @@ import type { ErrorCodeValue } from '@/shared-kernel/domain/errors/error-code.js
 const D = Decimal.clone({ precision: 34, rounding: Decimal.ROUND_HALF_EVEN })
 
 const AMOUNT_INPUT = /^(0|[1-9]\d{0,14})(\.\d{1,2})?$/u
-const DB_DECIMAL_PATTERN = /^-?(0|[1-9]\d{0,14})(\.\d{1,4})?$/u
+/**
+ * Accepts finite decimal strings returned by PostgreSQL numeric columns and aggregates (e.g. SUM),
+ * including >15 integer digits, arbitrary scale, and scientific/exponent notation (`1e-4`, `1.5E+2`).
+ */
+const DB_DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u
 
 export class Money {
   readonly #value: Decimal
 
   private constructor(value: Decimal) {
-    this.#value = value
+    // Canonicalize negative zero (-0) to positive zero so comparisons, negation, and formatting stay clean.
+    this.#value = value.isZero() ? new D('0') : value
   }
 
   static zero(): Money {
@@ -25,13 +30,17 @@ export class Money {
   }
 
   /**
-   * Constructs Money from a trusted PostgreSQL numeric(19,4) string.
+   * Constructs Money from a trusted PostgreSQL numeric string (column or aggregate result).
    */
   static fromDb(value: string): Money {
     if (!DB_DECIMAL_PATTERN.test(value)) {
       throw new TypeError(`Invalid database money string: ${value}`)
     }
-    return new Money(new D(value))
+    const parsed = new D(value)
+    if (!parsed.isFinite()) {
+      throw new TypeError(`Non-finite database money string: ${value}`)
+    }
+    return new Money(parsed)
   }
 
   /**
@@ -55,6 +64,22 @@ export class Money {
 
   minus(other: Money): Money {
     return new Money(this.#value.minus(other.#value))
+  }
+
+  negate(): Money {
+    return new Money(this.#value.negated())
+  }
+
+  abs(): Money {
+    return new Money(this.#value.abs())
+  }
+
+  static max(a: Money, b: Money): Money {
+    return a.#value.gte(b.#value) ? a : b
+  }
+
+  static min(a: Money, b: Money): Money {
+    return a.#value.lte(b.#value) ? a : b
   }
 
   /**
@@ -112,7 +137,8 @@ export class Money {
   }
 
   toDb(): string {
-    return this.#value.toFixed(4, Decimal.ROUND_HALF_EVEN)
+    const rounded = this.#value.toDecimalPlaces(4, Decimal.ROUND_HALF_EVEN)
+    return (rounded.isZero() ? new D('0') : rounded).toFixed(4)
   }
 
   toJSON(): string {

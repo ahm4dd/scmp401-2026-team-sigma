@@ -14,12 +14,19 @@ import type {
   BillingCycleEvaluated,
   BillingCycleEvaluationOutcome,
 } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import type { IdGenerator } from '@/shared-kernel/domain/id-generator.js'
 
 const PROFILE_ID = 'a1111111-1111-4111-8111-111111111111'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const ACCOUNT_ID = '550e8400-e29b-41d4-a716-446655440000'
 const SAVINGS_ACCOUNT_ID = '660e8400-e29b-41d4-a716-446655440001'
+const EVENT_ID_1 = 'e1111111-1111-4111-8111-111111111111'
+const EVENT_ID_2 = 'e2222222-2222-4222-8222-222222222222'
 const BASE_DATE = new Date('2026-12-01T00:00:00.000Z')
+
+const fixedIdGenerator = (eventId = EVENT_ID_2): IdGenerator => ({
+  nextId: () => eventId,
+})
 
 function buildProfile(scoreInput: {
   kycScore: number
@@ -71,11 +78,13 @@ const evaluate = (
   profile: RiskProfileAggregate,
   cycle: string,
   accounts: ReturnType<typeof overdrawn>[],
+  idGenerator: IdGenerator = fixedIdGenerator(),
 ) =>
   profile.evaluateBillingCycle({
     billingCycle: BillingCycle.parse(cycle),
     accounts,
     evaluatedAt: new Date(`${cycle}-28T23:59:59.000Z`),
+    idGenerator,
   })
 
 const expectEvaluated = (outcome: BillingCycleEvaluationOutcome): BillingCycleEvaluated => {
@@ -99,6 +108,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
         userId: USER_ID,
         trustScore,
         evaluatedAt: BASE_DATE,
+        eventId: EVENT_ID_1,
       })
 
       expect(profile.id).toBe(PROFILE_ID)
@@ -115,19 +125,12 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(events).toHaveLength(1)
       expect(events[0]).toBeInstanceOf(RiskEvaluatedEvent)
       const evaluated = events[0] as RiskEvaluatedEvent
+      expect(evaluated.eventId).toBe(EVENT_ID_1)
+      expect(evaluated.occurredAt).toBe(BASE_DATE)
       expect(evaluated.riskProfileId).toBe(PROFILE_ID)
       expect(evaluated.trustScore).toBe(88)
       expect(evaluated.riskTier).toBe(RiskTier.LOW)
       expect(evaluated.probabilityOfDefault).toBe('0.0200')
-
-      const withDefaultDate = RiskProfileAggregate.create({
-        id: PROFILE_ID,
-        userId: USER_ID,
-        trustScore,
-      })
-      expect(withDefaultDate.evaluatedAt).toBeInstanceOf(Date)
-      withDefaultDate.recalculateTrustScore({ kycScore: 30, creditScore: 20, tenureScore: 10 })
-      expect(withDefaultDate.version).toBe(2)
     })
 
     it('reconstitutes without emitting domain events and rejects invalid ids/counters', () => {
@@ -198,9 +201,14 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(result.trustScore).toBe(75)
       expect(result.riskTier).toBe(RiskTier.LOW)
       expect(result.overdraftLimit.toDb()).toBe('500.0000')
-      expect(result.minBalanceFloor.toDb()).toBe('0.0000')
-      expect(result.interestRate).toBe('0.0000')
       expect(result.overdraftSuspended).toBe(false)
+      expect(Object.keys(result).toSorted()).toEqual([
+        'eligible',
+        'overdraftLimit',
+        'overdraftSuspended',
+        'riskTier',
+        'trustScore',
+      ])
     })
 
     it('assigns $200 overdraft for MEDIUM tier (50 <= T < 75) verified Current account', () => {
@@ -281,15 +289,14 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       })
       expect(exactFloor.eligible).toBe(true)
       expect(exactFloor.overdraftLimit.toDb()).toBe('0.0000')
-      expect(exactFloor.minBalanceFloor.toDb()).toBe('100.0000')
-      expect(exactFloor.interestRate).toBe('0.0250')
+      expect(exactFloor.overdraftSuspended).toBe(false)
 
       const preCheck = highRisk.evaluateAccountEligibility({
         accountType: 'SAVINGS',
         kycVerified: false,
       })
       expect(preCheck.eligible).toBe(true)
-      expect(preCheck.minBalanceFloor.toDb()).toBe('100.0000')
+      expect(preCheck.overdraftLimit.toDb()).toBe('0.0000')
     })
 
     it('caps Current overdraft limit at $0.0000 when overdraftSuspended is true', () => {
@@ -338,6 +345,8 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(cycle2Events).toHaveLength(1)
       expect(cycle2Events[0]).toBeInstanceOf(OverdraftSuspendedEvent)
       const suspendedEvent = cycle2Events[0] as OverdraftSuspendedEvent
+      expect(suspendedEvent.eventId).toBe(EVENT_ID_2)
+      expect(suspendedEvent.occurredAt).toEqual(new Date('2026-11-28T23:59:59.000Z'))
       expect(suspendedEvent.riskProfileId).toBe(PROFILE_ID)
       expect(suspendedEvent.userId).toBe(USER_ID)
       expect(suspendedEvent.billingCycle).toBe('2026-11')
@@ -502,6 +511,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       profile.recalculateTrustScore(
         { kycScore: 30, creditScore: 20, tenureScore: 10, suspiciousLockoutCount: 2 },
         nextDate,
+        EVENT_ID_2,
       )
 
       expect(profile.trustScore.score).toBe(40)
@@ -510,6 +520,9 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(profile.evaluatedAt).toBe(nextDate)
       expect(profile.getDomainEvents()).toHaveLength(1)
       expect(profile.getDomainEvents()[0]).toBeInstanceOf(RiskEvaluatedEvent)
+      const recalculatedEvent = profile.getDomainEvents()[0] as RiskEvaluatedEvent
+      expect(recalculatedEvent.eventId).toBe(EVENT_ID_2)
+      expect(recalculatedEvent.occurredAt).toBe(nextDate)
     })
   })
 })

@@ -6,6 +6,8 @@ import { RISK_UNIT_OF_WORK_TOKEN } from '@/modules/risk/application/ports/risk-u
 import { toRiskOutboxMessages } from '@/modules/risk/application/services/risk-outbox.mapper.js'
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { RiskMetrics } from '@/modules/risk/domain/value-objects/risk-metrics.vo.js'
+import { CLOCK_PORT_TOKEN } from '@/shared-kernel/application/ports/clock.port.js'
+import { ID_GENERATOR_PORT_TOKEN } from '@/shared-kernel/application/ports/id-generator.port.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
@@ -25,6 +27,8 @@ import type {
 } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import type { RiskUnitOfWorkPort } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
 import type { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
+import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
 const DEFAULT_OPENING_TRIGGER_REASON = 'ACCOUNT_OPENING'
@@ -82,6 +86,10 @@ export class RiskEvaluationService implements RiskEvaluationPort {
     private readonly unitOfWork: RiskUnitOfWorkPort,
     @Inject(OUTBOX_WRITER_PORT_TOKEN)
     private readonly outbox: OutboxWriterPort,
+    @Inject(CLOCK_PORT_TOKEN)
+    private readonly clock: ClockPort,
+    @Inject(ID_GENERATOR_PORT_TOKEN)
+    private readonly idGenerator: IdGeneratorPort,
   ) {}
 
   async evaluateAccountOpening(
@@ -99,7 +107,7 @@ export class RiskEvaluationService implements RiskEvaluationPort {
       openingDeposit: command.openingDeposit,
     })
 
-    const evaluatedAt = command.evaluatedAt ?? new Date()
+    const evaluatedAt = command.evaluatedAt ?? this.clock.now()
     await this.repository.recordEvaluation({
       riskProfileId: profile.id,
       userId: profile.userId,
@@ -132,7 +140,7 @@ export class RiskEvaluationService implements RiskEvaluationPort {
   ): Promise<BillingCycleRiskResult> {
     const billingCycle = BillingCycle.parse(command.billingCycle)
     assertRequestId(command.requestId)
-    const evaluatedAt = command.evaluatedAt ?? new Date()
+    const evaluatedAt = command.evaluatedAt ?? this.clock.now()
 
     return this.unitOfWork.run(async (tx) => {
       const profile = await this.repository.findByUserIdForUpdate(tx, command.userId)
@@ -145,6 +153,7 @@ export class RiskEvaluationService implements RiskEvaluationPort {
         billingCycle,
         accounts: command.accounts,
         evaluatedAt,
+        idGenerator: this.idGenerator,
       })
 
       if (outcome.status === 'ALREADY_EVALUATED') {

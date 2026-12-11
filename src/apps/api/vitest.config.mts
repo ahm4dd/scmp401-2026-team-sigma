@@ -29,11 +29,27 @@ export default defineConfig({
         'src/__tests__/**',
       ],
       thresholds: {
+        'src/shared-kernel/**': {
+          lines: 85,
+          branches: 85,
+        },
+        'src/shared-kernel/domain/**': {
+          lines: 85,
+          branches: 85,
+        },
+        'src/modules/**': {
+          lines: 85,
+          branches: 85,
+        },
         'src/modules/**/domain/**': {
           lines: 85,
           branches: 85,
         },
         'src/modules/**/application/**': {
+          lines: 85,
+          branches: 85,
+        },
+        'src/modules/outbox/**': {
           lines: 85,
           branches: 85,
         },
