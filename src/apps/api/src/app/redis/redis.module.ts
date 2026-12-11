@@ -14,7 +14,7 @@ import type { OnModuleDestroy } from '@nestjs/common'
       provide: REDIS_TOKEN,
       inject: [ConfigService],
       useFactory: (configService: ConfigService<Env, true>): Redis | null => {
-        if (process.env['SKIP_INFRA'] === 'true') {
+        if (configService.get('SKIP_INFRA', { infer: true })) {
           return null
         }
         const redisUrl = configService.get('REDIS_URL', { infer: true })

@@ -2,13 +2,17 @@ import { Body, Controller, Module, Post } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { moneyAmountInputSchema } from '@workspace/contracts/common'
 import request from 'supertest'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { AppModule } from '@/app/app.module.js'
+import { DB_POOL_TOKEN } from '@/app/database/database.tokens.js'
+import { REDIS_TOKEN } from '@/app/redis/redis.tokens.js'
 import { configureApp } from '@/create-app.js'
 
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { Redis } from 'ioredis'
+import type { Pool } from 'pg'
 
 const probeBodySchema = z.strictObject({
   amount: moneyAmountInputSchema,
@@ -30,8 +34,9 @@ class TestScaffoldModule {}
 
 const expectedDbStatus = process.env['DATABASE_URL'] ? 'up' : 'unconfigured'
 const expectedRedisStatus = process.env['REDIS_URL'] ? 'up' : 'unconfigured'
+const hasFullInfra = Boolean(process.env['DATABASE_URL'] && process.env['REDIS_URL'])
 
-describe('api scaffold smoke & adr 0009 verification', () => {
+describe('api scaffold smoke, readiness probes & adr 0009 verification', () => {
   let app: NestExpressApplication
 
   beforeAll(async () => {
@@ -50,7 +55,7 @@ describe('api scaffold smoke & adr 0009 verification', () => {
     }
   })
 
-  it('serves GET /health outside /api/v1 with X-Request-Id and dependency checks', async () => {
+  it('serves GET /health liveness outside /api/v1 with X-Request-Id and dependency checks', async () => {
     const res = await request(app.getHttpServer()).get('/health').expect(200)
 
     expect(res.headers['x-request-id']).toMatch(/^req_/u)
@@ -59,6 +64,36 @@ describe('api scaffold smoke & adr 0009 verification', () => {
     expect(res.body.checks.database).toBe(expectedDbStatus)
     expect(res.body.checks.redis).toBe(expectedRedisStatus)
   })
+
+  it.runIf(hasFullInfra)(
+    'serves 200 on GET /health/ready outside /api/v1 via @nestjs/terminus when infra is up',
+    async () => {
+      const res = await request(app.getHttpServer()).get('/health/ready').expect(200)
+
+      expect(res.headers['x-request-id']).toMatch(/^req_/u)
+      expect(res.body).toMatchObject({
+        status: 'ok',
+        info: {
+          database: { status: 'up' },
+          redis: { status: 'up' },
+        },
+        details: {
+          database: { status: 'up' },
+          redis: { status: 'up' },
+        },
+      })
+    },
+  )
+
+  it.runIf(!hasFullInfra)(
+    'serves 503 on GET /health/ready outside /api/v1 when infra is unconfigured',
+    async () => {
+      const res = await request(app.getHttpServer()).get('/health/ready').expect(503)
+
+      expect(res.headers['x-request-id']).toMatch(/^req_/u)
+      expect(res.body.status).toBe('error')
+    },
+  )
 
   it('formats unknown routes as RFC 9457 404 ERR_NOT_FOUND', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/nonexistent').expect(404)
@@ -93,11 +128,135 @@ describe('api scaffold smoke & adr 0009 verification', () => {
 
     expect(res.body.openapi).toBeDefined()
     expect(res.body.paths['/health']).toBeDefined()
+    expect(res.body.paths['/health/ready']).toBeDefined()
 
     const healthSchema =
       res.body.paths['/health'].get.responses['200'].content['application/json'].schema
     const serialized = JSON.stringify(healthSchema)
     expect(serialized).toContain('Operational health check response payload.')
     expect(serialized).toContain('2026-12-10T18:30:00.000Z')
+  })
+})
+
+describe('readiness probe fail-closed 503 behavior (@nestjs/terminus, F12)', () => {
+  it('returns 503 on GET /health/ready when PostgreSQL is unconfigured or down', async () => {
+    const unconfiguredRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(DB_POOL_TOKEN)
+      .useValue(null)
+      .compile()
+
+    const unconfiguredApp = unconfiguredRef.createNestApplication<NestExpressApplication>()
+    configureApp(unconfiguredApp)
+    await unconfiguredApp.init()
+
+    try {
+      const res = await request(unconfiguredApp.getHttpServer()).get('/health/ready').expect(503)
+
+      expect(res.headers['x-request-id']).toMatch(/^req_/u)
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.body).toMatchObject({
+        status: 'error',
+        error: {
+          database: { status: 'down', reason: 'unconfigured' },
+        },
+      })
+      // Liveness stays 200 even when readiness is 503
+      await request(unconfiguredApp.getHttpServer()).get('/health').expect(200)
+    } finally {
+      await unconfiguredApp.close()
+    }
+
+    const failingPool = {
+      query: vi.fn().mockRejectedValue(new Error('pg failure: internal_secret')),
+      end: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Pool
+
+    const downRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(DB_POOL_TOKEN)
+      .useValue(failingPool)
+      .compile()
+
+    const downApp = downRef.createNestApplication<NestExpressApplication>()
+    configureApp(downApp)
+    await downApp.init()
+
+    try {
+      const res = await request(downApp.getHttpServer()).get('/health/ready').expect(503)
+
+      expect(res.body).toMatchObject({
+        status: 'error',
+        error: {
+          database: { status: 'down', reason: 'unreachable' },
+        },
+      })
+      expect(JSON.stringify(res.body)).not.toContain('internal_secret')
+    } finally {
+      await downApp.close()
+    }
+  })
+
+  it('returns 503 on GET /health/ready when Redis is unconfigured or down', async () => {
+    const unconfiguredRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(REDIS_TOKEN)
+      .useValue(null)
+      .compile()
+
+    const unconfiguredApp = unconfiguredRef.createNestApplication<NestExpressApplication>()
+    configureApp(unconfiguredApp)
+    await unconfiguredApp.init()
+
+    try {
+      const res = await request(unconfiguredApp.getHttpServer()).get('/health/ready').expect(503)
+
+      expect(res.headers['x-request-id']).toMatch(/^req_/u)
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.body).toMatchObject({
+        status: 'error',
+        error: {
+          redis: { status: 'down', reason: 'unconfigured' },
+        },
+      })
+    } finally {
+      await unconfiguredApp.close()
+    }
+
+    const failingRedis = {
+      status: 'ready',
+      ping: vi.fn().mockRejectedValue(new Error('redis down: internal_password')),
+      disconnect: vi.fn(),
+    } as unknown as Redis
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(REDIS_TOKEN)
+      .useValue(failingRedis)
+      .compile()
+
+    const degradedApp = moduleRef.createNestApplication<NestExpressApplication>()
+    configureApp(degradedApp)
+    await degradedApp.init()
+
+    try {
+      const res = await request(degradedApp.getHttpServer()).get('/health/ready').expect(503)
+
+      expect(res.headers['x-request-id']).toMatch(/^req_/u)
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.body).toMatchObject({
+        status: 'error',
+        error: {
+          redis: { status: 'down', reason: 'unreachable' },
+        },
+      })
+      expect(JSON.stringify(res.body)).not.toContain('internal_password')
+    } finally {
+      await degradedApp.close()
+    }
   })
 })

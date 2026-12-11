@@ -4,13 +4,40 @@ import { envSchema } from './env.schema.js'
 
 const APP_URL = 'postgres://sigma_app_login:app-pw@localhost:5432/sigma_bank'
 const MIGRATOR_URL = 'postgres://sigma_migrator_login:migrator-pw@localhost:5432/sigma_bank'
+const REDIS_URL = 'redis://localhost:6379'
+
+// Valid base64 decoding to 32 random-looking bytes (non-placeholder)
+const REAL_MFA_KEY = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8').toString('base64')
+// Valid base64 decoding to 32 bytes starting with "replace-with-" (.env.example dev placeholder)
+const PLACEHOLDER_MFA_KEY = Buffer.from('replace-with-32-byte-dev-mfa-key', 'utf8').toString(
+  'base64',
+)
+
+const VALID_DEV_ENV = {
+  NODE_ENV: 'development',
+  DATABASE_URL: APP_URL,
+  MIGRATOR_DATABASE_URL: MIGRATOR_URL,
+  REDIS_URL,
+  JWT_SECRET: 'replace-with-at-least-32-random-characters',
+  COOKIE_SECRET: 'replace-with-at-least-32-random-characters',
+  MFA_ENCRYPTION_KEY: PLACEHOLDER_MFA_KEY,
+  BACKUP_CODE_PEPPER: 'replace-with-at-least-32-random-characters',
+} as const
+
+const VALID_PROD_ENV = {
+  NODE_ENV: 'production',
+  DATABASE_URL: APP_URL,
+  MIGRATOR_DATABASE_URL: MIGRATOR_URL,
+  REDIS_URL: 'rediss://redis.internal:6380',
+  JWT_SECRET: 'prod-jwt-secret-with-more-than-32-random-chars-01',
+  COOKIE_SECRET: 'prod-cookie-secret-with-more-than-32-random-chars-02',
+  MFA_ENCRYPTION_KEY: REAL_MFA_KEY,
+  BACKUP_CODE_PEPPER: 'prod-backup-pepper-with-more-than-32-random-chars-03',
+} as const
 
 describe('env schema database connection strings (ADR 0003)', () => {
   it('accepts an app-role DATABASE_URL next to a separate MIGRATOR_DATABASE_URL', () => {
-    const result = envSchema.safeParse({
-      DATABASE_URL: APP_URL,
-      MIGRATOR_DATABASE_URL: MIGRATOR_URL,
-    })
+    const result = envSchema.safeParse(VALID_DEV_ENV)
 
     expect(result.success).toBe(true)
     expect(result.data?.DATABASE_URL).toBe(APP_URL)
@@ -19,45 +46,237 @@ describe('env schema database connection strings (ADR 0003)', () => {
   it('accepts the postgresql:// scheme', () => {
     const url = APP_URL.replace('postgres://', 'postgresql://')
 
-    expect(envSchema.safeParse({ DATABASE_URL: url }).success).toBe(true)
+    expect(envSchema.safeParse({ ...VALID_DEV_ENV, DATABASE_URL: url }).success).toBe(true)
   })
 
-  it('treats a blank DATABASE_URL as unconfigured', () => {
-    const result = envSchema.safeParse({ DATABASE_URL: '  ' })
+  it('treats a blank DATABASE_URL as unconfigured in test mode', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test', DATABASE_URL: '  ' })
 
     expect(result.success).toBe(true)
     expect(result.data?.DATABASE_URL).toBeUndefined()
   })
 
   it('rejects a DATABASE_URL that is not a PostgreSQL URL', () => {
-    const result = envSchema.safeParse({ DATABASE_URL: 'mysql://sigma_app_login:pw@localhost/db' })
+    const result = envSchema.safeParse({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'mysql://sigma_app_login:pw@localhost/db',
+    })
+
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects a REDIS_URL that does not use redis:// or rediss://', () => {
+    const result = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      REDIS_URL: 'http://localhost:6379',
+    })
 
     expect(result.success).toBe(false)
   })
 
   it('rejects a DATABASE_URL that connects as the migrator login role', () => {
     const result = envSchema.safeParse({
+      ...VALID_DEV_ENV,
       DATABASE_URL: MIGRATOR_URL,
       MIGRATOR_DATABASE_URL: MIGRATOR_URL,
     })
 
     expect(result.success).toBe(false)
-    expect(result.error?.issues).toEqual([
+    expect(result.error?.issues).toContainEqual(
       expect.objectContaining({
         path: ['DATABASE_URL'],
         message: 'DATABASE_URL must not use the MIGRATOR_DATABASE_URL role (ADR 0003).',
       }),
-    ])
+    )
   })
 
   it('compares roles case-sensitively after URL decoding', () => {
     const encodedMigrator = MIGRATOR_URL.replace('sigma_migrator_login', 'sigma%5Fmigrator%5Flogin')
 
     const result = envSchema.safeParse({
+      ...VALID_DEV_ENV,
       DATABASE_URL: encodedMigrator,
       MIGRATOR_DATABASE_URL: MIGRATOR_URL,
     })
 
     expect(result.success).toBe(false)
+  })
+})
+
+describe('env schema fail-closed runtime config & secrets (F12)', () => {
+  it.each([
+    'DATABASE_URL',
+    'REDIS_URL',
+    'JWT_SECRET',
+    'COOKIE_SECRET',
+    'MFA_ENCRYPTION_KEY',
+    'BACKUP_CODE_PEPPER',
+  ] as const)('requires %s in development mode when not exporting OpenAPI', (missingKey) => {
+    const env = { ...VALID_DEV_ENV, [missingKey]: undefined }
+
+    const result = envSchema.safeParse(env)
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: [missingKey],
+      }),
+    )
+  })
+
+  it.each([
+    'DATABASE_URL',
+    'REDIS_URL',
+    'JWT_SECRET',
+    'COOKIE_SECRET',
+    'MFA_ENCRYPTION_KEY',
+    'BACKUP_CODE_PEPPER',
+  ] as const)('requires %s in production mode', (missingKey) => {
+    const env = { ...VALID_PROD_ENV, [missingKey]: undefined }
+
+    const result = envSchema.safeParse(env)
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: [missingKey],
+      }),
+    )
+  })
+
+  it('accepts a complete production configuration with real secrets', () => {
+    const result = envSchema.safeParse(VALID_PROD_ENV)
+
+    expect(result.success).toBe(true)
+    expect(result.data?.SKIP_INFRA).toBe(false)
+    expect(result.data?.OPENAPI_EXPORT).toBe(false)
+  })
+
+  it('allows omitting infra and secrets in NODE_ENV=test', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test' })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.SKIP_INFRA).toBe(false)
+  })
+
+  it('allows SKIP_INFRA=true in NODE_ENV=test', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test', SKIP_INFRA: 'true' })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.SKIP_INFRA).toBe(true)
+  })
+
+  it('allows SKIP_INFRA=true with OPENAPI_EXPORT=true in development without infra or secrets', () => {
+    const result = envSchema.safeParse({
+      NODE_ENV: 'development',
+      OPENAPI_EXPORT: 'true',
+      SKIP_INFRA: 'true',
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.OPENAPI_EXPORT).toBe(true)
+    expect(result.data?.SKIP_INFRA).toBe(true)
+  })
+
+  it('rejects SKIP_INFRA=true in development when OPENAPI_EXPORT is false', () => {
+    const result = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      SKIP_INFRA: 'true',
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['SKIP_INFRA'],
+      }),
+    )
+  })
+
+  it('rejects SKIP_INFRA=true and OPENAPI_EXPORT=true in production', () => {
+    const result = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      OPENAPI_EXPORT: 'true',
+      SKIP_INFRA: 'true',
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['OPENAPI_EXPORT'],
+      }),
+    )
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['SKIP_INFRA'],
+      }),
+    )
+  })
+
+  it('rejects invalid boolean strings for SKIP_INFRA', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test', SKIP_INFRA: 'yes' })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['SKIP_INFRA'],
+      }),
+    )
+  })
+
+  it.each(['JWT_SECRET', 'COOKIE_SECRET', 'BACKUP_CODE_PEPPER'] as const)(
+    'rejects %s shorter than 32 characters',
+    (field) => {
+      const result = envSchema.safeParse({
+        ...VALID_DEV_ENV,
+        [field]: 'short-secret-only-31-characters',
+      })
+
+      expect(result.success).toBe(false)
+      expect(result.error?.issues).toContainEqual(
+        expect.objectContaining({
+          path: [field],
+        }),
+      )
+    },
+  )
+
+  it.each([
+    ['raw placeholder text', 'replace-with-a-32-byte-base64-key'],
+    ['16-byte base64', Buffer.alloc(16, 1).toString('base64')],
+    ['31-byte base64', Buffer.alloc(31, 1).toString('base64')],
+    ['33-byte base64', Buffer.alloc(33, 1).toString('base64')],
+    ['non-base64 characters', '!' + REAL_MFA_KEY.slice(1)],
+  ])('rejects invalid MFA_ENCRYPTION_KEY (%s)', (_label, badKey) => {
+    const result = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      MFA_ENCRYPTION_KEY: badKey,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['MFA_ENCRYPTION_KEY'],
+      }),
+    )
+  })
+
+  it.each([
+    ['JWT_SECRET', 'replace-with-at-least-32-random-characters'],
+    ['COOKIE_SECRET', 'replace-with-at-least-32-random-characters'],
+    ['BACKUP_CODE_PEPPER', 'replace-with-at-least-32-random-characters'],
+    ['MFA_ENCRYPTION_KEY', PLACEHOLDER_MFA_KEY],
+  ] as const)('rejects placeholder %s in production', (field, placeholder) => {
+    const result = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      [field]: placeholder,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: [field],
+        message: expect.stringContaining('placeholder'),
+      }),
+    )
   })
 })

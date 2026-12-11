@@ -1,7 +1,13 @@
 import { CLS_ID, ClsServiceManager } from 'nestjs-cls'
+import { pinoHttp as createPinoHttp } from 'pino-http'
 import { describe, expect, it } from 'vitest'
 
-import { createLoggerParams } from './logger.config.js'
+import {
+  REDACTED_VALUE,
+  createLoggerParams,
+  isSensitiveLogKey,
+  redactLogObject,
+} from './logger.config.js'
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DestinationStream } from 'pino'
@@ -19,6 +25,14 @@ function inClsContext<T>(requestId: string, fn: () => T): T {
     cls.set(CLS_ID, requestId)
     return fn()
   })
+}
+
+function nestPayload(depth: number, leaf: Record<string, unknown>): Record<string, unknown> {
+  let current: Record<string, unknown> = leaf
+  for (let level = depth; level >= 1; level -= 1) {
+    current = { [`level${level}`]: current }
+  }
+  return current
 }
 
 const req = {} as IncomingMessage
@@ -63,5 +77,211 @@ describe('logger config request id wiring (Rule 02, issue #75)', () => {
     const { pinoHttp } = createLoggerParams('info', 'test')
 
     expect((pinoHttp as Options).level).toBe('silent')
+  })
+})
+
+describe('logger recursive deep redaction (Rule 02, F22)', () => {
+  it.each([
+    'password',
+    'PASSWORD',
+    'passwordHash',
+    'password_hash',
+    'mfaSecret',
+    'mfa_secret',
+    'totpSecret',
+    'otp',
+    'totp',
+    'token',
+    'resetToken',
+    'backupCode',
+    'backupCodes',
+    'backup_codes',
+    'authorization',
+    'Authorization',
+    'cookie',
+    'set-cookie',
+    'Set-Cookie',
+    'csrf',
+    'x-csrf-token',
+    'X-CSRF-Token',
+    'phoneNumber',
+    'phone_number',
+    'kycId',
+    'kyc_id_encrypted',
+    'kycIdEncrypted',
+    'secret',
+    'pepper',
+    'BACKUP_CODE_PEPPER',
+    'apiKey',
+    'x-api-key',
+    'cardNumber',
+    'cvv',
+    'privateKey',
+  ])('classifies sensitive key %s (case/separator insensitive)', (key) => {
+    expect(isSensitiveLogKey(key)).toBe(true)
+  })
+
+  it.each([
+    'requestId',
+    'accountId',
+    'userId',
+    'errorCode',
+    'status',
+    'statusCode',
+    'amount',
+    'idempotencyKey',
+    'option',
+    'opinion',
+  ])('does not falsely redact benign key %s', (key) => {
+    expect(isSensitiveLogKey(key)).toBe(false)
+  })
+
+  it.each([1, 3, 5, 10, 15])(
+    'redacts sensitive fields at nesting depth %i through the real pino pipeline',
+    (depth) => {
+      const captured: Record<string, unknown>[] = []
+      const destination: DestinationStream = {
+        write: (chunk: string) => {
+          captured.push(JSON.parse(chunk) as Record<string, unknown>)
+        },
+      }
+
+      const middleware = createPinoHttp(pinoOptions(), destination)
+      const payload = nestPayload(depth, {
+        'password': 'plain-password-leak',
+        'passwordHash': '$2b$12$hash-leak',
+        'mfaSecret': 'JBSWY3DPEHPK3PXP',
+        'totpSecret': 'TOTP-SECRET-LEAK',
+        'otp': '123456',
+        'resetToken': 'reset-token-leak',
+        'backupCodes': ['CODE-11111', 'CODE-22222'],
+        'authorization': 'Bearer jwt-leak',
+        'set-cookie': 'sigma_session=cookie-leak',
+        'X-CSRF-Token': 'csrf-leak',
+        'phone_number': '+1-555-0100',
+        'kycIdEncrypted': 'enc-kyc-leak',
+        'pepper': 'pepper-leak',
+        'apiKey': 'api-key-leak',
+        'safeField': 'visible-value',
+      })
+
+      middleware.logger.info(payload, 'deep redaction check')
+
+      expect(captured).toHaveLength(1)
+      const serialized = JSON.stringify(captured[0])
+      expect(serialized).toContain('visible-value')
+      expect(serialized).toContain(REDACTED_VALUE)
+      for (const secret of [
+        'plain-password-leak',
+        '$2b$12$hash-leak',
+        'JBSWY3DPEHPK3PXP',
+        'TOTP-SECRET-LEAK',
+        '123456',
+        'reset-token-leak',
+        'CODE-11111',
+        'jwt-leak',
+        'cookie-leak',
+        'csrf-leak',
+        '+1-555-0100',
+        'enc-kyc-leak',
+        'pepper-leak',
+        'api-key-leak',
+      ]) {
+        expect(serialized).not.toContain(secret)
+      }
+    },
+  )
+
+  it('redacts sensitive fields inside deeply nested arrays without mutating input', () => {
+    const original = {
+      batches: [
+        {
+          items: [
+            {
+              users: [
+                {
+                  id: 'usr-1',
+                  password: 'array-password-secret',
+                  backupCode: 'BC-99999999',
+                  headers: [{ 'X-CSRF-Token': 'csrf-in-array' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    const sanitized = redactLogObject(original)
+    const serialized = JSON.stringify(sanitized)
+
+    expect(serialized).toContain('usr-1')
+    expect(serialized).not.toContain('array-password-secret')
+    expect(serialized).not.toContain('BC-99999999')
+    expect(serialized).not.toContain('csrf-in-array')
+    // Original object is untouched
+    expect(original.batches[0]?.items[0]?.users[0]?.password).toBe('array-password-secret')
+  })
+
+  it('handles circular references and shared DAG objects without throwing', () => {
+    const shared = { secret: 'shared-secret-value', label: 'ok' }
+    const circular: Record<string, unknown> = {
+      name: 'root',
+      token: 'root-token-secret',
+      first: shared,
+      second: shared,
+      nested: {
+        kycId: 'SSN-999-99',
+      },
+    }
+    circular['self'] = circular
+    ;(circular['nested'] as Record<string, unknown>)['backToRoot'] = circular
+
+    const captured: Record<string, unknown>[] = []
+    const destination: DestinationStream = {
+      write: (chunk: string) => {
+        captured.push(JSON.parse(chunk) as Record<string, unknown>)
+      },
+    }
+
+    const middleware = createPinoHttp(pinoOptions(), destination)
+    expect(() => middleware.logger.info(circular, 'circular payload')).not.toThrow()
+
+    expect(captured).toHaveLength(1)
+    const serialized = JSON.stringify(captured[0])
+    expect(serialized).toContain('[Circular]')
+    expect(serialized).toContain('ok')
+    expect(serialized).not.toContain('root-token-secret')
+    expect(serialized).not.toContain('shared-secret-value')
+    expect(serialized).not.toContain('SSN-999-99')
+  })
+
+  it('redacts sensitive fields attached to Error instances and child logger bindings', () => {
+    const captured: Record<string, unknown>[] = []
+    const destination: DestinationStream = {
+      write: (chunk: string) => {
+        captured.push(JSON.parse(chunk) as Record<string, unknown>)
+      },
+    }
+
+    const middleware = createPinoHttp(pinoOptions(), destination)
+    const child = middleware.logger.child({
+      service: 'auth',
+      jwtSecret: 'binding-secret-leak',
+    })
+
+    const err = Object.assign(new Error('auth failed'), {
+      password: 'error-password-leak',
+      cause: { otp: '654321', reason: 'mismatch' },
+    })
+
+    child.error({ err }, 'failed with error metadata')
+
+    expect(captured).toHaveLength(1)
+    const serialized = JSON.stringify(captured[0])
+    expect(serialized).toContain('mismatch')
+    expect(serialized).not.toContain('binding-secret-leak')
+    expect(serialized).not.toContain('error-password-leak')
+    expect(serialized).not.toContain('654321')
   })
 })

@@ -4,9 +4,6 @@ import { dirname, resolve } from 'node:path'
 
 import { parse as parseYaml } from 'yaml'
 
-import { buildOpenApiDocument, serializeOpenApiYaml } from '@/app/config/openapi.config.js'
-
-import { createApp } from './create-app.js'
 import { BUSINESS_API_PREFIX, hasBusinessRoutes, mergeOpenApiDocuments } from './openapi-merge.js'
 
 import type { OpenAPIObject } from '@nestjs/swagger'
@@ -53,8 +50,15 @@ function parseOptions(argv: readonly string[]): ExportOptions {
 }
 
 async function exportOpenApi(): Promise<void> {
+  // Set before importing AppModule so ConfigModule.forRoot() validates with export mode enabled.
+  process.env['OPENAPI_EXPORT'] = 'true'
   process.env['SKIP_INFRA'] = 'true'
   process.env['NODE_ENV'] ??= 'development'
+
+  const [{ buildOpenApiDocument, serializeOpenApiYaml }, { createApp }] = await Promise.all([
+    import('@/app/config/openapi.config.js'),
+    import('./create-app.js'),
+  ])
 
   const options = parseOptions(process.argv.slice(2))
   const app = await createApp()
