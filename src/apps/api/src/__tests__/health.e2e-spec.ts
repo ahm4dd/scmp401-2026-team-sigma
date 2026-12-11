@@ -270,4 +270,109 @@ describe('readiness probe fail-closed 503 behavior (@nestjs/terminus, F12)', () 
       await degradedApp.close()
     }
   })
+
+  it('re-verifies database role on GET /health/ready after transient startup outage and rejects privileged recovery (H1)', async () => {
+    let reachable = false
+    let roleFacts = {
+      sessionUser: 'sigma_app_login',
+      currentUser: 'sigma_app_login',
+      superuser: false,
+      createRole: false,
+      createDb: false,
+      replication: false,
+      bypassRls: false,
+      memberOf: ['sigma_app'],
+      ownedObjects: [],
+    }
+
+    const recoverablePool = {
+      query: vi.fn(async (sql: string) => {
+        if (!reachable) {
+          throw new Error('connect ECONNREFUSED 127.0.0.1:5432')
+        }
+        if (sql.includes('FROM pg_roles')) {
+          return { rows: [roleFacts] }
+        }
+        return { rows: [{ '?column?': 1 }] }
+      }),
+      end: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Pool
+
+    const recoveringRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(DB_POOL_TOKEN)
+      .useValue(recoverablePool)
+      .compile()
+
+    const recoveringApp = recoveringRef.createNestApplication<NestExpressApplication>()
+    configureApp(recoveringApp)
+    await recoveringApp.init()
+
+    try {
+      // Unreachable at startup -> /health/ready stays 503
+      const downRes = await request(recoveringApp.getHttpServer()).get('/health/ready').expect(503)
+      expect(downRes.body).toMatchObject({
+        status: 'error',
+        error: { database: { status: 'down', reason: 'unreachable' } },
+      })
+
+      // DB comes up as valid least-privilege sigma_app_login -> /health/ready verifies role and turns 200
+      reachable = true
+      const upRes = await request(recoveringApp.getHttpServer()).get('/health/ready').expect(200)
+      expect(upRes.body).toMatchObject({
+        status: 'ok',
+        info: { database: { status: 'up' } },
+      })
+    } finally {
+      await recoveringApp.close()
+    }
+
+    // Second scenario: DB is unreachable at startup and recovers as a privileged superuser
+    reachable = false
+    roleFacts = {
+      ...roleFacts,
+      sessionUser: 'sigma',
+      currentUser: 'sigma',
+      superuser: true,
+    }
+    const privilegedPool = {
+      query: vi.fn(async (sql: string) => {
+        if (!reachable) {
+          throw new Error('connect ECONNREFUSED 127.0.0.1:5432')
+        }
+        if (sql.includes('FROM pg_roles')) {
+          return { rows: [roleFacts] }
+        }
+        return { rows: [{ '?column?': 1 }] }
+      }),
+      end: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Pool
+
+    const privilegedRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(DB_POOL_TOKEN)
+      .useValue(privilegedPool)
+      .compile()
+
+    const privilegedApp = privilegedRef.createNestApplication<NestExpressApplication>()
+    configureApp(privilegedApp)
+    await privilegedApp.init()
+
+    try {
+      reachable = true
+      const res = await request(privilegedApp.getHttpServer()).get('/health/ready').expect(503)
+      expect(res.body).toMatchObject({
+        status: 'error',
+        error: { database: { status: 'down', reason: 'unreachable' } },
+      })
+      expect(JSON.stringify(res.body)).not.toContain('superuser')
+
+      const poolFromDi = privilegedRef.get<Pool>(DB_POOL_TOKEN)
+      await expect(poolFromDi.query('SELECT 1')).rejects.toThrowError(/superuser/u)
+    } finally {
+      await privilegedApp.close()
+    }
+  })
 })

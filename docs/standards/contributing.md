@@ -248,7 +248,7 @@ pnpm --dir src/packages/ui dlx shadcn@latest add <component>
 
 ### 6.6 Add a canonical error code
 
-The canonical 36-code `ERR_*` catalog is frozen by **S3-02 (`#20`)** in [`docs/ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md). New codes require issue-level approval and synchronized updates across all contract artifacts.
+The canonical 41-code `ERR_*` catalog is frozen by **S3-02 (`#20`)** and **`#107`** in [`docs/ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md). New codes require issue-level approval and synchronized updates across all contract artifacts.
 
 1. Confirm the condition is not already covered by the SRS codes or the provisional protocol codes in [ADR 0002](../adr/0002-error-model-and-error-codes.md).
 2. Record the proposal on `#20`. Do not add it locally.

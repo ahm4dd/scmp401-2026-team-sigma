@@ -29,6 +29,7 @@ const VALID_PROD_ENV = {
   DATABASE_URL: APP_URL,
   MIGRATOR_DATABASE_URL: MIGRATOR_URL,
   REDIS_URL: 'rediss://redis.internal:6380',
+  CORS_ORIGINS: 'https://bank.sigma.local',
   JWT_SECRET: 'prod-jwt-secret-with-more-than-32-random-chars-01',
   COOKIE_SECRET: 'prod-cookie-secret-with-more-than-32-random-chars-02',
   MFA_ENCRYPTION_KEY: REAL_MFA_KEY,
@@ -278,5 +279,80 @@ describe('env schema fail-closed runtime config & secrets (F12)', () => {
         message: expect.stringContaining('placeholder'),
       }),
     )
+  })
+
+  it('rejects whitespace-only or whitespace-padded COOKIE_SECRET shorter than 32 non-space characters (M5)', () => {
+    const emptyResult = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      COOKIE_SECRET: ' '.repeat(32),
+    })
+    const paddedResult = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      COOKIE_SECRET: `   ${'x'.repeat(29)}`,
+    })
+
+    expect(emptyResult.success).toBe(false)
+    expect(paddedResult.success).toBe(false)
+    expect(paddedResult.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['COOKIE_SECRET'],
+      }),
+    )
+  })
+})
+
+describe('env schema production CORS_ORIGINS guard (M8)', () => {
+  it('accepts explicit non-loopback production origins', () => {
+    const result = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      CORS_ORIGINS: 'https://bank.sigma.local, https://staff.bank.sigma.local:8443',
+    })
+
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects default localhost fallback when CORS_ORIGINS is omitted in production', () => {
+    const { CORS_ORIGINS: _omitted, ...prodWithoutCors } = VALID_PROD_ENV
+    const result = envSchema.safeParse(prodWithoutCors)
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['CORS_ORIGINS'],
+      }),
+    )
+  })
+
+  it.each([
+    ['wildcard star', '*'],
+    ['wildcard mixed with origin', 'https://bank.sigma.local, *'],
+    ['subdomain wildcard', 'https://*.bank.sigma.local'],
+    ['localhost http', 'http://localhost:8080'],
+    ['localhost https', 'https://localhost:3000'],
+    ['subdomain localhost', 'https://app.localhost:8080'],
+    ['127.0.0.1', 'http://127.0.0.1:8080'],
+    ['127.x loopback', 'https://127.0.1.1:8443'],
+    ['IPv6 loopback [::1]', 'http://[::1]:8080'],
+    ['0.0.0.0', 'http://0.0.0.0:8080'],
+    ['empty string', '   '],
+    ['invalid URL', 'not-a-valid-origin'],
+    ['origin with path', 'https://bank.sigma.local/api'],
+  ])('rejects %s in production CORS_ORIGINS (%s)', (_label, badCors) => {
+    const result = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      CORS_ORIGINS: badCors,
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['CORS_ORIGINS'],
+      }),
+    )
+  })
+
+  it('still allows localhost default in development and test', () => {
+    expect(envSchema.safeParse(VALID_DEV_ENV).success).toBe(true)
+    expect(envSchema.safeParse({ NODE_ENV: 'test' }).success).toBe(true)
   })
 })

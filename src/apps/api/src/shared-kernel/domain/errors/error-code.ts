@@ -1,5 +1,5 @@
 /**
- * Frozen canonical Team SIGMA error catalog (36 codes).
+ * Frozen canonical Team SIGMA error catalog (41 codes).
  * Single source of truth in code; MUST stay 1:1 with docs/ui-ux/error_catalog.md and ADR 0002.
  */
 export const ErrorCode = {
@@ -28,12 +28,17 @@ export const ErrorCode = {
   ERR_TX_ROLLBACK: 'ERR_TX_ROLLBACK',
   ERR_PAYMENT_GATEWAY_TIMEOUT: 'ERR_PAYMENT_GATEWAY_TIMEOUT',
 
-  // Protocol & infrastructure error codes (10, ADR 0002)
+  // Protocol & infrastructure error codes (15, ADR 0002)
+  ERR_BAD_REQUEST: 'ERR_BAD_REQUEST',
   ERR_IDEMPOTENCY_KEY_INVALID: 'ERR_IDEMPOTENCY_KEY_INVALID',
   ERR_CSRF_INVALID: 'ERR_CSRF_INVALID',
   ERR_NOT_FOUND: 'ERR_NOT_FOUND',
+  ERR_METHOD_NOT_ALLOWED: 'ERR_METHOD_NOT_ALLOWED',
+  ERR_CONFLICT: 'ERR_CONFLICT',
   ERR_IDEMPOTENCY_PAYLOAD_MISMATCH: 'ERR_IDEMPOTENCY_PAYLOAD_MISMATCH',
   ERR_PRECONDITION_FAILED: 'ERR_PRECONDITION_FAILED',
+  ERR_PAYLOAD_TOO_LARGE: 'ERR_PAYLOAD_TOO_LARGE',
+  ERR_UNSUPPORTED_MEDIA_TYPE: 'ERR_UNSUPPORTED_MEDIA_TYPE',
   ERR_INVALID_DATE_RANGE: 'ERR_INVALID_DATE_RANGE',
   ERR_VALIDATION_FAILED: 'ERR_VALIDATION_FAILED',
   ERR_PRECONDITION_REQUIRED: 'ERR_PRECONDITION_REQUIRED',
@@ -56,6 +61,11 @@ export interface ErrorCatalogEntry {
 
 export const ERROR_CATALOG: Readonly<Record<ErrorCodeValue, ErrorCatalogEntry>> = {
   // 400 Bad Request
+  [ErrorCode.ERR_BAD_REQUEST]: {
+    status: 400,
+    title: 'Bad Request',
+    defaultDetail: 'Malformed request syntax or unreadable request payload.',
+  },
   [ErrorCode.ERR_IDEMPOTENCY_KEY_INVALID]: {
     status: 400,
     title: 'Bad Request',
@@ -114,6 +124,13 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCodeValue, ErrorCatalogEntry>> 
     defaultDetail: 'Requested resource was not found.',
   },
 
+  // 405 Method Not Allowed
+  [ErrorCode.ERR_METHOD_NOT_ALLOWED]: {
+    status: 405,
+    title: 'Method Not Allowed',
+    defaultDetail: 'HTTP method is not allowed for this endpoint.',
+  },
+
   // 409 Conflict
   [ErrorCode.ERR_ACCOUNT_STATE_INVALID]: {
     status: 409,
@@ -126,6 +143,11 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCodeValue, ErrorCatalogEntry>> 
     defaultDetail:
       'Transaction conflicted with a concurrent update. Retry with the same idempotency key.',
   },
+  [ErrorCode.ERR_CONFLICT]: {
+    status: 409,
+    title: 'Conflict',
+    defaultDetail: 'Request conflicts with the current state of the resource.',
+  },
   [ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH]: {
     status: 409,
     title: 'Conflict',
@@ -137,6 +159,20 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCodeValue, ErrorCatalogEntry>> 
     status: 412,
     title: 'Precondition Failed',
     defaultDetail: 'Resource version does not match If-Match header; refresh and retry.',
+  },
+
+  // 413 Payload Too Large
+  [ErrorCode.ERR_PAYLOAD_TOO_LARGE]: {
+    status: 413,
+    title: 'Payload Too Large',
+    defaultDetail: 'Request payload exceeds the maximum allowed size.',
+  },
+
+  // 415 Unsupported Media Type
+  [ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE]: {
+    status: 415,
+    title: 'Unsupported Media Type',
+    defaultDetail: 'Unsupported media type.',
   },
 
   // 422 Unprocessable Entity

@@ -51,7 +51,7 @@ Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Ca
 }
 ```
 
-- `errorCode` comes only from the frozen 36-code catalog in [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md) and ADR 0002. Never invent one.
+- `errorCode` comes only from the frozen 41-code catalog in [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md) and ADR 0002. Never invent one.
 - HTTP status comes from the catalog's status map. Do not pick a status in a controller.
 - `requestId` equals the `X-Request-Id` response header.
 - `errors[]` appears only for `422 ERR_VALIDATION_FAILED`; each item is `{ pointer, detail }` where `pointer` is an RFC 6901 JSON Pointer and `detail` never echoes the submitted value.

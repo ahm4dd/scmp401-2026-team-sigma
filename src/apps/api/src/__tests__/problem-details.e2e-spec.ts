@@ -9,6 +9,7 @@ import {
   Module,
   PayloadTooLargeException,
   Post,
+  Res,
   UnauthorizedException,
   UnprocessableEntityException,
   UnsupportedMediaTypeException,
@@ -27,6 +28,7 @@ import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { Response } from 'express'
 import type { DestinationStream } from 'pino'
 
 type CapturedLog = Record<string, unknown> & {
@@ -85,7 +87,8 @@ class ProblemProbeController {
   }
 
   @Get('405')
-  methodNotAllowed(): never {
+  methodNotAllowed(@Res({ passthrough: true }) res: Response): never {
+    res.setHeader('Allow', 'POST, HEAD')
     throw new MethodNotAllowedException('raw_method_leak')
   }
 
@@ -126,7 +129,9 @@ class ProblemProbeController {
 
   @Get('500')
   internalError(): never {
-    throw new Error('SELECT password_hash FROM auth_schema.users WHERE secret="top_secret"')
+    throw new Error(
+      'SELECT password_hash FROM auth_schema.users WHERE url=postgres://sigma_app_login:db_secret@pg:5432/sigma_bank secret="top_secret" email=alice@bank.local',
+    )
   }
 }
 
@@ -139,7 +144,7 @@ class ProblemProbeModule {}
 const PINO_WARN_LEVEL = 40
 const PINO_ERROR_LEVEL = 50
 
-describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)', () => {
+describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11, H3, M6)', () => {
   const capture = new FilterLogCapture()
   let app: NestExpressApplication
 
@@ -166,21 +171,21 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
     }
   })
 
-  it('maps malformed JSON POST to 422 ERR_VALIDATION_FAILED at warn level without echoing input', async () => {
+  it('maps malformed JSON POST to 400 ERR_BAD_REQUEST at warn level without echoing input', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/problem-probe/json')
       .set('Content-Type', 'application/json')
       .send('{"label": "secret_malformed_token"')
-      .expect(422)
+      .expect(400)
 
     expect(res.headers['content-type']).toContain('application/problem+json')
     expect(res.headers['cache-control']).toBe('no-store')
     expect(res.body).toMatchObject({
-      type: 'https://bank.sigma.local/problems/ERR_VALIDATION_FAILED',
-      title: 'Unprocessable Entity',
-      status: 422,
+      type: 'https://bank.sigma.local/problems/ERR_BAD_REQUEST',
+      title: 'Bad Request',
+      status: 400,
       instance: '/api/v1/problem-probe/json',
-      errorCode: 'ERR_VALIDATION_FAILED',
+      errorCode: 'ERR_BAD_REQUEST',
       requestId: res.headers['x-request-id'],
     })
     expect(JSON.stringify(res.body)).not.toContain('secret_malformed_token')
@@ -191,22 +196,62 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
     expect(logs[0]?.err).toBeUndefined()
   })
 
-  it('maps oversized JSON body (Express 413) to 422 ERR_VALIDATION_FAILED at warn level', async () => {
+  it('maps oversized JSON body (Express 413) to 413 ERR_PAYLOAD_TOO_LARGE at warn level', async () => {
     const oversizedPayload = JSON.stringify({ label: 'a'.repeat(150 * 1024) })
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/problem-probe/json')
       .set('Content-Type', 'application/json')
       .send(oversizedPayload)
-      .expect(422)
+      .expect(413)
 
     expect(res.headers['content-type']).toContain('application/problem+json')
     expect(res.headers['cache-control']).toBe('no-store')
-    expect(res.body.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+    expect(res.body).toMatchObject({
+      type: 'https://bank.sigma.local/problems/ERR_PAYLOAD_TOO_LARGE',
+      title: 'Payload Too Large',
+      status: 413,
+      errorCode: ErrorCode.ERR_PAYLOAD_TOO_LARGE,
+    })
 
     const logs = capture.filterLines()
     expect(logs).toHaveLength(1)
     expect(logs[0]?.level).toBe(PINO_WARN_LEVEL)
+  })
+
+  it('maps unsupported Content-Encoding (Express 415) to 415 ERR_UNSUPPORTED_MEDIA_TYPE at warn level', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/problem-probe/json')
+      .set('Content-Type', 'application/json')
+      .set('Content-Encoding', 'unknown-codec')
+      .send('{"label":"ok"}')
+      .expect(415)
+
+    expect(res.headers['content-type']).toContain('application/problem+json')
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.body).toMatchObject({
+      type: 'https://bank.sigma.local/problems/ERR_UNSUPPORTED_MEDIA_TYPE',
+      title: 'Unsupported Media Type',
+      status: 415,
+      errorCode: ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+    })
+
+    const logs = capture.filterLines()
+    expect(logs).toHaveLength(1)
+    expect(logs[0]?.level).toBe(PINO_WARN_LEVEL)
+  })
+
+  it('preserves Allow response header on 405 ERR_METHOD_NOT_ALLOWED', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/problem-probe/405').expect(405)
+
+    expect(res.headers['allow']).toBe('POST, HEAD')
+    expect(res.headers['content-type']).toContain('application/problem+json')
+    expect(res.body).toMatchObject({
+      type: 'https://bank.sigma.local/problems/ERR_METHOD_NOT_ALLOWED',
+      title: 'Method Not Allowed',
+      status: 405,
+      errorCode: ErrorCode.ERR_METHOD_NOT_ALLOWED,
+    })
   })
 
   it.each([
@@ -232,14 +277,14 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
     [
       '405 MethodNotAllowedException',
       '/api/v1/problem-probe/405',
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      405,
+      ErrorCode.ERR_METHOD_NOT_ALLOWED,
     ],
     [
       '409 bare ConflictException (not ERR_CONCURRENT_TX_CONFLICT)',
       '/api/v1/problem-probe/409-bare',
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      409,
+      ErrorCode.ERR_CONFLICT,
     ],
     [
       '409 explicit DomainError(ERR_CONCURRENT_TX_CONFLICT)',
@@ -256,14 +301,14 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
     [
       '413 PayloadTooLargeException',
       '/api/v1/problem-probe/413',
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      413,
+      ErrorCode.ERR_PAYLOAD_TOO_LARGE,
     ],
     [
       '415 UnsupportedMediaTypeException',
       '/api/v1/problem-probe/415',
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      415,
+      ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
     ],
     [
       '422 UnprocessableEntityException',
@@ -291,7 +336,7 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
     expect(logs[0]?.level).toBe(PINO_WARN_LEVEL)
   })
 
-  it('redacts unhandled 500 errors and logs at error level', async () => {
+  it('redacts unhandled 500 errors in both HTTP response and structured Pino logs (M6)', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/problem-probe/500').expect(500)
 
     expect(res.headers['content-type']).toContain('application/problem+json')
@@ -304,14 +349,19 @@ describe('problem details filter HTTP E2E mapping & log levels (ADR 0002, F11)',
       errorCode: ErrorCode.ERR_INTERNAL,
       requestId: res.headers['x-request-id'],
     })
-    const serialized = JSON.stringify(res.body)
-    expect(serialized).not.toContain('SELECT')
-    expect(serialized).not.toContain('auth_schema')
-    expect(serialized).not.toContain('top_secret')
-    expect(serialized).not.toContain('password_hash')
+    const serializedBody = JSON.stringify(res.body)
+    expect(serializedBody).not.toContain('SELECT')
+    expect(serializedBody).not.toContain('auth_schema')
+    expect(serializedBody).not.toContain('top_secret')
+    expect(serializedBody).not.toContain('password_hash')
 
     const logs = capture.filterLines()
     expect(logs).toHaveLength(1)
     expect(logs[0]?.level).toBe(PINO_ERROR_LEVEL)
+    const serializedLog = JSON.stringify(logs[0])
+    expect(serializedLog).not.toContain('db_secret')
+    expect(serializedLog).not.toContain('top_secret')
+    expect(serializedLog).not.toContain('alice@bank.local')
+    expect(serializedLog).toContain('postgres://[REDACTED]@pg:5432/sigma_bank')
   })
 })

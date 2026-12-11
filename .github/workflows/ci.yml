@@ -195,6 +195,7 @@ jobs:
       JWT_SECRET: test-secret-key-min-32-characters-long
       COOKIE_SECRET: test-cookie-secret-min-32-characters-long
       MFA_ENCRYPTION_KEY: dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=
+      BACKUP_CODE_PEPPER: test-backup-code-pepper-min-32-chars
       DB_LOCK_TIMEOUT_MS: '2000'
     steps:
       - uses: actions/checkout@v7

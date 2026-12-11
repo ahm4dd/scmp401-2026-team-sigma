@@ -56,7 +56,7 @@ const ZOD_BUILTIN_REGEX_FORMATS = new Set(['uuid', 'date-time', 'email'])
 const OPENAPI_UI_ONLY_FORMATS = new Set(['password'])
 
 /**
- * ADR 0009 explicitly keeps the frozen 36-code `ERR_*` catalog in `api` (ADR 0002) rather
+ * ADR 0009 explicitly keeps the frozen 41-code `ERR_*` catalog in `api` (ADR 0002) rather
  * than duplicating it in `@workspace/contracts`, so `ProblemDetails.errorCode` is `z.string()`
  * in Zod and `$ref: '#/components/schemas/ErrorCode'` in OpenAPI.
  */

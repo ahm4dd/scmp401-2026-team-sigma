@@ -39,7 +39,7 @@ Every `4xx` and `5xx` API response MUST be formatted by `ProblemDetailsFilter` w
 | `status`    | `integer`       | Yes      | HTTP status code from the frozen catalog tables below (never chosen ad hoc in controllers)        |
 | `detail`    | `string`        | Yes      | Safe human-readable explanation; MUST NEVER leak SQL, stack traces, secrets, or account existence |
 | `instance`  | `string`        | Yes      | Request path (without sensitive query parameters)                                                 |
-| `errorCode` | `string`        | Yes      | One of the 36 frozen `ERR_*` codes below; never invent a local code                               |
+| `errorCode` | `string`        | Yes      | One of the 41 frozen `ERR_*` codes below; never invent a local code                               |
 | `requestId` | `string`        | Yes      | Identical to the `X-Request-Id` response header and Pino log correlation field                    |
 | `timestamp` | `string` (ISO)  | Yes      | UTC ISO 8601 timestamp with milliseconds                                                          |
 | `errors`    | `Array<object>` | Cond.    | Present **only** on `422 ERR_VALIDATION_FAILED`; items are `{ pointer, detail }` (ADR 0009)       |
@@ -90,22 +90,27 @@ Every `ERR_*` identifier defined in [SRS v2.1](../software_requirements_specific
 
 ---
 
-## 3. Protocol & Infrastructure Error Codes (10 Codes, [ADR 0002](../adr/0002-error-model-and-error-codes.md))
+## 3. Protocol & Infrastructure Error Codes (15 Codes, [ADR 0002](../adr/0002-error-model-and-error-codes.md))
 
-These HTTP-protocol codes are thrown by `app/` guards, interceptors, pipes, or `presentation/` as `ProblemException` (except `ERR_INTERNAL`, synthesized by `ProblemDetailsFilter`):
+These HTTP-protocol codes are thrown by `app/` guards, interceptors, pipes, or `presentation/` as `ProblemException` (or synthesized by `ProblemDetailsFilter` for Express/`body-parser`/NestJS HTTP framing errors and `ERR_INTERNAL`):
 
-| Error Code                         | HTTP  | Title                 | Safe `detail` Template                                                  | Protocol / Standard Reference           |
-| :--------------------------------- | :---- | :-------------------- | :---------------------------------------------------------------------- | :-------------------------------------- |
-| `ERR_IDEMPOTENCY_KEY_INVALID`      | `400` | Bad Request           | Header X-Idempotency-Key is required and must be a valid UUID v4.       | SR-3 preamble, ADR 0004                 |
-| `ERR_CSRF_INVALID`                 | `403` | Forbidden             | CSRF verification failed.                                               | OWASP ASVS, Rule 02                     |
-| `ERR_NOT_FOUND`                    | `404` | Not Found             | Requested resource was not found.                                       | RFC 9110 §15.5.5                        |
-| `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` | `409` | Conflict              | X-Idempotency-Key was previously used with a different request payload. | `AGENTS.md` §4, ADR 0004                |
-| `ERR_PRECONDITION_FAILED`          | `412` | Precondition Failed   | Resource version does not match If-Match header; refresh and retry.     | RFC 9110 §13.1.1, Rule 02               |
-| `ERR_INVALID_DATE_RANGE`           | `422` | Unprocessable Entity  | Report start date must be earlier than or equal to end date.            | SR-4.2, `api-conventions.md` §8         |
-| `ERR_VALIDATION_FAILED`            | `422` | Unprocessable Entity  | Request validation failed.                                              | ADR 0009 (`errors[]` included)          |
-| `ERR_PRECONDITION_REQUIRED`        | `428` | Precondition Required | Header If-Match with a strong ETag is required for this mutation.       | RFC 6585 §3, Rule 02                    |
-| `ERR_RATE_LIMITED`                 | `429` | Too Many Requests     | Rate limit exceeded. Retry after the duration specified in Retry-After. | RFC 6585 §4, SAS §4.3                   |
-| `ERR_INTERNAL`                     | `500` | Internal Server Error | An unexpected error occurred. Quote requestId when contacting support.  | ADR 0002 (catch-all; never leaks trace) |
+| Error Code                         | HTTP  | Title                  | Safe `detail` Template                                                  | Protocol / Standard Reference                      |
+| :--------------------------------- | :---- | :--------------------- | :---------------------------------------------------------------------- | :------------------------------------------------- |
+| `ERR_BAD_REQUEST`                  | `400` | Bad Request            | Malformed request syntax or unreadable request payload.                 | RFC 9110 §15.5.1 (malformed JSON / framing error)  |
+| `ERR_IDEMPOTENCY_KEY_INVALID`      | `400` | Bad Request            | Header X-Idempotency-Key is required and must be a valid UUID v4.       | SR-3 preamble, ADR 0004                            |
+| `ERR_CSRF_INVALID`                 | `403` | Forbidden              | CSRF verification failed.                                               | OWASP ASVS, Rule 02                                |
+| `ERR_NOT_FOUND`                    | `404` | Not Found              | Requested resource was not found.                                       | RFC 9110 §15.5.5                                   |
+| `ERR_METHOD_NOT_ALLOWED`           | `405` | Method Not Allowed     | HTTP method is not allowed for this endpoint.                           | RFC 9110 §15.5.6 (preserves `Allow` header)        |
+| `ERR_CONFLICT`                     | `409` | Conflict               | Request conflicts with the current state of the resource.               | RFC 9110 §15.5.10 (generic non-ledger conflict)    |
+| `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` | `409` | Conflict               | X-Idempotency-Key was previously used with a different request payload. | `AGENTS.md` §4, ADR 0004                           |
+| `ERR_PRECONDITION_FAILED`          | `412` | Precondition Failed    | Resource version does not match If-Match header; refresh and retry.     | RFC 9110 §13.1.1, Rule 02                          |
+| `ERR_PAYLOAD_TOO_LARGE`            | `413` | Payload Too Large      | Request payload exceeds the maximum allowed size.                       | RFC 9110 §15.5.14 (`entity.too.large`)             |
+| `ERR_UNSUPPORTED_MEDIA_TYPE`       | `415` | Unsupported Media Type | Unsupported media type.                                                 | RFC 9110 §15.5.16 (`encoding/charset.unsupported`) |
+| `ERR_INVALID_DATE_RANGE`           | `422` | Unprocessable Entity   | Report start date must be earlier than or equal to end date.            | SR-4.2, `api-conventions.md` §8                    |
+| `ERR_VALIDATION_FAILED`            | `422` | Unprocessable Entity   | Request validation failed.                                              | ADR 0009 (`errors[]` included)                     |
+| `ERR_PRECONDITION_REQUIRED`        | `428` | Precondition Required  | Header If-Match with a strong ETag is required for this mutation.       | RFC 6585 §3, Rule 02                               |
+| `ERR_RATE_LIMITED`                 | `429` | Too Many Requests      | Rate limit exceeded. Retry after the duration specified in Retry-After. | RFC 6585 §4, SAS §4.3                              |
+| `ERR_INTERNAL`                     | `500` | Internal Server Error  | An unexpected error occurred. Quote requestId when contacting support.  | ADR 0002 (catch-all; never leaks trace)            |
 
 ---
 
@@ -123,7 +128,7 @@ These three codes cover mandatory SRS rules that have no explicit `ERR_*` identi
 
 ## 5. Reconciliation & Change-Control Notes
 
-1. **SRS v2.1 code count reconciliation:** GitHub issue `#20` originally referred to "14 `ERR_*` codes matching SRS v2.0". SRS v2.1 actually specifies **23** unique `ERR_*` codes. Combined with the **10** ADR 0002 protocol codes and **3** approved SRS-implied extension codes, this frozen catalog contains **36** canonical codes.
+1. **SRS v2.1 code count reconciliation:** GitHub issue `#20` originally referred to "14 `ERR_*` codes matching SRS v2.0". SRS v2.1 actually specifies **23** unique `ERR_*` codes. Combined with the **15** ADR 0002 protocol codes (10 original S3-02 protocol codes + 5 RFC 9110 framing/method/conflict/payload/media codes added via `#107`) and **3** approved SRS-implied extension codes, this frozen catalog contains **41** canonical codes.
 2. **Milestone 3 brief `'ERR_INVALID_MFA'` mapping:** The Milestone 3 assignment brief mentions `'ERR_INVALID_MFA'` as an illustrative UI banner example. Per OWASP ASVS and Rule 06 (Open Q4), invalid TOTP submissions MUST return `401 ERR_INVALID_CREDENTIALS` so attackers cannot distinguish a bad password from a bad TOTP code. Wireframes and UI error banners SHOULD reference `ERR_INVALID_CREDENTIALS`.
 3. **Failure audit atomicity:** When a financial transaction fails and rolls back, zero balance changes, zero journal rows, zero idempotency rows, and zero outbox rows from the rolled-back transaction persist. The failure audit event is written in a separate transaction after rollback ([Rule 06](../../.agents/rules/06-banking-invariants-and-error-codes.md)).
 4. **Strict change control:** No engineer or AI agent MAY invent a new `ERR_*` string in code, OpenAPI, or tests. Adding or modifying any code requires a PR approved by the ScrumMaster or a System Architect updating this file, [ADR 0002](../adr/0002-error-model-and-error-codes.md), [Rule 06](../../.agents/rules/06-banking-invariants-and-error-codes.md), and `shared-kernel/domain/errors/error-code.ts` together.

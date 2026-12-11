@@ -24,7 +24,7 @@ info:
       hash, DB unique constraint inserted inside the ACID ledger transaction). Non-ledger state
       mutations (`freeze`/`unfreeze`) require strong `ETag` (`"v<version>"`) and `If-Match`.
     - **Errors (ADR 0002):** Every `4xx`/`5xx` response returns `application/problem+json`
-      (RFC 9457) with `Cache-Control: no-store` and one of the 36 frozen `ERR_*` codes from
+      (RFC 9457) with `Cache-Control: no-store` and one of the 41 frozen `ERR_*` codes from
       `docs/ui-ux/error_catalog.md`.
   contact:
     name: Team SIGMA — SCMP 401 Architecture & Security Leads
@@ -2097,7 +2097,7 @@ components:
 
     ErrorCode:
       type: string
-      description: Frozen canonical Team SIGMA error catalog (36 codes, docs/ui-ux/error_catalog.md, ADR 0002).
+      description: Frozen canonical Team SIGMA error catalog (41 codes, docs/ui-ux/error_catalog.md, ADR 0002).
       enum:
         - ERR_RECOVERY_TOKEN_INVALID
         - ERR_INVALID_CREDENTIALS
@@ -2122,11 +2122,16 @@ components:
         - ERR_ACCOUNT_LOCKED
         - ERR_TX_ROLLBACK
         - ERR_PAYMENT_GATEWAY_TIMEOUT
+        - ERR_BAD_REQUEST
         - ERR_IDEMPOTENCY_KEY_INVALID
         - ERR_CSRF_INVALID
         - ERR_NOT_FOUND
+        - ERR_METHOD_NOT_ALLOWED
+        - ERR_CONFLICT
         - ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
         - ERR_PRECONDITION_FAILED
+        - ERR_PAYLOAD_TOO_LARGE
+        - ERR_UNSUPPORTED_MEDIA_TYPE
         - ERR_INVALID_DATE_RANGE
         - ERR_VALIDATION_FAILED
         - ERR_PRECONDITION_REQUIRED
@@ -3824,9 +3829,21 @@ components:
             $ref: '#/components/schemas/RiskProfileExposure'
 
   # ==========================================================================
-  # Canonical RFC 9457 Examples (All 36 Frozen ERR_* Codes)
+  # Canonical RFC 9457 Examples (All 41 Frozen ERR_* Codes)
   # ==========================================================================
   examples:
+    ProblemBadRequest:
+      summary: 400 ERR_BAD_REQUEST
+      value:
+        type: https://bank.sigma.local/problems/ERR_BAD_REQUEST
+        title: Bad Request
+        status: 400
+        detail: Malformed request syntax or unreadable request payload.
+        instance: /api/v1/transfers
+        errorCode: ERR_BAD_REQUEST
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
     ProblemIdempotencyKeyInvalid:
       summary: 400 ERR_IDEMPOTENCY_KEY_INVALID
       value:
@@ -3947,6 +3964,18 @@ components:
         requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         timestamp: '2026-12-10T18:30:00.000Z'
 
+    ProblemMethodNotAllowed:
+      summary: 405 ERR_METHOD_NOT_ALLOWED
+      value:
+        type: https://bank.sigma.local/problems/ERR_METHOD_NOT_ALLOWED
+        title: Method Not Allowed
+        status: 405
+        detail: HTTP method is not allowed for this endpoint.
+        instance: /api/v1/transfers
+        errorCode: ERR_METHOD_NOT_ALLOWED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
     ProblemAccountStateInvalid:
       summary: 409 ERR_ACCOUNT_STATE_INVALID
       value:
@@ -3971,6 +4000,18 @@ components:
         requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         timestamp: '2026-12-10T18:30:00.000Z'
 
+    ProblemConflict:
+      summary: 409 ERR_CONFLICT
+      value:
+        type: https://bank.sigma.local/problems/ERR_CONFLICT
+        title: Conflict
+        status: 409
+        detail: Request conflicts with the current state of the resource.
+        instance: /api/v1/accounts
+        errorCode: ERR_CONFLICT
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
     ProblemIdempotencyPayloadMismatch:
       summary: 409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH
       value:
@@ -3992,6 +4033,30 @@ components:
         detail: Resource version does not match If-Match header; refresh and retry.
         instance: /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/freeze
         errorCode: ERR_PRECONDITION_FAILED
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemPayloadTooLarge:
+      summary: 413 ERR_PAYLOAD_TOO_LARGE
+      value:
+        type: https://bank.sigma.local/problems/ERR_PAYLOAD_TOO_LARGE
+        title: Payload Too Large
+        status: 413
+        detail: Request payload exceeds the maximum allowed size.
+        instance: /api/v1/transfers
+        errorCode: ERR_PAYLOAD_TOO_LARGE
+        requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+        timestamp: '2026-12-10T18:30:00.000Z'
+
+    ProblemUnsupportedMediaType:
+      summary: 415 ERR_UNSUPPORTED_MEDIA_TYPE
+      value:
+        type: https://bank.sigma.local/problems/ERR_UNSUPPORTED_MEDIA_TYPE
+        title: Unsupported Media Type
+        status: 415
+        detail: Unsupported media type.
+        instance: /api/v1/transfers
+        errorCode: ERR_UNSUPPORTED_MEDIA_TYPE
         requestId: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         timestamp: '2026-12-10T18:30:00.000Z'
 

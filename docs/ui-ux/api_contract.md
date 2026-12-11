@@ -14,7 +14,7 @@ When documents disagree, [Rule 00](../../.agents/rules/00-constitution.md) appli
 | Deliverable                        | Owner Issue | Relationship to This Contract                                                                   |
 | :--------------------------------- | :---------- | :---------------------------------------------------------------------------------------------- |
 | `docs/ui-ux/api_contract.md`       | `S3-02` #20 | Freezes paths, field names, headers, auth, envelopes, and resolved SRS questions                |
-| `docs/ui-ux/error_catalog.md`      | `S3-02` #20 | Freezes the 36 canonical `ERR_*` codes, HTTP statuses, and RFC 9457 shape                       |
+| `docs/ui-ux/error_catalog.md`      | `S3-02` #20 | Freezes the 41 canonical `ERR_*` codes, HTTP statuses, and RFC 9457 shape                       |
 | `docs/database/schema.sql`         | `S3-11` #29 | Implements PostgreSQL `snake_case` columns, five schemas, roles, constraints, and seeds         |
 | `docs/ui-ux/openapi.yaml`          | `S3-13` #31 | Formal OpenAPI spec matching every route, schema, and error response frozen here                |
 | `@workspace/contracts` & scaffold  | `S3-19` #32 | Implements Zod 4 request/response schemas and `ErrorCode` map directly from these frozen tables |
@@ -342,7 +342,7 @@ These 11 decisions close the open questions previously listed in [Rule 06](../..
 
 | #   | Question                                          | Frozen `S3-02` Decision                                                                                                         |
 | :-- | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | HTTP status for every SRS code                    | All 23 SRS codes + 10 protocol codes + 3 SRS-implied extensions mapped in [`error_catalog.md`](./error_catalog.md)              |
+| 1   | HTTP status for every SRS code                    | All 23 SRS codes + 15 protocol codes + 3 SRS-implied extensions mapped in [`error_catalog.md`](./error_catalog.md)              |
 | 2   | Deposit `> $50,000.00` ceiling (`SR-3.2`)         | Reject self-service crediting with `422 ERR_DEPOSIT_CEILING_EXCEEDED` and write a separate AML + staff-verification audit event |
 | 3   | `LOCKED` vs `FROZEN` / `CLOSED` state ownership   | `users.auth_status ∈ {ACTIVE, LOCKED, FROZEN}` (login gates); `accounts.status ∈ {ACTIVE, FROZEN, CLOSED}` (ledger gates)       |
 | 4   | Wrong TOTP code                                   | `401 ERR_INVALID_CREDENTIALS` (never reveals which factor failed; Milestone 3 brief's `ERR_INVALID_MFA` maps here)              |

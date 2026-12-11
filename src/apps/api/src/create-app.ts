@@ -18,12 +18,13 @@ export function configureApp(app: NestExpressApplication): void {
   const configService = app.get<ConfigService<Env, true>>(ConfigService)
   const nodeEnv = configService.get('NODE_ENV', { infer: true })
   const corsOrigins = configService.get('CORS_ORIGINS', { infer: true })
+  const cookieSecret = configService.get('COOKIE_SECRET', { infer: true })
 
   // First middleware on every path: resolves the one request id into CLS before
   // body-parser, helmet, CORS, docs and nestjs-pino run (Rule 02, issue #75).
   app.use(createRequestContextMiddleware())
   app.useLogger(app.get(Logger))
-  app.use(cookieParser())
+  app.use(cookieParser(cookieSecret))
   app.use(helmet(createHelmetOptions(nodeEnv)))
   app.enableCors(createCorsOptions(corsOrigins))
 

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '@/app/app.module.js'
 import { DB_POOL_TOKEN } from '@/app/database/database.tokens.js'
+import { DatabaseRoleVerifier } from '@/app/database/runtime-role.js'
 
 import {
   INSUFFICIENT_PRIVILEGE,
@@ -91,6 +92,20 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
     )
 
     expect(rows.map((row) => row.rolname)).toEqual(['sigma_app'])
+  })
+
+  it('verifies sigma_app_login and rejects sigma_migrator_login via DatabaseRoleVerifier (H1)', async () => {
+    const appVerifier = new DatabaseRoleVerifier(pool, {
+      nodeEnv: 'production',
+      maxStartupAttempts: 1,
+    })
+    await expect(appVerifier.verifyOnStartup()).resolves.toBe('verified')
+
+    const migratorVerifier = new DatabaseRoleVerifier(migratorPool, {
+      nodeEnv: 'production',
+      maxStartupAttempts: 1,
+    })
+    await expect(migratorVerifier.verifyOnStartup()).rejects.toThrowError(/ADR 0003/u)
   })
 
   it.each(APPEND_ONLY_TABLES)(
