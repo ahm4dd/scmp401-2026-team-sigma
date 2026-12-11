@@ -132,6 +132,14 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
       service.createTransfer(createBaseCommand({ amount: '2500.01' })),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
 
+    expect(stepUpMfaPort.verifyStepUpToken).toHaveBeenCalledWith({
+      userId: USER_A,
+      token: '',
+      action: 'TRANSFER',
+      fromAccountId: SRC_ID,
+      toAccountId: DST_ID,
+      amount: '2500.01',
+    })
     expect(accountLedgerPort.executeInTransaction).not.toHaveBeenCalled()
     expect(accountLedgerPort.recordStandaloneAudit).toHaveBeenCalledTimes(1)
 

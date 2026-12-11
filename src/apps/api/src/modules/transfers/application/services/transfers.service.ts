@@ -128,18 +128,17 @@ export class TransfersService {
       }
     }
 
+    const requiresStepUp = TransferAggregate.requiresStepUpMfa(amount)
     let stepUpVerified = false
-    if (TransferAggregate.requiresStepUpMfa(amount)) {
-      if (command.stepUpToken !== undefined && command.stepUpToken.trim().length > 0) {
-        stepUpVerified = await this.stepUpMfaPort.verifyStepUpToken({
-          userId: command.actorId,
-          token: command.stepUpToken,
-          action: 'TRANSFER',
-          fromAccountId: command.fromAccountId,
-          toAccountId: command.toAccountId,
-          amount: command.amount,
-        })
-      }
+    if (requiresStepUp) {
+      stepUpVerified = await this.stepUpMfaPort.verifyStepUpToken({
+        userId: command.actorId,
+        token: (command.stepUpToken ?? '').trim(),
+        action: 'TRANSFER',
+        fromAccountId: command.fromAccountId,
+        toAccountId: command.toAccountId,
+        amount: command.amount,
+      })
       if (!stepUpVerified) {
         const err = new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
         await this.#auditTransferFailureSafely(command, amount, err)
