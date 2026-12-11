@@ -266,13 +266,20 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }))
     })
 
-    it('enforces Savings $100.00 minimum opening deposit floor (SR-2.3)', () => {
+    it('enforces Savings $100.00 minimum opening deposit floor and requires openingDeposit (UC-02 4a, SR-2.3)', () => {
       const highRisk = buildProfile({
         kycScore: 25,
         creditScore: 15,
         tenureScore: 12,
         penaltyFlags: 10,
       }) // T = 42
+
+      expect(() =>
+        highRisk.evaluateAccountEligibility({
+          accountType: 'SAVINGS',
+          kycVerified: false,
+        }),
+      ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_MIN_BALANCE_FLOOR }))
 
       expect(() =>
         highRisk.evaluateAccountEligibility({
@@ -290,13 +297,6 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(exactFloor.eligible).toBe(true)
       expect(exactFloor.overdraftLimit.toDb()).toBe('0.0000')
       expect(exactFloor.overdraftSuspended).toBe(false)
-
-      const preCheck = highRisk.evaluateAccountEligibility({
-        accountType: 'SAVINGS',
-        kycVerified: false,
-      })
-      expect(preCheck.eligible).toBe(true)
-      expect(preCheck.overdraftLimit.toDb()).toBe('0.0000')
     })
 
     it('caps Current overdraft limit at $0.0000 when overdraftSuspended is true', () => {
@@ -486,17 +486,15 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(outcome.overdraftSuspended).toBe(false)
     })
 
-    it('rejects an empty or duplicated account list with ERR_VALIDATION_FAILED before any change', () => {
+    it('rejects an empty or duplicated account list with RangeError before any change', () => {
       const profile = mediumProfile()
 
-      expect(() => evaluate(profile, '2026-12', [])).toThrowError(
-        expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }),
-      )
+      expect(() => evaluate(profile, '2026-12', [])).toThrowError(RangeError)
       expect(() =>
         evaluate(profile, '2026-12', [overdrawn('1.0000'), overdrawn('2.0000')]),
-      ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+      ).toThrowError(RangeError)
       expect(() => evaluate(profile, '2026-12', [overdrawn('1.0000', '  ')])).toThrowError(
-        DomainError,
+        RangeError,
       )
       expect(profile.version).toBe(1)
       expect(profile.lastEvaluatedCycle).toBeNull()

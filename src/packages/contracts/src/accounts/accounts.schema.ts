@@ -47,8 +47,18 @@ export const createAccountRequestSchema = z
       examples: ['11111111-1111-4111-8111-111111111111'],
     }),
   })
+  .superRefine((data, ctx) => {
+    if (data.accountType === 'SAVINGS' && data.openingDeposit === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['openingDeposit'],
+        message: 'Opening deposit is required when opening a SAVINGS account.',
+      })
+    }
+  })
   .meta({
-    description: 'Risk-aware bank account creation payload (UR-2, SR-2.1 to SR-2.3, UC-02).',
+    description:
+      'Risk-aware bank account creation payload (UR-2, SR-2.1 to SR-2.3, UC-02). openingDeposit is required and must be >= $100.00 when accountType is SAVINGS; optional for CURRENT.',
   })
 
 export const accountResponseSchema = z

@@ -1,6 +1,3 @@
-import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
-import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
-
 const BILLING_CYCLE_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/u
 const MONTHS_PER_YEAR = 12
 
@@ -23,10 +20,7 @@ export class BillingCycle {
   static parse(value: string): BillingCycle {
     const match = BILLING_CYCLE_PATTERN.exec(value)
     if (match === null) {
-      throw new DomainError(
-        ErrorCode.ERR_VALIDATION_FAILED,
-        'Billing cycle must be a UTC calendar month in YYYY-MM format.',
-      )
+      throw new RangeError('Billing cycle must be a UTC calendar month in YYYY-MM format.')
     }
     // Both groups are guaranteed by the pattern; these are calendar integers, not money.
     return new BillingCycle(value, Number(match[1]) * MONTHS_PER_YEAR + Number(match[2]) - 1)

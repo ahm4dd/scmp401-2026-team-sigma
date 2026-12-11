@@ -112,18 +112,12 @@ function assertNonEmptyId(value: string, label: string): void {
  */
 function assertDistinctAccounts(accounts: readonly AccountExposureInput[]): void {
   if (accounts.length === 0) {
-    throw new DomainError(
-      ErrorCode.ERR_VALIDATION_FAILED,
-      'Billing-cycle evaluation requires at least one customer account.',
-    )
+    throw new RangeError('Billing-cycle evaluation requires at least one customer account.')
   }
   const seen = new Set<string>()
   for (const { accountId } of accounts) {
     if (accountId.trim().length === 0 || seen.has(accountId)) {
-      throw new DomainError(
-        ErrorCode.ERR_VALIDATION_FAILED,
-        'Billing-cycle accounts must have distinct, non-empty account IDs.',
-      )
+      throw new RangeError('Billing-cycle accounts must have distinct, non-empty account IDs.')
     }
     seen.add(accountId)
   }
@@ -278,8 +272,9 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
       }
     }
 
+    // UC-02 4a, SR-2.3: SAVINGS requires an opening deposit >= $100.00.
     const savingsFloor = Money.fromDb(SAVINGS_MIN_BALANCE_FLOOR)
-    if (input.openingDeposit !== undefined && input.openingDeposit.lt(savingsFloor)) {
+    if (input.openingDeposit === undefined || input.openingDeposit.lt(savingsFloor)) {
       throw new DomainError(ErrorCode.ERR_MIN_BALANCE_FLOOR)
     }
 

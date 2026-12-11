@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing'
-import { elNrpSnapshots, riskEvaluations } from '@workspace/database/risk'
+import { outboxEvents } from '@workspace/database/audit'
+import { elNrpSnapshots, riskEvaluations, trustProfiles } from '@workspace/database/risk'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -7,9 +8,11 @@ import { AppModule } from '@/app/app.module.js'
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
+import { RISK_OUTBOX_EVENT_TYPE } from '@/modules/risk/application/services/risk-outbox.mapper.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
 import { RiskTier } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
+import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
@@ -28,6 +31,7 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
   const testUserId = globalThis.crypto.randomUUID()
   const testAccountId = globalThis.crypto.randomUUID()
   const triggerReason = `${globalThis.e2ePrefix}_OPENING`.slice(0, 64)
+  const requestId = `${globalThis.e2ePrefix}_risk_open`.slice(0, 64)
 
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({
@@ -85,12 +89,14 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
       version: 1,
     })
 
-    // 2. Evaluate Current account opening and verify append-only risk_evaluations row
+    // 2. Evaluate Current account opening and verify append-only risk_evaluations + outbox row
     const openingDecision = await riskPort.evaluateAccountOpening({
       userId: testUserId,
       accountId: testAccountId,
       accountType: 'CURRENT',
       kycVerified: true,
+      requestId,
+      actorRole: Role.CUSTOMER,
       triggerReason,
       evaluatedAt: new Date('2026-10-02T00:00:00.000Z'),
     })
@@ -156,6 +162,7 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
       userId: testUserId,
       accountType: 'CURRENT',
       kycVerified: true,
+      requestId,
       triggerReason,
     })
     expect(postSuspension.overdraftLimit.toDb()).toBe('0.0000')
@@ -167,5 +174,303 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     await expect(repository.save(staleProfile as RiskProfileAggregate, 1)).rejects.toThrowError(
       expect.objectContaining({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT }),
     )
+  })
+
+  it('onboards a new customer atomically during account opening and audits approval in outbox_events (SR-2.1)', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+    const userId = globalThis.crypto.randomUUID()
+    const accountId = globalThis.crypto.randomUUID()
+    const reqId = `${globalThis.e2ePrefix}_onb_ok`.slice(0, 64)
+
+    const decision = await riskPort.evaluateAccountOpening({
+      userId,
+      accountId,
+      accountType: 'CURRENT',
+      kycVerified: true,
+      requestId: reqId,
+      actorRole: Role.CUSTOMER,
+      trustScoreComponents: { kycScore: 40, creditScore: 30, tenureScore: 10 },
+    })
+
+    expect(decision).toMatchObject({
+      eligible: true,
+      trustScore: 80,
+      riskTier: RiskTier.LOW,
+      overdraftSuspended: false,
+    })
+    expect(decision.overdraftLimit.toDb()).toBe('500.0000')
+
+    const [profileRow] = await activeDb
+      .select()
+      .from(trustProfiles)
+      .where(eq(trustProfiles.userId, userId))
+    expect(profileRow).toMatchObject({
+      userId,
+      trustScore: 80,
+      riskTier: RiskTier.LOW,
+      version: 1,
+    })
+
+    const evalRows = await activeDb
+      .select()
+      .from(riskEvaluations)
+      .where(eq(riskEvaluations.userId, userId))
+    expect(evalRows).toHaveLength(1)
+    expect(evalRows[0]?.assignedOverdraftLimit).toBe('500.0000')
+
+    const outboxRows = await activeDb
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, profileRow?.riskProfileId as string))
+    expect(outboxRows.map((row) => row.eventType)).toEqual([
+      RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED,
+      RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_APPROVED,
+    ])
+    expect(outboxRows[1]?.payload).toMatchObject({
+      schemaVersion: 1,
+      audit: {
+        action: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_APPROVED,
+        outcome: 'SUCCESS',
+        requestId: reqId,
+        actorId: userId,
+        role: Role.CUSTOMER,
+        accountId,
+      },
+      data: {
+        userId,
+        accountType: 'CURRENT',
+        trustScore: 80,
+        riskTier: RiskTier.LOW,
+        overdraftLimit: '500.0000',
+      },
+    })
+  })
+
+  it('commits KYC manual-review rejection (trust_profiles, risk_evaluations, outbox_events) before throwing ERR_KYC_MANUAL_REVIEW_REQUIRED', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+
+    // Case A: Critical trust score (T < 30) computed during onboarding
+    const criticalUserId = globalThis.crypto.randomUUID()
+    const criticalReqId = `${globalThis.e2ePrefix}_kyc_t25`.slice(0, 64)
+
+    await expect(
+      riskPort.evaluateAccountOpening({
+        userId: criticalUserId,
+        accountType: 'SAVINGS',
+        kycVerified: false,
+        openingDeposit: Money.fromDb('150.0000'),
+        requestId: criticalReqId,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 10, creditScore: 10, tenureScore: 5 },
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
+    )
+
+    const [profileRow] = await activeDb
+      .select()
+      .from(trustProfiles)
+      .where(eq(trustProfiles.userId, criticalUserId))
+    expect(profileRow).toMatchObject({
+      userId: criticalUserId,
+      trustScore: 25,
+      riskTier: RiskTier.CRITICAL,
+    })
+
+    const evalRows = await activeDb
+      .select()
+      .from(riskEvaluations)
+      .where(eq(riskEvaluations.userId, criticalUserId))
+    expect(evalRows).toHaveLength(1)
+    expect(evalRows[0]).toMatchObject({
+      triggerReason: 'ACCOUNT_OPENING_KYC_REVIEW',
+      trustScore: 25,
+      riskTier: RiskTier.CRITICAL,
+      assignedOverdraftLimit: '0.0000',
+    })
+
+    const outboxRows = await activeDb
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, profileRow?.riskProfileId as string))
+    expect(outboxRows.map((row) => row.eventType)).toEqual([
+      RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED,
+      RISK_OUTBOX_EVENT_TYPE.KYC_MANUAL_REVIEW_REQUIRED,
+    ])
+    expect(outboxRows[1]?.payload).toMatchObject({
+      schemaVersion: 1,
+      audit: {
+        action: RISK_OUTBOX_EVENT_TYPE.KYC_MANUAL_REVIEW_REQUIRED,
+        outcome: 'FAILURE',
+        reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+        requestId: criticalReqId,
+      },
+      data: {
+        userId: criticalUserId,
+        trustScore: 25,
+        riskTier: RiskTier.CRITICAL,
+        manualReviewRequired: true,
+        reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+      },
+    })
+
+    // Case B: Missing profile with no trustScoreComponents still commits outbox audit row
+    const missingProfileUserId = globalThis.crypto.randomUUID()
+    const missingReqId = `${globalThis.e2ePrefix}_kyc_none`.slice(0, 64)
+
+    await expect(
+      riskPort.evaluateAccountOpening({
+        userId: missingProfileUserId,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: missingReqId,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
+    )
+
+    const missingOutbox = await activeDb
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, missingProfileUserId))
+    expect(missingOutbox).toHaveLength(1)
+    expect(missingOutbox[0]).toMatchObject({
+      aggregateType: 'user',
+      eventType: RISK_OUTBOX_EVENT_TYPE.KYC_MANUAL_REVIEW_REQUIRED,
+      payload: {
+        schemaVersion: 1,
+        audit: {
+          outcome: 'FAILURE',
+          reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+          requestId: missingReqId,
+        },
+        data: {
+          userId: missingProfileUserId,
+          riskProfileId: null,
+          manualReviewRequired: true,
+        },
+      },
+    })
+  })
+
+  it('commits risk-threshold rejection (30 <= T < 50 CURRENT) before throwing ERR_RISK_THRESHOLD_EXCEEDED', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+    const userId = globalThis.crypto.randomUUID()
+    const reqId = `${globalThis.e2ePrefix}_risk_hi`.slice(0, 64)
+
+    await expect(
+      riskPort.evaluateAccountOpening({
+        userId,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: reqId,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 25, creditScore: 15, tenureScore: 0 },
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED }))
+
+    const [profileRow] = await activeDb
+      .select()
+      .from(trustProfiles)
+      .where(eq(trustProfiles.userId, userId))
+    expect(profileRow).toMatchObject({
+      userId,
+      trustScore: 40,
+      riskTier: RiskTier.HIGH,
+    })
+
+    const evalRows = await activeDb
+      .select()
+      .from(riskEvaluations)
+      .where(eq(riskEvaluations.userId, userId))
+    expect(evalRows).toHaveLength(1)
+    expect(evalRows[0]).toMatchObject({
+      triggerReason: 'ACCOUNT_OPENING_RISK_REJECTED',
+      trustScore: 40,
+      riskTier: RiskTier.HIGH,
+      assignedOverdraftLimit: '0.0000',
+    })
+
+    const outboxRows = await activeDb
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, profileRow?.riskProfileId as string))
+    expect(outboxRows.map((row) => row.eventType)).toEqual([
+      RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED,
+      RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_REJECTED,
+    ])
+    expect(outboxRows[1]?.payload).toMatchObject({
+      schemaVersion: 1,
+      audit: {
+        action: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_REJECTED,
+        outcome: 'FAILURE',
+        reasonCode: ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED,
+        requestId: reqId,
+      },
+      data: {
+        userId,
+        trustScore: 40,
+        riskTier: RiskTier.HIGH,
+        manualReviewRequired: false,
+        reasonCode: ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED,
+      },
+    })
+  })
+
+  it('rejects SAVINGS with missing or < $100 openingDeposit with ERR_MIN_BALANCE_FLOOR and rolls back cleanly (UC-02 4a)', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+    const userId = globalThis.crypto.randomUUID()
+    const reqId = `${globalThis.e2ePrefix}_sav_min`.slice(0, 64)
+
+    await expect(
+      riskPort.evaluateAccountOpening({
+        userId,
+        accountType: 'SAVINGS',
+        kycVerified: true,
+        requestId: reqId,
+        trustScoreComponents: { kycScore: 30, creditScore: 20, tenureScore: 10 },
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_MIN_BALANCE_FLOOR }))
+
+    await expect(
+      riskPort.evaluateAccountOpening({
+        userId,
+        accountType: 'SAVINGS',
+        kycVerified: true,
+        openingDeposit: Money.fromDb('99.9900'),
+        requestId: reqId,
+        trustScoreComponents: { kycScore: 30, creditScore: 20, tenureScore: 10 },
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_MIN_BALANCE_FLOOR }))
+
+    expect(
+      await activeDb.select().from(trustProfiles).where(eq(trustProfiles.userId, userId)),
+    ).toEqual([])
+    expect(
+      await activeDb.select().from(riskEvaluations).where(eq(riskEvaluations.userId, userId)),
+    ).toEqual([])
+  })
+
+  it('maps duplicate trust_profiles.user_id (SQLSTATE 23505) to ERR_TX_ROLLBACK, never ERR_CONCURRENT_TX_CONFLICT (ADR 0007)', async () => {
+    const userId = globalThis.crypto.randomUUID()
+    const reqId = `${globalThis.e2ePrefix}_dup_23505`.slice(0, 64)
+
+    const first = await riskPort.onboardCustomerProfile({
+      userId,
+      requestId: reqId,
+      actorRole: Role.CUSTOMER,
+      trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
+    })
+    expect(first.trustScore).toBe(75)
+    expect(first.riskTier).toBe(RiskTier.LOW)
+
+    // Second onboarding insert for the same userId hits uq_trust_profiles_user_id (SQLSTATE 23505).
+    await expect(
+      riskPort.onboardCustomerProfile({
+        userId,
+        requestId: reqId,
+        trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
   })
 })

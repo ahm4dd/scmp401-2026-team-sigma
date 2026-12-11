@@ -1171,6 +1171,7 @@ export interface components {
        */
       unlockedAt: string
     }
+    /** @description Risk-aware bank account creation payload (UR-2, SR-2.1 to SR-2.3, UC-02). openingDeposit is required and must be >= $100.00 when accountType is SAVINGS; optional for CURRENT accounts. */
     CreateAccountRequest: {
       accountType: components['schemas']['AccountType']
       openingDeposit?: components['schemas']['MoneyAmountInput']

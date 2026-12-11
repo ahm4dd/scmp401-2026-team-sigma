@@ -56,7 +56,7 @@ export interface RiskProfileRepositoryPort {
     expectedVersion?: number,
     tx?: TransactionContext,
   ): Promise<void>
-  recordEvaluation(record: RiskEvaluationRecord): Promise<void>
+  recordEvaluation(record: RiskEvaluationRecord, tx?: TransactionContext): Promise<void>
   /** Append-only insert; a second row for the same account and cycle is a rolled-back error. */
   recordElNrpSnapshots(
     tx: TransactionContext,

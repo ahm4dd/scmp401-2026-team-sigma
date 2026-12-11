@@ -1,17 +1,52 @@
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
+import type { TrustScoreComponentsInput } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
 import type { AccountTypeValue } from '@/shared-kernel/domain/enums/account-type.enum.js'
+import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 export const RISK_EVALUATION_PORT_TOKEN = Symbol('RISK_EVALUATION_PORT_TOKEN')
 
 export type RiskAccountType = AccountTypeValue
 
+export type { TrustScoreComponentsInput }
+
+export interface OnboardCustomerProfileCommand {
+  readonly userId: string
+  /** SR-2.1 Trust Score components used to compute the customer's initial profile. */
+  readonly trustScoreComponents: TrustScoreComponentsInput
+  /**
+   * Correlation ID written to the audit trail with the outbox event (`X-Request-Id`);
+   * 1..64 characters (`audit_logs.request_id`).
+   */
+  readonly requestId: string
+  readonly actorId?: string | null
+  readonly actorRole?: RoleValue | null
+  readonly triggerReason?: string
+  readonly evaluatedAt?: Date
+}
+
 export interface EvaluateAccountOpeningCommand {
   readonly userId: string
   readonly accountType: RiskAccountType
   readonly kycVerified: boolean
+  /**
+   * Correlation ID written to the audit trail with any outbox event (`X-Request-Id`);
+   * 1..64 characters (`audit_logs.request_id`).
+   */
+  readonly requestId: string
+  /**
+   * Optional SR-2.1 Trust Score components evaluated during account creation.
+   * When no `trust_profiles` row exists yet for `userId`, supplying these computes `T`,
+   * persists the initial profile, and evaluates account eligibility in one atomic unit of work.
+   * When a profile already exists and components are supplied, the score is recalculated first.
+   * When omitted and no profile exists, opening fails closed with
+   * `ERR_KYC_MANUAL_REVIEW_REQUIRED` (audited and routed to staff).
+   */
+  readonly trustScoreComponents?: TrustScoreComponentsInput
   readonly openingDeposit?: Money
   readonly accountId?: string
+  readonly actorId?: string | null
+  readonly actorRole?: RoleValue | null
   readonly triggerReason?: string
   readonly evaluatedAt?: Date
 }
@@ -131,6 +166,7 @@ export interface RiskProfileSnapshot {
  * Cross-context port exported by RiskModule for accounts/ (#35) and admin/ (#36) (Rule 01).
  */
 export interface RiskEvaluationPort {
+  onboardCustomerProfile(command: OnboardCustomerProfileCommand): Promise<RiskProfileSnapshot>
   evaluateAccountOpening(
     command: EvaluateAccountOpeningCommand,
   ): Promise<AccountEligibilityDecision>

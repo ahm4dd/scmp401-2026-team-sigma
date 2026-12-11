@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RiskEvaluationService } from '@/modules/risk/application/services/risk-evaluation.service.js'
+import { RISK_OUTBOX_EVENT_TYPE } from '@/modules/risk/application/services/risk-outbox.mapper.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
 import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { RiskTier } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
+import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
@@ -32,7 +34,7 @@ const TX = Object.freeze({}) as TransactionContext
 const BASE_DATE = new Date('2026-12-01T00:00:00.000Z')
 const CLOCK_NOW = new Date('2026-12-15T09:30:00.000Z')
 const GENERATED_EVENT_ID = 'e9999999-9999-4999-8999-999999999999'
-const REQUEST_ID = 'job_risk_billing_2026-12'
+const REQUEST_ID = 'req_risk_2026-12_0001'
 
 function makeProfile(overrides?: {
   kycScore?: number
@@ -93,25 +95,216 @@ describe('risk evaluation service (application layer)', () => {
     vi.clearAllMocks()
   })
 
+  describe('onboardCustomerProfile', () => {
+    it('computes initial Trust Score, persists profile + evaluation + outbox event atomically', async () => {
+      const profileId = 'b2222222-2222-4222-8222-222222222222'
+      const eventId = 'e2222222-2222-4222-8222-222222222222'
+      idGenerator.nextId.mockReturnValueOnce(profileId).mockReturnValueOnce(eventId)
+
+      const snapshot = await service.onboardCustomerProfile({
+        userId: USER_ID,
+        requestId: REQUEST_ID,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
+      })
+
+      expect(snapshot).toMatchObject({
+        riskProfileId: profileId,
+        userId: USER_ID,
+        trustScore: 75,
+        riskTier: RiskTier.LOW,
+        kycScore: 35,
+        creditScore: 25,
+        tenureScore: 15,
+        penaltyFlags: 0,
+        probabilityOfDefault: '0.0200',
+        lossGivenDefault: '0.7500',
+        overdraftSuspended: false,
+        version: 1,
+        evaluatedAt: CLOCK_NOW,
+      })
+      expect(snapshot.currentOverdraftLimit.toDb()).toBe('500.0000')
+      expect(unitOfWork.run).toHaveBeenCalledTimes(1)
+      expect(repository.save).toHaveBeenCalledWith(expect.any(RiskProfileAggregate), undefined, TX)
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          riskProfileId: profileId,
+          userId: USER_ID,
+          triggerReason: 'CUSTOMER_ONBOARDING',
+          trustScore: 75,
+          riskTier: RiskTier.LOW,
+          assignedOverdraftLimit: Money.fromDb('500.0000'),
+          evaluatedAt: CLOCK_NOW,
+        }),
+        TX,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventId,
+          eventType: RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED,
+          aggregateId: profileId,
+          audit: expect.objectContaining({
+            actorId: USER_ID,
+            role: Role.CUSTOMER,
+            outcome: 'SUCCESS',
+            requestId: REQUEST_ID,
+          }),
+        }),
+      ])
+    })
+
+    it('rejects invalid userId, requestId, or triggerReason with RangeError before opening a transaction', async () => {
+      await expect(
+        service.onboardCustomerProfile({
+          userId: '  ',
+          requestId: REQUEST_ID,
+          trustScoreComponents: { kycScore: 30, creditScore: 20, tenureScore: 10 },
+        }),
+      ).rejects.toThrowError(RangeError)
+
+      await expect(
+        service.onboardCustomerProfile({
+          userId: USER_ID,
+          requestId: 'x'.repeat(65),
+          trustScoreComponents: { kycScore: 30, creditScore: 20, tenureScore: 10 },
+        }),
+      ).rejects.toThrowError(RangeError)
+
+      await expect(
+        service.onboardCustomerProfile({
+          userId: USER_ID,
+          requestId: REQUEST_ID,
+          triggerReason: 'x'.repeat(65),
+          trustScoreComponents: { kycScore: 30, creditScore: 20, tenureScore: 10 },
+        }),
+      ).rejects.toThrowError(RangeError)
+
+      expect(unitOfWork.run).not.toHaveBeenCalled()
+    })
+  })
+
   describe('evaluateAccountOpening', () => {
-    it('fails closed with ERR_KYC_MANUAL_REVIEW_REQUIRED when no trust profile exists', async () => {
-      repository.findByUserId.mockResolvedValue(null)
+    it('commits KYC manual-review outbox event before throwing ERR_KYC_MANUAL_REVIEW_REQUIRED when no profile exists', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(null)
+      let committed = false
+      unitOfWork.run.mockImplementation(async (work) => {
+        const result = await work(TX)
+        committed = true
+        return result
+      })
 
       await expect(
         service.evaluateAccountOpening({
           userId: USER_ID,
           accountType: 'CURRENT',
           kycVerified: true,
+          requestId: REQUEST_ID,
         }),
       ).rejects.toThrowError(
         expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
       )
+
+      expect(committed).toBe(true)
       expect(repository.recordEvaluation).not.toHaveBeenCalled()
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventId: GENERATED_EVENT_ID,
+          eventType: RISK_OUTBOX_EVENT_TYPE.KYC_MANUAL_REVIEW_REQUIRED,
+          aggregateType: 'user',
+          aggregateId: USER_ID,
+          audit: expect.objectContaining({
+            outcome: 'FAILURE',
+            reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+            requestId: REQUEST_ID,
+          }),
+          data: expect.objectContaining({
+            userId: USER_ID,
+            riskProfileId: null,
+            manualReviewRequired: true,
+          }),
+        }),
+      ])
     })
 
-    it('approves eligible Current account and records immutable evaluation history', async () => {
+    it('creates initial trust profile on first account opening when trustScoreComponents are supplied', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(null)
+      const profileId = 'b3333333-3333-4333-8333-333333333333'
+      const profileEventId = 'e3333333-3333-4333-8333-333333333333'
+      const approvalEventId = 'e4444444-4444-4444-8444-444444444444'
+      idGenerator.nextId
+        .mockReturnValueOnce(profileId)
+        .mockReturnValueOnce(profileEventId)
+        .mockReturnValueOnce(approvalEventId)
+
+      const decision = await service.evaluateAccountOpening({
+        userId: USER_ID,
+        accountId: ACCOUNT_ID,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: REQUEST_ID,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 35, creditScore: 20, tenureScore: 10 },
+      })
+
+      expect(decision).toMatchObject({
+        eligible: true,
+        trustScore: 65,
+        riskTier: RiskTier.MEDIUM,
+        overdraftSuspended: false,
+      })
+      expect(decision.overdraftLimit.toDb()).toBe('200.0000')
+      expect(repository.save).toHaveBeenCalledWith(expect.any(RiskProfileAggregate), undefined, TX)
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          riskProfileId: profileId,
+          userId: USER_ID,
+          accountId: ACCOUNT_ID,
+          triggerReason: 'ACCOUNT_OPENING',
+          trustScore: 65,
+          riskTier: RiskTier.MEDIUM,
+          assignedOverdraftLimit: Money.fromDb('200.0000'),
+          evaluatedAt: CLOCK_NOW,
+        }),
+        TX,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventId: profileEventId,
+          eventType: RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED,
+        }),
+        expect.objectContaining({
+          eventId: approvalEventId,
+          eventType: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_APPROVED,
+          audit: expect.objectContaining({
+            outcome: 'SUCCESS',
+            requestId: REQUEST_ID,
+          }),
+        }),
+      ])
+    })
+
+    it('recalculates an existing trust profile when trustScoreComponents are supplied', async () => {
+      const existing = makeProfile({ version: 2 })
+      repository.findByUserIdForUpdate.mockResolvedValue(existing)
+
+      const decision = await service.evaluateAccountOpening({
+        userId: USER_ID,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: REQUEST_ID,
+        trustScoreComponents: { kycScore: 30, creditScore: 25, tenureScore: 10 },
+      })
+
+      expect(decision.trustScore).toBe(65)
+      expect(decision.riskTier).toBe(RiskTier.MEDIUM)
+      expect(decision.overdraftLimit.toDb()).toBe('200.0000')
+      expect(repository.save).toHaveBeenCalledWith(existing, 2, TX)
+      expect(existing.version).toBe(3)
+    })
+
+    it('approves eligible Current account and records immutable evaluation + outbox atomically', async () => {
       const profile = makeProfile()
-      repository.findByUserId.mockResolvedValue(profile)
+      repository.findByUserIdForUpdate.mockResolvedValue(profile)
       const evaluatedAt = new Date('2026-12-10T10:00:00.000Z')
 
       const decision = await service.evaluateAccountOpening({
@@ -119,6 +312,7 @@ describe('risk evaluation service (application layer)', () => {
         accountId: ACCOUNT_ID,
         accountType: 'CURRENT',
         kycVerified: true,
+        requestId: REQUEST_ID,
         triggerReason: 'ACCOUNT_OPENING',
         evaluatedAt,
       })
@@ -127,30 +321,45 @@ describe('risk evaluation service (application layer)', () => {
       expect(decision.trustScore).toBe(88)
       expect(decision.riskTier).toBe(RiskTier.LOW)
       expect(decision.overdraftLimit.toDb()).toBe('500.0000')
-      expect(repository.recordEvaluation).toHaveBeenCalledWith({
-        riskProfileId: PROFILE_ID,
-        userId: USER_ID,
-        accountId: ACCOUNT_ID,
-        triggerReason: 'ACCOUNT_OPENING',
-        kycScore: 38,
-        creditScore: 30,
-        tenureScore: 20,
-        penaltyFlags: 0,
-        trustScore: 88,
-        riskTier: RiskTier.LOW,
-        assignedOverdraftLimit: Money.fromDb('500.0000'),
-        evaluatedAt,
-      })
+      expect(repository.save).not.toHaveBeenCalled()
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        {
+          riskProfileId: PROFILE_ID,
+          userId: USER_ID,
+          accountId: ACCOUNT_ID,
+          triggerReason: 'ACCOUNT_OPENING',
+          kycScore: 38,
+          creditScore: 30,
+          tenureScore: 20,
+          penaltyFlags: 0,
+          trustScore: 88,
+          riskTier: RiskTier.LOW,
+          assignedOverdraftLimit: Money.fromDb('500.0000'),
+          evaluatedAt,
+        },
+        TX,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventType: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_APPROVED,
+          aggregateId: PROFILE_ID,
+          audit: expect.objectContaining({
+            outcome: 'SUCCESS',
+            requestId: REQUEST_ID,
+          }),
+        }),
+      ])
     })
 
-    it('uses default triggerReason and injected clock timestamp when optional opening fields are omitted', async () => {
-      repository.findByUserId.mockResolvedValue(makeProfile())
+    it('uses default triggerReason and injected clock timestamp for SAVINGS with valid deposit', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(makeProfile())
 
       const decision = await service.evaluateAccountOpening({
         userId: USER_ID,
         accountType: 'SAVINGS',
         kycVerified: false,
         openingDeposit: Money.fromDb('100.0000'),
+        requestId: REQUEST_ID,
       })
 
       expect(decision.eligible).toBe(true)
@@ -160,24 +369,144 @@ describe('risk evaluation service (application layer)', () => {
           triggerReason: 'ACCOUNT_OPENING',
           evaluatedAt: CLOCK_NOW,
         }),
+        TX,
       )
     })
 
-    it('propagates DomainError without recording approval when HIGH risk requests Current account', async () => {
-      repository.findByUserId.mockResolvedValue(
+    it('persists profile, rejection evaluation, and FAILURE outbox event BEFORE throwing ERR_KYC_MANUAL_REVIEW_REQUIRED for T < 30', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(null)
+      let committed = false
+      unitOfWork.run.mockImplementation(async (work) => {
+        const result = await work(TX)
+        committed = true
+        return result
+      })
+
+      await expect(
+        service.evaluateAccountOpening({
+          userId: USER_ID,
+          accountType: 'SAVINGS',
+          kycVerified: false,
+          openingDeposit: Money.fromDb('200.0000'),
+          requestId: REQUEST_ID,
+          trustScoreComponents: { kycScore: 10, creditScore: 10, tenureScore: 5 },
+        }),
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
+      )
+
+      expect(committed).toBe(true)
+      expect(repository.save).toHaveBeenCalledTimes(1)
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          triggerReason: 'ACCOUNT_OPENING_KYC_REVIEW',
+          trustScore: 25,
+          riskTier: RiskTier.CRITICAL,
+          assignedOverdraftLimit: Money.zero(),
+        }),
+        TX,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({ eventType: RISK_OUTBOX_EVENT_TYPE.PROFILE_EVALUATED }),
+        expect.objectContaining({
+          eventType: RISK_OUTBOX_EVENT_TYPE.KYC_MANUAL_REVIEW_REQUIRED,
+          audit: expect.objectContaining({
+            outcome: 'FAILURE',
+            reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+            requestId: REQUEST_ID,
+          }),
+          data: expect.objectContaining({
+            manualReviewRequired: true,
+            trustScore: 25,
+            riskTier: RiskTier.CRITICAL,
+          }),
+        }),
+      ])
+    })
+
+    it('commits rejection evaluation + outbox BEFORE throwing ERR_RISK_THRESHOLD_EXCEEDED for HIGH risk requesting Current account', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(
         makeProfile({ kycScore: 25, creditScore: 15, tenureScore: 12, penaltyFlags: 10 }),
       )
+      let committed = false
+      unitOfWork.run.mockImplementation(async (work) => {
+        const result = await work(TX)
+        committed = true
+        return result
+      })
 
       await expect(
         service.evaluateAccountOpening({
           userId: USER_ID,
           accountType: 'CURRENT',
           kycVerified: true,
+          requestId: REQUEST_ID,
         }),
       ).rejects.toThrowError(
         expect.objectContaining({ code: ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED }),
       )
+
+      expect(committed).toBe(true)
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          riskProfileId: PROFILE_ID,
+          triggerReason: 'ACCOUNT_OPENING_RISK_REJECTED',
+          trustScore: 42,
+          riskTier: RiskTier.HIGH,
+          assignedOverdraftLimit: Money.zero(),
+        }),
+        TX,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventType: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_REJECTED,
+          audit: expect.objectContaining({
+            outcome: 'FAILURE',
+            reasonCode: ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED,
+            requestId: REQUEST_ID,
+          }),
+          data: expect.objectContaining({
+            manualReviewRequired: false,
+            trustScore: 42,
+            riskTier: RiskTier.HIGH,
+          }),
+        }),
+      ])
+    })
+
+    it('aborts transaction with ERR_MIN_BALANCE_FLOOR when SAVINGS omits or underfunds openingDeposit', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(makeProfile())
+      let committed = false
+      unitOfWork.run.mockImplementation(async (work) => {
+        const result = await work(TX)
+        committed = true
+        return result
+      })
+
+      await expect(
+        service.evaluateAccountOpening({
+          userId: USER_ID,
+          accountType: 'SAVINGS',
+          kycVerified: true,
+          requestId: REQUEST_ID,
+        }),
+      ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_MIN_BALANCE_FLOOR }))
+
+      expect(committed).toBe(false)
       expect(repository.recordEvaluation).not.toHaveBeenCalled()
+      expect(outbox.append).not.toHaveBeenCalled()
+    })
+
+    it('rejects invalid requestId with RangeError before opening a transaction', async () => {
+      await expect(
+        service.evaluateAccountOpening({
+          userId: USER_ID,
+          accountType: 'CURRENT',
+          kycVerified: true,
+          requestId: '   ',
+        }),
+      ).rejects.toThrowError(RangeError)
+      expect(unitOfWork.run).not.toHaveBeenCalled()
     })
   })
 
@@ -207,7 +536,7 @@ describe('risk evaluation service (application layer)', () => {
       ...overrides,
     })
 
-    it('rejects a malformed billingCycle before opening a transaction', async () => {
+    it('rejects a malformed billingCycle with RangeError before opening a transaction', async () => {
       await expect(
         service.evaluateBillingCycle({
           userId: USER_ID,
@@ -215,7 +544,7 @@ describe('risk evaluation service (application layer)', () => {
           billingCycle: '2026-13',
           accounts: [overdrawnCurrent],
         }),
-      ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+      ).rejects.toThrowError(RangeError)
       expect(unitOfWork.run).not.toHaveBeenCalled()
     })
 
@@ -369,7 +698,7 @@ describe('risk evaluation service (application layer)', () => {
     })
 
     it.each(['', '   ', 'x'.repeat(65)])(
-      'rejects requestId %j with ERR_VALIDATION_FAILED before opening a transaction',
+      'rejects requestId %j with RangeError before opening a transaction',
       async (requestId) => {
         await expect(
           service.evaluateBillingCycle({
@@ -378,7 +707,7 @@ describe('risk evaluation service (application layer)', () => {
             billingCycle: '2026-12',
             accounts: [overdrawnCurrent],
           }),
-        ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+        ).rejects.toThrowError(RangeError)
         expect(unitOfWork.run).not.toHaveBeenCalled()
       },
     )

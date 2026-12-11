@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
-import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
-import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 describe('billing cycle value object (SR-2.4, frozen policy #7: UTC calendar month)', () => {
   it('parses a YYYY-MM UTC calendar month and round-trips its value', () => {
@@ -13,12 +11,9 @@ describe('billing cycle value object (SR-2.4, frozen policy #7: UTC calendar mon
   })
 
   it.each(['2026-13', '2026-00', '2026-1', '26-11', '2026/11', '2026-11-01', '', ' 2026-11'])(
-    'rejects malformed cycle %j with ERR_VALIDATION_FAILED',
+    'rejects malformed cycle %j with RangeError',
     (raw) => {
-      expect(() => BillingCycle.parse(raw)).toThrowError(DomainError)
-      expect(() => BillingCycle.parse(raw)).toThrowError(
-        expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }),
-      )
+      expect(() => BillingCycle.parse(raw)).toThrowError(RangeError)
     },
   )
 
