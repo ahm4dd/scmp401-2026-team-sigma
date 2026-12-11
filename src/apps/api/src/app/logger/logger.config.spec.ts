@@ -46,6 +46,7 @@ describe('logger config request id wiring (Rule 02, issue #75)', () => {
     expect(inClsContext('req_mixin', () => mixin?.({}, 30, logger))).toStrictEqual({
       requestId: 'req_mixin',
     })
+    expect(inClsContext('', () => mixin?.({}, 30, logger))).toStrictEqual({})
     expect(mixin?.({}, 30, logger)).toStrictEqual({})
   })
 

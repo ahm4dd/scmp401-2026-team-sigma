@@ -101,7 +101,7 @@ export function createLoggerParams(
     // Every line logged inside a request carries the CLS id as `requestId`.
     mixin: () => {
       const requestId: unknown = ClsServiceManager.getClsService().getId()
-      return typeof requestId === 'string' ? { requestId } : {}
+      return typeof requestId === 'string' && requestId.length > 0 ? { requestId } : {}
     },
     customSuccessObject: (req, _res, value: object) => withRequestId(req, value),
     customErrorObject: (req, _res, _error, value: object) => withRequestId(req, value),

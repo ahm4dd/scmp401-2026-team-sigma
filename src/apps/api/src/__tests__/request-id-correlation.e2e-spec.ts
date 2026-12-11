@@ -186,6 +186,8 @@ describe('request id correlation (Rule 02, issue #75)', () => {
     const requestId = res.headers['x-request-id'] as string
     const access = await capture.accessLine('/health')
     expect(access.requestId).toBe(requestId)
+    expect(access.req?.id).toBe(requestId)
+    expectEveryRequestLineToCarry('/health', requestId)
   })
 
   it('sets a valid X-Request-Id on paths outside Nest routing (/openapi.json, unprefixed 404)', async () => {
@@ -238,12 +240,54 @@ describe('request id correlation (Rule 02, issue #75)', () => {
 
     const requestId = res.headers['x-request-id'] as string
     expect(requestId).toMatch(/^req_/u)
+    expect(res.headers['content-type']).toContain('application/problem+json')
+    expect(res.headers['cache-control']).toBe('no-store')
     expect(res.body.requestId).toBe(requestId)
     const filterLine = await capture.waitFor((line) => line['context'] === 'ProblemDetailsFilter')
     expect(filterLine.requestId).toBe(requestId)
   })
 
-  it('propagates a valid client X-Request-Id to header, body and logs', async () => {
+  it('replaces an oversized client X-Request-Id even when body parsing fails before routing', async () => {
+    const path = '/api/v1/correlation-probe/validate'
+    const oversized = 'o'.repeat(100)
+
+    const res = await request(app.getHttpServer())
+      .post(path)
+      .set('X-Request-Id', oversized)
+      .set('Content-Type', 'application/json')
+      .send('{"name":')
+
+    const requestId = res.headers['x-request-id'] as string
+    expect(requestId).not.toBe(oversized)
+    expect(requestId).toMatch(/^req_/u)
+    expect(requestId.length).toBeLessThanOrEqual(64)
+    expect(res.headers['content-type']).toContain('application/problem+json')
+    expect(res.body.requestId).toBe(requestId)
+    expect(JSON.stringify(res.body)).not.toContain(oversized)
+    const filterLine = await capture.waitFor((line) => line['context'] === 'ProblemDetailsFilter')
+    expect(filterLine.requestId).toBe(requestId)
+  })
+
+  it('propagates a valid client X-Request-Id to header, access log and handler logs on success', async () => {
+    const clientId = 'client-ok.01:ab_CD'
+    const path = '/api/v1/correlation-probe/ok'
+
+    const res = await request(app.getHttpServer())
+      .get(path)
+      .set('X-Request-Id', clientId)
+      .expect(200)
+
+    expect(res.headers['x-request-id']).toBe(clientId)
+    const access = await capture.accessLine(path)
+    expect(access.requestId).toBe(clientId)
+    expect(access.req?.id).toBe(clientId)
+    expect(access).not.toHaveProperty('rejectedClientRequestId')
+    const handlerLine = await capture.waitFor((line) => line.msg === 'probe handler reached')
+    expect(handlerLine.requestId).toBe(clientId)
+    expectEveryRequestLineToCarry(path, clientId)
+  })
+
+  it('propagates a valid client X-Request-Id to header, body and logs on error', async () => {
     const clientId = 'client-trace.01:ab_CD'
     const path = '/api/v1/correlation-probe/missing'
 
@@ -260,7 +304,7 @@ describe('request id correlation (Rule 02, issue #75)', () => {
     expectEveryRequestLineToCarry(path, clientId)
   })
 
-  it('accepts a client id of exactly 64 characters', async () => {
+  it('accepts a client id of exactly 64 characters across header and logs', async () => {
     const clientId = 'a'.repeat(64)
 
     const res = await request(app.getHttpServer())
@@ -269,6 +313,32 @@ describe('request id correlation (Rule 02, issue #75)', () => {
       .expect(200)
 
     expect(res.headers['x-request-id']).toBe(clientId)
+    const access = await capture.accessLine('/health')
+    expect(access.requestId).toBe(clientId)
+    expect(access.req?.id).toBe(clientId)
+    expect(access).not.toHaveProperty('rejectedClientRequestId')
+  })
+
+  it('replaces an oversized client X-Request-Id everywhere on success', async () => {
+    const path = '/api/v1/correlation-probe/ok'
+    const oversized = 's'.repeat(128)
+
+    const res = await request(app.getHttpServer())
+      .get(path)
+      .set('X-Request-Id', oversized)
+      .expect(200)
+
+    const requestId = res.headers['x-request-id'] as string
+    expect(requestId).not.toBe(oversized)
+    expect(requestId).toMatch(/^req_/u)
+    expect(requestId.length).toBeLessThanOrEqual(64)
+    const access = await capture.accessLine(path)
+    expect(access.requestId).toBe(requestId)
+    expect(access.req?.id).toBe(requestId)
+    expect(access['rejectedClientRequestId']).toBe(oversized.slice(0, 64))
+    const handlerLine = await capture.waitFor((line) => line.msg === 'probe handler reached')
+    expect(handlerLine.requestId).toBe(requestId)
+    expectEveryRequestLineToCarry(path, requestId)
   })
 
   it.each([
@@ -295,6 +365,30 @@ describe('request id correlation (Rule 02, issue #75)', () => {
       const access = await capture.accessLine(path)
       expect(access.requestId).toBe(requestId)
       expect(access['rejectedClientRequestId']).toBe(clientId.slice(0, 64))
+      expectEveryRequestLineToCarry(path, requestId)
+    },
+  )
+
+  it.each([
+    ['an empty value', ''],
+    ['whitespace only', '   '],
+  ])(
+    'replaces a client X-Request-Id with %s by a generated id everywhere',
+    async (_l, clientId) => {
+      const path = '/api/v1/correlation-probe/boom'
+
+      const res = await request(app.getHttpServer())
+        .get(path)
+        .set('X-Request-Id', clientId)
+        .expect(500)
+
+      const requestId = res.headers['x-request-id'] as string
+      expect(requestId).toMatch(/^req_/u)
+      expect(requestId.length).toBeLessThanOrEqual(64)
+      expect(res.body.requestId).toBe(requestId)
+      const access = await capture.accessLine(path)
+      expect(access.requestId).toBe(requestId)
+      expect(access['rejectedClientRequestId']).toBe('')
       expectEveryRequestLineToCarry(path, requestId)
     },
   )
