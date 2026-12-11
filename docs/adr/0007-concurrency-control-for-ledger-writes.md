@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-09
 - **Deciders:** System Architects, Database & Back-End Lead
-- **Requirements:** SR-3 preamble, SR-3.1, SR-3.4, SR-3.5, NFR Safety, RTM `SecurityAndResilience.spec.ts`
+- **Requirements:** SR-3 preamble, SR-2.2, SR-2.3, SR-2.4, SR-3.1, SR-3.4, SR-3.5, NFR Safety, RTM `SecurityAndResilience.spec.ts`
 
 ## Context
 
@@ -27,6 +27,17 @@ Option 2 (the SRS's "pessimistic row-level locking" branch).
 - These SQLSTATEs MUST roll back and map to `ERR_CONCURRENT_TX_CONFLICT` (`409`): `55P03` (lock not available), `40P01` (deadlock detected), `40001` (serialization failure). The API MUST NOT retry automatically inside the request; the client retries with the same `X-Idempotency-Key`, which is safe (ADR 0004).
 - Any other database failure inside a financial transaction rolls back and maps to `ERR_TX_ROLLBACK` with no internal detail.
 - No network call (payment gateway, notification, HTTP) may run inside a database transaction. Payments use three steps: commit the `PENDING_SETTLEMENT` hold → call the gateway (5 s timeout, circuit breaker) → commit the finalize or the compensating release.
+
+### Database backstop for overdraft and Savings floor (#67)
+
+SR-2.2 and SR-3.1 state the overdraft and Savings floor as rules on a **debit** (`Balance_new < -L_max`, `Balance_old - A >= B_min`). SR-2.4 lowers `L_max` to `0` precisely on overdrawn accounts, and tier downgrades lower it from `500` to `200`. A static `CHECK (balance + overdraft_limit >= 0)` is evaluated on every update, so it blocked both. The static CHECKs are replaced by one trigger:
+
+- The `Account` aggregate (S3-22) is the primary enforcement and returns `ERR_INSUFFICIENT_FUNDS` before any write. The database is a backstop against application bugs, not a second business rule.
+- `accounts_schema.trg_accounts_debit_within_floor` (`BEFORE INSERT OR UPDATE OF balance`) uses the floor `-overdraft_limit` for Current accounts, `min_balance_floor` (`B_min`) for open Savings accounts, and `0` for a Savings account being `CLOSED`.
+  - `INSERT`: the opening balance MUST be at or above the floor.
+  - `UPDATE`: only a balance **decrease** that ends below the floor is rejected. Credits, limit changes, floor changes, and status changes always pass, so an overdrawn account can be suspended or downgraded; it then accepts credits and rejects further debits.
+  - The settlement debit of a payment hold is a forced post: the gateway has already moved the money. The trigger lets a decrease through when a `PENDING_SETTLEMENT` hold on the same account totals exactly `amount + fee_amount` of the decrease. The settlement transaction MUST debit the balance **before** it marks the hold `COMPLETED`.
+- The trigger raises SQLSTATE `23514` (`check_violation`) with constraint name `trg_accounts_debit_within_floor`. The accounts infrastructure MUST map exactly that pair to `422 ERR_INSUFFICIENT_FUNDS`; every other `23514` maps to `ERR_TX_ROLLBACK`.
 
 ## Consequences
 

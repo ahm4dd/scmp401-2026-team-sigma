@@ -186,6 +186,8 @@ A single transaction cannot switch between per-module login roles, so module own
 
 No module may query another module's schema directly. Cross-context access goes through a port or an event.
 
+Overdraft (`-L_max`) and Savings floor (`B_min`) limits gate debits only (SR-2.2, SR-3.1), so `balance` has no static `CHECK`: lowering `L_max` on an overdrawn account (SR-2.4) must succeed. The `Account` aggregate enforces the limit; the trigger `trg_accounts_debit_within_floor` rejects a balance decrease that ends below the floor as a backstop. Infrastructure maps its SQLSTATE `23514` with that constraint name to `ERR_INSUFFICIENT_FUNDS` and every other unexpected database error to `ERR_TX_ROLLBACK` ([ADR 0007](../adr/0007-concurrency-control-for-ledger-writes.md)).
+
 ### 3.6 Transactional outbox
 
 The outbox replaces the boilerplate's purely post-commit audit listeners:

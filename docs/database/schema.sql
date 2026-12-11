@@ -341,19 +341,22 @@ CREATE TABLE IF NOT EXISTS "accounts_schema"."accounts" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "uq_accounts_account_number" UNIQUE ("account_number"),
-  CONSTRAINT "chk_accounts_balance_within_overdraft" CHECK ("balance" + "overdraft_limit" >= 0),
   CONSTRAINT "chk_accounts_overdraft_non_negative" CHECK ("overdraft_limit" >= 0),
   CONSTRAINT "chk_accounts_min_balance_floor_non_negative" CHECK ("min_balance_floor" >= 0),
   CONSTRAINT "chk_accounts_interest_rate_non_negative" CHECK ("interest_rate" >= 0),
   CONSTRAINT "chk_accounts_currency_usd" CHECK ("currency" = 'USD'),
   CONSTRAINT "chk_accounts_version_positive" CHECK ("version" >= 1),
   CONSTRAINT "chk_accounts_savings_no_overdraft" CHECK ("account_type" <> 'SAVINGS' OR "overdraft_limit" = 0),
-  CONSTRAINT "chk_accounts_savings_min_floor" CHECK ("account_type" <> 'SAVINGS' OR "min_balance_floor" >= 100.0000),
-  CONSTRAINT "chk_accounts_savings_balance_floor" CHECK ("account_type" <> 'SAVINGS' OR "status" = 'CLOSED' OR "balance" >= "min_balance_floor")
+  CONSTRAINT "chk_accounts_savings_min_floor" CHECK ("account_type" <> 'SAVINGS' OR "min_balance_floor" >= 100.0000)
 );
 
 CREATE INDEX IF NOT EXISTS "idx_accounts_user_id"
   ON "accounts_schema"."accounts" USING btree ("user_id");
+
+-- Retired static floor CHECKs (#67): re-running this file on an older database
+-- converges it on the debit-only trigger in section 8b.
+ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT IF EXISTS "chk_accounts_balance_within_overdraft";
+ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT IF EXISTS "chk_accounts_savings_balance_floor";
 
 CREATE TABLE IF NOT EXISTS "accounts_schema"."account_daily_balances" (
   "daily_balance_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -704,6 +707,61 @@ EXECUTE FUNCTION "audit_schema"."fn_reject_immutable_column_update"(
 );
 
 -- -----------------------------------------------------------------------------
+-- 8c. Debit-Only Overdraft & Savings Floor Backstop (SR-2.2, SR-2.3, SR-2.4,
+--     ADR 0007). Limits gate debits only: lowering L_max on an overdrawn
+--     account succeeds and blocks further debits. 23514 with constraint
+--     'trg_accounts_debit_within_floor' maps to 422 ERR_INSUFFICIENT_FUNDS.
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_floor numeric(19, 4);
+BEGIN
+  IF NEW."account_type" = 'SAVINGS' AND NEW."status" <> 'CLOSED' THEN
+    v_floor := NEW."min_balance_floor";
+  ELSE
+    v_floor := -NEW."overdraft_limit";
+  END IF;
+
+  IF NEW."balance" >= v_floor THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW."balance" >= OLD."balance" THEN
+      RETURN NEW;
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM "ledger_schema"."payment_holds" ph
+      WHERE ph."source_account_id" = NEW."account_id"
+        AND ph."status" = 'PENDING_SETTLEMENT'
+        AND ph."amount" + ph."fee_amount" = OLD."balance" - NEW."balance"
+    ) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  RAISE EXCEPTION 'Debit floor violated on account %', NEW."account_id"
+    USING
+      ERRCODE = 'check_violation',
+      CONSTRAINT = 'trg_accounts_debit_within_floor',
+      SCHEMA = 'accounts_schema',
+      TABLE = 'accounts';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS "trg_accounts_debit_within_floor" ON "accounts_schema"."accounts";
+
+CREATE TRIGGER "trg_accounts_debit_within_floor"
+BEFORE INSERT OR UPDATE OF "balance" ON "accounts_schema"."accounts"
+FOR EACH ROW
+EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"();
+
+-- -----------------------------------------------------------------------------
 -- 9. Read-Only Reporting Views (SR-4.2, SR-4.3, ADR 0003)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE VIEW "accounts_schema"."v_financial_summary" AS
@@ -849,6 +907,7 @@ ALTER VIEW "risk_schema"."v_risk_exposure" OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"() OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
 ALTER FUNCTION "audit_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
+ALTER FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"() OWNER TO sigma_migrator;
 
 REVOKE ALL ON SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" FROM PUBLIC;
@@ -858,6 +917,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA "auth_schema", "risk_schema", "accounts_sc
 GRANT USAGE ON SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" TO sigma_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "audit_schema" TO sigma_app;
 GRANT EXECUTE ON FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"() TO sigma_app;
+GRANT EXECUTE ON FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"() TO sigma_app;
 
 GRANT SELECT, INSERT ON
   "auth_schema"."users",
