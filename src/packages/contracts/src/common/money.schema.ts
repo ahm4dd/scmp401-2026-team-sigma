@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { invalidAmountErrorRegistry } from '@/common/amount-error-code.js'
+
 /**
  * ADR 0006 input pattern: unsigned decimal string, up to 15 integer digits
  * and at most 2 decimal places (no sign, no exponent).
@@ -31,6 +33,23 @@ export const moneyAmountInputSchema = z
     description: 'Positive USD amount as a decimal string with at most 2 decimal places.',
     examples: ['125.50'],
   })
+
+/**
+ * Withdrawal, transfer, and payment amount (SR-3.1, SR-3.4, SR-3.5). Same rule and OpenAPI
+ * shape as `moneyAmountInputSchema`; a present string that fails it is rejected by the API
+ * with `422 ERR_INVALID_AMOUNT` instead of `ERR_VALIDATION_FAILED` (Rule 02).
+ */
+export const transactionAmountInputSchema = moneyAmountInputSchema
+  .clone()
+  .register(invalidAmountErrorRegistry, { errorCode: 'ERR_INVALID_AMOUNT' })
+
+/**
+ * Deposit amount, including an account opening deposit (SR-3.2, UC-05 1a). A present string
+ * that fails the rule is rejected with `422 ERR_INVALID_DEPOSIT_AMOUNT` (Rule 02).
+ */
+export const depositAmountInputSchema = moneyAmountInputSchema
+  .clone()
+  .register(invalidAmountErrorRegistry, { errorCode: 'ERR_INVALID_DEPOSIT_AMOUNT' })
 
 export const moneyAmountOutputSchema = z
   .string()
