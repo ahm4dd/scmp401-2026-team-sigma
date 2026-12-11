@@ -254,7 +254,10 @@ Never hand-write request/response types in `src/apps/web`. Import `components['s
 
 ## 10. Logging, Correlation & PII
 
-- `RequestContextMiddleware` generates/propagates `X-Request-Id` in `AsyncLocalStorage`.
+- `RequestContextMiddleware` is the single source of the request id. `configureApp()` mounts it with `app.use()` before every other middleware (body-parser, helmet, CORS, docs, and nestjs-pino), so it covers every path.
+  - An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64}$`. The limit is the `varchar(64)` width of `audit_logs.request_id` and `login_logs.request_id`: an unbounded client id would fail every audit append retry. Anything else is replaced by a generated `req_<uuid v4>` (40 characters).
+  - The id is stored once as the nestjs-cls id (`AsyncLocalStorage`) and set as the `X-Request-Id` response header. pino-http `genReqId`, the pino `mixin`, and `ProblemDetailsFilter` read it; none of them generate one. The header, the problem `requestId`, and every log line of the request therefore carry the same value, including errors raised before the controller.
+  - A rejected client value may appear as `rejectedClientRequestId` (at most 64 characters) on the access-log line only. It is never the correlation id, never echoed in a response, and never written to audit rows.
 - `nestjs-pino` emits structured JSON; HTTP logging is allowlisted to `/api/*`.
 - Redact at the logger level, at any depth: `password`, `passwordHash`, `newPassword`, `oldPassword`, `confirmPassword`, `mfaSecret`, `otp`, `totp`, `resetToken`, `backupCodes`, `token`, `accessToken`, `refreshToken`, `secret`, `apiKey`, `privateKey`, `cardNumber`, `cvv`, `authorization`, `cookie`, `set-cookie`, `x-csrf-token`, `x-api-key`. Pino's `*.field` paths match one level only, so list nested paths or use a recursive censor.
 - Propagate `requestId` to outbound gateway calls.

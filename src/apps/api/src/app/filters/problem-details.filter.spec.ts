@@ -12,7 +12,10 @@ import { ProblemDetailsFilter } from './problem-details.filter.js'
 import type { ArgumentsHost } from '@nestjs/common'
 import type { ClsService } from 'nestjs-cls'
 
-function createHostMocks(url = '/api/v1/transfers?secret=hide') {
+function createHostMocks(
+  url = '/api/v1/transfers?secret=hide',
+  requestHeaders: Record<string, string> = {},
+) {
   const headers: Record<string, string> = {}
   let statusCode = 0
   let jsonBody: Record<string, unknown> | undefined
@@ -35,7 +38,7 @@ function createHostMocks(url = '/api/v1/transfers?secret=hide') {
     method: 'POST',
     originalUrl: url,
     url,
-    headers: {},
+    headers: requestHeaders,
   }
 
   const host = createMock<ArgumentsHost>({
@@ -120,5 +123,36 @@ describe('problem details filter (ADR 0002, Rule 02)', () => {
     expect(unexpectedResult.body?.['errorCode']).toBe('ERR_INTERNAL')
     expect(String(unexpectedResult.body?.['detail'])).not.toContain('secret_password')
     expect(String(unexpectedResult.body?.['detail'])).not.toContain('SELECT')
+  })
+
+  it('never echoes an invalid client X-Request-Id when the CLS context is missing (issue #75)', () => {
+    // Outside a CLS context getId() returns undefined at runtime despite its type.
+    const cls = createMock<ClsService>({ getId: () => undefined as unknown as string })
+    const filter = new ProblemDetailsFilter(cls)
+    const oversized = 'x'.repeat(300)
+    const { host, getResult } = createHostMocks('/api/v1/transfers', {
+      'x-request-id': oversized,
+    })
+
+    filter.catch(new DomainError(ErrorCode.ERR_INSUFFICIENT_FUNDS), host)
+
+    const result = getResult()
+    const requestId = String(result.body?.['requestId'])
+    expect(requestId).toMatch(/^req_[0-9a-f-]{36}$/u)
+    expect(result.headers['X-Request-Id']).toBe(requestId)
+  })
+
+  it('keeps a valid client X-Request-Id when the CLS context is missing', () => {
+    // Outside a CLS context getId() returns undefined at runtime despite its type.
+    const cls = createMock<ClsService>({ getId: () => undefined as unknown as string })
+    const filter = new ProblemDetailsFilter(cls)
+    const { host, getResult } = createHostMocks('/api/v1/transfers', {
+      'x-request-id': 'edge-trace-01',
+    })
+
+    filter.catch(new DomainError(ErrorCode.ERR_INSUFFICIENT_FUNDS), host)
+
+    expect(getResult().body?.['requestId']).toBe('edge-trace-01')
+    expect(getResult().headers['X-Request-Id']).toBe('edge-trace-01')
   })
 })

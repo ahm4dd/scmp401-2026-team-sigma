@@ -16,7 +16,7 @@ Human-facing detail: [`docs/standards/api-conventions.md`](../../docs/standards/
 NestJS runs middleware → guards → interceptors → pipes → handler; the list follows that order.
 
 ```text
-1. RequestContextMiddleware   X-Request-Id (generate or propagate) into AsyncLocalStorage (nestjs-cls)
+1. RequestContextMiddleware   first app.use(): one X-Request-Id per request into nestjs-cls (see Logging)
 2. Security headers / CORS    helmet; CORS allowlist from config; credentials: true
 3. ThrottlerGuard (Redis)     /auth/login and /auth/recover 5 req/min; authenticated API 100 req/min
 4. JwtAuthGuard + RolesGuard  HttpOnly cookie, Redis session/JTI check, RBAC; deny by default
@@ -103,6 +103,8 @@ Every `4xx`/`5xx` response uses `Content-Type: application/problem+json` and `Ca
 ## Logging & Redaction
 
 - `nestjs-pino`, structured JSON, `requestId` on every line. Never log request or response bodies for auth, recovery, or payment routes.
+- The request id has exactly one source: `RequestContextMiddleware`, mounted with `app.use()` before every other middleware. It accepts an incoming `X-Request-Id` only if it matches `^[A-Za-z0-9._:-]{1,64}$` (the `varchar(64)` width of `audit_logs.request_id` and `login_logs.request_id`); otherwise it generates `req_<uuid v4>` (40 characters). It stores the id as the CLS id and sets the response header. pino-http `genReqId`, the pino `mixin`, and `ProblemDetailsFilter` read the CLS id and MUST NOT generate their own, so the header, the problem `requestId`, and every log line match.
+- A rejected client value MAY be logged as `rejectedClientRequestId` (at most 64 characters) on the access-log line. It is never the correlation id, never echoed in a response, and never written to audit rows.
 - Redact at the logger level, at any depth: `password`, `passwordHash`, `newPassword`, `oldPassword`, `confirmPassword`, `mfaSecret`, `otp`, `totp`, `resetToken`, `backupCodes`, `token`, `accessToken`, `refreshToken`, `secret`, `apiKey`, `privateKey`, `cardNumber`, `cvv`, `authorization`, `cookie`, `set-cookie`, `x-csrf-token`, `x-api-key`. Pino `*.field` matches one level only; list nested paths explicitly or use a recursive censor.
 - Propagate `X-Request-Id` to outbound gateway and notification calls.
 
