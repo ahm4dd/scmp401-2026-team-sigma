@@ -19,7 +19,7 @@ const DB_CONNECTION_TOKEN = Symbol('DB_CONNECTION_TOKEN')
       provide: DB_CONNECTION_TOKEN,
       inject: [ConfigService],
       useFactory: (configService: ConfigService<Env, true>): DatabaseConnection | null => {
-        if (process.env['SKIP_INFRA'] === 'true') {
+        if (configService.get('SKIP_INFRA', { infer: true })) {
           return null
         }
         const connectionString = configService.get('DATABASE_URL', { infer: true })

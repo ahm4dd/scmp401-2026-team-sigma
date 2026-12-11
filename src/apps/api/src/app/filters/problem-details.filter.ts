@@ -13,17 +13,58 @@ import type { Request, Response } from 'express'
 
 const PROBLEM_TYPE_PREFIX = 'https://bank.sigma.local/problems/'
 
-const HTTP_STATUS_FALLBACK_CODE: Readonly<Record<number, ErrorCodeValue>> = {
-  401: ErrorCode.ERR_UNAUTHORIZED_ACCESS,
-  403: ErrorCode.ERR_FORBIDDEN_RESOURCE,
-  404: ErrorCode.ERR_NOT_FOUND,
-  409: ErrorCode.ERR_CONCURRENT_TX_CONFLICT,
-  412: ErrorCode.ERR_PRECONDITION_FAILED,
-  422: ErrorCode.ERR_VALIDATION_FAILED,
-  423: ErrorCode.ERR_ACCOUNT_LOCKED,
-  428: ErrorCode.ERR_PRECONDITION_REQUIRED,
-  429: ErrorCode.ERR_RATE_LIMITED,
-  504: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT,
+interface HttpStatusFallback {
+  readonly errorCode: ErrorCodeValue
+  readonly detail?: string
+}
+
+/**
+ * Fallback classification for NestJS/Express HttpExceptions that bypass
+ * DomainError and ProblemException (ADR 0002, issue #85 / F11).
+ *
+ * - Guards MUST throw ProblemException explicitly (ERR_FORBIDDEN_ROLE,
+ *   ERR_CSRF_INVALID, ERR_STEP_UP_MFA_REQUIRED); resource-ownership checks in
+ *   use cases MUST throw DomainError(ERR_FORBIDDEN_RESOURCE). A bare Nest
+ *   ForbiddenException (for example a guard returning `false`) falls back to
+ *   ERR_FORBIDDEN_ROLE.
+ * - Domain and protocol conflicts MUST throw DomainError(ERR_CONCURRENT_TX_CONFLICT
+ *   | ERR_ACCOUNT_STATE_INVALID) or ProblemException(ERR_IDEMPOTENCY_PAYLOAD_MISMATCH).
+ *   A bare Nest ConflictException is never falsely labeled ERR_CONCURRENT_TX_CONFLICT;
+ *   it falls back to 422 ERR_VALIDATION_FAILED with a safe generic message.
+ * - Express body-parser and client framing errors (400, 405, 413, 415) map to
+ *   422 ERR_VALIDATION_FAILED with static safe messages so raw parser details
+ *   are never echoed and client errors never become 500 ERR_INTERNAL.
+ */
+const HTTP_STATUS_FALLBACK: Readonly<Record<number, HttpStatusFallback>> = {
+  400: {
+    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+    detail: 'Malformed request syntax or unreadable request payload.',
+  },
+  401: { errorCode: ErrorCode.ERR_UNAUTHORIZED_ACCESS },
+  403: { errorCode: ErrorCode.ERR_FORBIDDEN_ROLE },
+  404: { errorCode: ErrorCode.ERR_NOT_FOUND },
+  405: {
+    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+    detail: 'HTTP method is not allowed for this endpoint.',
+  },
+  409: {
+    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+    detail: 'Request conflicts with the current state of the resource.',
+  },
+  412: { errorCode: ErrorCode.ERR_PRECONDITION_FAILED },
+  413: {
+    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+    detail: 'Request payload exceeds the maximum allowed size.',
+  },
+  415: {
+    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+    detail: 'Unsupported media type.',
+  },
+  422: { errorCode: ErrorCode.ERR_VALIDATION_FAILED },
+  423: { errorCode: ErrorCode.ERR_ACCOUNT_LOCKED },
+  428: { errorCode: ErrorCode.ERR_PRECONDITION_REQUIRED },
+  429: { errorCode: ErrorCode.ERR_RATE_LIMITED },
+  504: { errorCode: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT },
 }
 
 @Injectable()
@@ -92,10 +133,22 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus()
-      const mappedCode = HTTP_STATUS_FALLBACK_CODE[status] ?? ErrorCode.ERR_INTERNAL
+      const fallback = HTTP_STATUS_FALLBACK[status]
+      if (fallback !== undefined) {
+        return {
+          errorCode: fallback.errorCode,
+          detail: fallback.detail ?? ERROR_CATALOG[fallback.errorCode].defaultDetail,
+        }
+      }
+      if (status >= 400 && status < 500) {
+        return {
+          errorCode: ErrorCode.ERR_VALIDATION_FAILED,
+          detail: ERROR_CATALOG[ErrorCode.ERR_VALIDATION_FAILED].defaultDetail,
+        }
+      }
       return {
-        errorCode: mappedCode,
-        detail: ERROR_CATALOG[mappedCode].defaultDetail,
+        errorCode: ErrorCode.ERR_INTERNAL,
+        detail: ERROR_CATALOG[ErrorCode.ERR_INTERNAL].defaultDetail,
       }
     }
 
