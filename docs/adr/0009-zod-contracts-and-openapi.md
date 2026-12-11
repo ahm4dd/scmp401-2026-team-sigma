@@ -1,6 +1,6 @@
 # 0009 — Zod Contracts, Standard Schema Validation, and OpenAPI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** System Architects, UI/UX Developer, Database & Back-End Lead
 - **Requirements:** SR-1.x, SR-3.x, SR-4.1 (input validation), DR-1 (money as exact strings), S3-02 (frozen JSON contract), S3-13 (OpenAPI deliverable)

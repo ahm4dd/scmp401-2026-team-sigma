@@ -188,22 +188,22 @@ An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64
 
 ### 6.3 Account Fields (`accounts_schema`)
 
-| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                                                               |
-| :----------------------- | :------------------------------- | :----------------------- | :-------------------------------------------------------------------------------------------------- |
-| `accountId`              | `account_id`                     | `uuid`                   | Primary key                                                                                         |
-| `accountNumber`          | `account_number`                 | `varchar(24)`            | Unique human-readable ID (e.g., `SIGMA-000001`)                                                     |
-| `userId`                 | `user_id`                        | `uuid`                   | Owner logical reference (`auth_schema.users`)                                                       |
-| `accountType`            | `account_type`                   | `AccountType` enum       | `CURRENT` or `SAVINGS`                                                                              |
-| `accountStatus`          | `status`                         | `AccountStatus` enum     | `ACTIVE`, `FROZEN`, `CLOSED`                                                                        |
-| `currency`               | `currency`                       | `char(3)`                | `"USD"`                                                                                             |
-| `balance`                | `balance`                        | `numeric(19,4)` → string | Exact fixed-point balance (`toFixed(4)`)                                                            |
-| `availableBalance`       | (computed)                       | decimal string (`4 dp`)  | Current: `balance + overdraftLimit - pendingHolds`; Savings: `max(0, balance - 100 - pendingHolds)` |
-| `overdraftLimit`         | `overdraft_limit`                | `numeric(19,4)` → string | `L_max`: `"500.0000"`, `"200.0000"`, or `"0.0000"`                                                  |
-| `minBalanceFloor`        | `min_balance_floor`              | `numeric(19,4)` → string | `B_min`: `"100.0000"` for Savings, `"0.0000"` Current                                               |
-| `interestRate`           | `interest_rate`                  | `numeric(6,4)` → string  | `"0.0250"` for Savings, `"0.0000"` for Current                                                      |
-| `version`                | `version`                        | `integer`                | Monotonic optimistic lock version (`ETag: "v<n>"`)                                                  |
-| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)  | Immutable creation time                                                                             |
-| `updatedAt`              | `updated_at`                     | `timestamptz` (ISO UTC)  | Last update time                                                                                    |
+| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                                                                                                                                                                                                                  |
+| :----------------------- | :------------------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`              | `account_id`                     | `uuid`                   | Primary key                                                                                                                                                                                                                                            |
+| `accountNumber`          | `account_number`                 | `varchar(24)`            | Unique human-readable ID (e.g., `SIGMA-000001`)                                                                                                                                                                                                        |
+| `userId`                 | `user_id`                        | `uuid`                   | Owner logical reference (`auth_schema.users`)                                                                                                                                                                                                          |
+| `accountType`            | `account_type`                   | `AccountType` enum       | `CURRENT` or `SAVINGS`                                                                                                                                                                                                                                 |
+| `accountStatus`          | `status`                         | `AccountStatus` enum     | `ACTIVE`, `FROZEN`, `CLOSED`                                                                                                                                                                                                                           |
+| `currency`               | `currency`                       | `char(3)`                | `"USD"`                                                                                                                                                                                                                                                |
+| `balance`                | `balance`                        | `numeric(19,4)` → string | Exact fixed-point balance (`toFixed(4)`)                                                                                                                                                                                                               |
+| `availableBalance`       | (computed)                       | decimal string (`4 dp`)  | Current: `balance + overdraftLimit - pendingHolds`; Savings: `max(0, balance - minBalanceFloor - pendingHolds)` (default Savings `minBalanceFloor` is `"100.0000"` per UC-02 4a / SR-2.3 / SR-3.1, matching `accounts.min_balance_floor` and ADR 0007) |
+| `overdraftLimit`         | `overdraft_limit`                | `numeric(19,4)` → string | `L_max`: `"500.0000"`, `"200.0000"`, or `"0.0000"`                                                                                                                                                                                                     |
+| `minBalanceFloor`        | `min_balance_floor`              | `numeric(19,4)` → string | `B_min`: `"100.0000"` for Savings, `"0.0000"` Current                                                                                                                                                                                                  |
+| `interestRate`           | `interest_rate`                  | `numeric(6,4)` → string  | `"0.0250"` for Savings, `"0.0000"` for Current                                                                                                                                                                                                         |
+| `version`                | `version`                        | `integer`                | Monotonic optimistic lock version (`ETag: "v<n>"`)                                                                                                                                                                                                     |
+| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)  | Immutable creation time                                                                                                                                                                                                                                |
+| `updatedAt`              | `updated_at`                     | `timestamptz` (ISO UTC)  | Last update time                                                                                                                                                                                                                                       |
 
 ### 6.4 Risk & Profit/Loss Fields (`risk_schema`)
 
@@ -323,13 +323,15 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.5 Admin Governance & Reporting (`UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `UC-09`, `UC-10`)
 
-| Method | Path                                      | Auth / Role                   | Controls / Query           | Success        | SRS Trace           |
-| :----- | :---------------------------------------- | :---------------------------- | :------------------------- | :------------- | :------------------ |
-| `POST` | `/api/v1/accounts/:accountId/freeze`      | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, reason   | `200` + `ETag` | SR-4.4, UC-10       |
-| `POST` | `/api/v1/accounts/:accountId/unfreeze`    | `BANK_STAFF`                  | CSRF, `If-Match`, dual-log | `200` + `ETag` | SR-1.5, SR-4.4      |
-| `GET`  | `/api/v1/admin/reports/financial-summary` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, UC-09       |
-| `GET`  | `/api/v1/admin/reports/security-audit`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, DR-4, UC-09 |
-| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `format`           | `200`          | SR-2.4, SR-4.3      |
+| Method | Path                                      | Auth / Role                   | Controls / Query           | Success        | SRS Trace             |
+| :----- | :---------------------------------------- | :---------------------------- | :------------------------- | :------------- | :-------------------- |
+| `POST` | `/api/v1/accounts/:accountId/freeze`      | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, reason   | `200` + `ETag` | SR-4.4, UC-10         |
+| `POST` | `/api/v1/accounts/:accountId/unfreeze`    | `BANK_STAFF`                  | CSRF, `If-Match`, dual-log | `200` + `ETag` | SR-1.5, SR-4.4, UC-10 |
+| `GET`  | `/api/v1/admin/reports/financial-summary` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, UC-09         |
+| `GET`  | `/api/v1/admin/reports/security-audit`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, DR-4, UC-09   |
+| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `format`           | `200`          | SR-2.4, SR-4.3, UC-09 |
+
+> **Use-case & role governance note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09: Generate Admin & Risk Reports`. Retention of `ADMIN_AUDITOR` on freeze and unlock with mandatory compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
 
 ---
 

@@ -1,6 +1,6 @@
 # 0006 — Money Arithmetic and the `Money` Value Object
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09
 - **Deciders:** System Architects, Database & Back-End Lead
 - **Requirements:** DR-1, SR-2.2, SR-2.3, SR-2.4, SR-3.1–SR-3.5

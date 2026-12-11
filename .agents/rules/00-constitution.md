@@ -59,7 +59,7 @@ pnpm lint
 pnpm format:check
 pnpm typecheck
 pnpm test
-pnpm deps        # once S3-19 creates the workspace
+pnpm deps
 pnpm test:e2e    # when the change touches HTTP, DB, auth, or money
 ```
 

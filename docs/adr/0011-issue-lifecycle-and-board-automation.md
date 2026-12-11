@@ -1,6 +1,6 @@
 # 0011 — Issue Lifecycle and Board Automation
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** ScrumMaster, System Architects
 - **Requirements:** none (engineering process); Rule 05

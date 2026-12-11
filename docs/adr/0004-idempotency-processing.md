@@ -1,6 +1,6 @@
 # 0004 — Idempotency Processing for Financial Mutations
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09
 - **Deciders:** System Architects, Database & Back-End Lead
 - **Requirements:** SR-3 preamble (`X-Idempotency-Key`, 24 h window), SR-3.1 duplicate-key clause, NFR Safety (0 double-debits)

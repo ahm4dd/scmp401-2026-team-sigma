@@ -1,6 +1,6 @@
 # 0010 — Tool-Neutral Agent Instructions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** ScrumMaster, System Architects
 - **Requirements:** none (engineering process); Rule 00 "AI-Assisted Work", Rule 07 change control

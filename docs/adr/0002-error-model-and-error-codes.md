@@ -1,6 +1,6 @@
 # 0002 — Error Model: `DomainError`, `ProblemException`, and the Error Catalog
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09
 - **Deciders:** System Architects, ScrumMaster
 - **Requirements:** SR-1.x–SR-4.x exception clauses, UC-01–UC-09 extensions, NFR Safety

@@ -110,6 +110,8 @@
 | `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`            | `200`          | UR-9, SR-4.2, DR-4, UC-09 |
 | `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`         | `200`          | UR-9, SR-2.4/4.3, UC-09   |
 
+> **Traceability & RBAC note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09`. Retention of `ADMIN_AUDITOR` on freeze and unlock with compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
+
 ---
 
 ## 3. Pagination & Filtering Rules

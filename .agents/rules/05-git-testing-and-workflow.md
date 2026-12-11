@@ -93,7 +93,7 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 | :------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
 | `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical)                       |
 | `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body, linked issue assigned to the PR author; PRs into `main` only from `develop` |
-| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists)                                    |
+| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds                                                                |
 | `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                                         |
 | `e2e`         | `db:bootstrap` (login roles), `db:migrate` as the migrator (never `db:push`), then `test:e2e`, including RTM suites, as the app login role |
 
