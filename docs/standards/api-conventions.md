@@ -108,7 +108,7 @@ The frozen catalog in [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) i
 
 Who throws what:
 
-- `domain/` and `application/` throw `DomainError(ErrorCode.X, safeDetail)` — a plain error class with no framework import.
+- `domain/` and `application/` throw `DomainError(ErrorCode.X, safeDetail)` for customer and business-rule failures — a plain error class with no framework import. Unreachable programmer assertions and database-corruption guards (e.g., `Money.fromDb`, `Money.dividedBy('0')`, `version < 1`, empty internal IDs/`requestId`, negative stored `ead`) throw `RangeError`/`TypeError` with sanitized messages that never interpolate raw inputs or DB payloads (`ProblemDetailsFilter` maps these to `500 ERR_INTERNAL`).
 - `app/` guards, pipes, interceptors, and `presentation/` throw `ProblemException` for HTTP-protocol failures only (validation, idempotency header, preconditions, CSRF, rate limits).
 - `ProblemDetailsFilter` maps both, plus unknown errors (`500 ERR_INTERNAL`, generic detail), using the status map in `error-code.ts`. Error responses carry `Cache-Control: no-store`.
 

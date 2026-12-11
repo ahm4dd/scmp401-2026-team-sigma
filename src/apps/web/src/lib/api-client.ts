@@ -15,9 +15,19 @@ function readCsrfCookie(): string | undefined {
   }
   const cookies = document.cookie.split(';')
   for (const cookie of cookies) {
-    const [name, ...rest] = cookie.trim().split('=')
+    const trimmed = cookie.trim()
+    const separatorIndex = trimmed.indexOf('=')
+    if (separatorIndex === -1) {
+      continue
+    }
+    const name = trimmed.slice(0, separatorIndex)
     if (name === 'sigma_csrf') {
-      return decodeURIComponent(rest.join('='))
+      const rawValue = trimmed.slice(separatorIndex + 1)
+      try {
+        return decodeURIComponent(rawValue)
+      } catch {
+        return undefined
+      }
     }
   }
   return undefined
@@ -49,6 +59,8 @@ export function parseApiProblem(payload: unknown): ProblemDetails | null {
 export const apiClient = createClient<paths>({
   baseUrl: env.VITE_API_URL,
   credentials: 'include',
+  // Resolve globalThis.fetch dynamically per request so MSW / test interceptors installed in beforeAll apply.
+  fetch: (input: Request, init?: RequestInit) => globalThis.fetch(input, init),
 })
 
 apiClient.use(csrfMiddleware)

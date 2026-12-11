@@ -33,6 +33,7 @@ import type {
   RiskProfileRepositoryPort,
 } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import type { RiskUnitOfWorkPort } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
+import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
 import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
@@ -91,19 +92,30 @@ function toProfileSnapshot(profile: RiskProfileAggregate): RiskProfileSnapshot {
   }
 }
 
+interface BillingCycleResultHeader {
+  readonly riskProfileId: string
+  readonly userId: string
+  readonly billingCycle: string
+  readonly trustScore: number
+  readonly riskTier: RiskTierValue
+  readonly consecutiveNegativeCycles: number
+  readonly overdraftSuspended: boolean
+  readonly newlySuspended: boolean
+  readonly replayed: boolean
+  readonly evaluatedAt: Date
+}
+
 function buildResult(
-  profile: RiskProfileAggregate,
-  billingCycle: BillingCycle,
+  header: BillingCycleResultHeader,
   customerMetrics: RiskMetrics,
   snapshots: readonly ElNrpSnapshotRecord[],
-  flags: { newlySuspended: boolean; replayed: boolean; evaluatedAt: Date },
 ): BillingCycleRiskResult {
   return {
-    riskProfileId: profile.id,
-    userId: profile.userId,
-    billingCycle: billingCycle.value,
-    trustScore: profile.trustScore.score,
-    riskTier: profile.riskTier,
+    riskProfileId: header.riskProfileId,
+    userId: header.userId,
+    billingCycle: header.billingCycle,
+    trustScore: header.trustScore,
+    riskTier: header.riskTier,
     probabilityOfDefault: customerMetrics.pd,
     exposureAtDefault: customerMetrics.ead,
     lossGivenDefault: customerMetrics.lgd,
@@ -117,11 +129,11 @@ function buildResult(
       grossProfit: snapshot.grossProfit,
       netRiskAdjustedProfit: snapshot.netRiskAdjustedProfit,
     })),
-    consecutiveNegativeCycles: profile.consecutiveNegativeCycles,
-    overdraftSuspended: profile.overdraftSuspended,
-    newlySuspended: flags.newlySuspended,
-    replayed: flags.replayed,
-    evaluatedAt: flags.evaluatedAt,
+    consecutiveNegativeCycles: header.consecutiveNegativeCycles,
+    overdraftSuspended: header.overdraftSuspended,
+    newlySuspended: header.newlySuspended,
+    replayed: header.replayed,
+    evaluatedAt: header.evaluatedAt,
   }
 }
 
@@ -443,6 +455,9 @@ export class RiskEvaluationService implements RiskEvaluationPort {
           netRiskAdjustedProfit: metrics.netRiskAdjustedProfit,
           overdraftSuspended: outcome.overdraftSuspended,
           evaluatedAt,
+          trustScore: profile.trustScore.score,
+          riskTier: profile.riskTier,
+          consecutiveNegativeCycles: outcome.consecutiveNegativeCycles,
         }),
       )
 
@@ -456,11 +471,22 @@ export class RiskEvaluationService implements RiskEvaluationPort {
       )
       profile.clearDomainEvents()
 
-      return buildResult(profile, billingCycle, outcome.customerMetrics, snapshots, {
-        newlySuspended: outcome.newlySuspended,
-        replayed: false,
-        evaluatedAt,
-      })
+      return buildResult(
+        {
+          riskProfileId: profile.id,
+          userId: profile.userId,
+          billingCycle: billingCycle.value,
+          trustScore: profile.trustScore.score,
+          riskTier: profile.riskTier,
+          consecutiveNegativeCycles: outcome.consecutiveNegativeCycles,
+          overdraftSuspended: outcome.overdraftSuspended,
+          newlySuspended: outcome.newlySuspended,
+          replayed: false,
+          evaluatedAt,
+        },
+        outcome.customerMetrics,
+        snapshots,
+      )
     })
   }
 
@@ -487,15 +513,28 @@ export class RiskEvaluationService implements RiskEvaluationPort {
     }
     const customerMetrics = RiskMetrics.fromExposure({
       probabilityOfDefault: first.probabilityOfDefault,
+      lossGivenDefault: first.lossGivenDefault,
       exposureAtDefault,
       grossProfit,
     })
 
-    return buildResult(profile, billingCycle, customerMetrics, snapshots, {
-      newlySuspended: false,
-      replayed: true,
-      evaluatedAt: first.evaluatedAt,
-    })
+    // Reconstruct point-in-time cycle output exclusively from the immutable stored snapshot row.
+    return buildResult(
+      {
+        riskProfileId: first.riskProfileId,
+        userId: first.userId,
+        billingCycle: billingCycle.value,
+        trustScore: first.trustScore,
+        riskTier: first.riskTier,
+        consecutiveNegativeCycles: first.consecutiveNegativeCycles,
+        overdraftSuspended: first.overdraftSuspended,
+        newlySuspended: false,
+        replayed: true,
+        evaluatedAt: first.evaluatedAt,
+      },
+      customerMetrics,
+      snapshots,
+    )
   }
 
   async getRiskProfileByUserId(userId: string): Promise<RiskProfileSnapshot | null> {

@@ -7,7 +7,7 @@
 | Layer                                             | Test type                 | Tools                             |
 | :------------------------------------------------ | :------------------------ | :-------------------------------- |
 | Pure logic (`lib/`, formatters, rbac, schemas)    | Unit (`.test.ts`)         | Vitest                            |
-| Feature components and hooks with providers       | Integration (`.test.tsx`) | Vitest + Testing Library + MSW v2 |
+| Feature components and hooks with providers       | Integration (`.test.tsx`) | Vitest + Testing Library + MSW v3 |
 | Critical journeys (login + MFA, transfer, freeze) | E2E (optional, S3-26)     | Playwright in `src/apps/web/e2e/` |
 
 Integration tests are the primary layer: render a feature, interact as a user, assert what the user sees.
@@ -26,7 +26,7 @@ Integration tests are the primary layer: render a feature, interact as a user, a
 ## Rules
 
 - Intercept HTTP with MSW. Do not mock `fetch`, the API client, or TanStack Query hooks.
-- MSW runs with `onUnhandledRequest: 'error'`; every request needs a handler.
+- MSW runs with `onUnhandledFrame: 'error'`; every request needs a handler.
 - Handler responses are typed with `components['schemas'][...]`; error handlers return real RFC 9457 bodies with `errorCode` and `requestId`.
 - Drive tests with `userEvent`; query by role and accessible name (`getByRole('button', { name: /transfer/i })`), not by test IDs or class names.
 - Assert behaviour that matters for the SRS: idempotency header present and reused on retry, submit disabled while pending, `role="alert"` banner shows `errorCode` and `requestId`, staff controls absent for `CUSTOMER`, no balance changes before the server confirms.

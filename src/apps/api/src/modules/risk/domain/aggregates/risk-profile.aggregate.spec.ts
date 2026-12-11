@@ -186,6 +186,54 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
           updatedAt: BASE_DATE,
         }),
       ).toThrowError(RangeError)
+      expect(() =>
+        RiskProfileAggregate.reconstitute({
+          id: PROFILE_ID,
+          userId: USER_ID,
+          trustScore: validScore,
+          lossGivenDefault: '1.5000',
+          consecutiveNegativeCycles: 0,
+          overdraftSuspended: false,
+          version: 1,
+          evaluatedAt: BASE_DATE,
+          updatedAt: BASE_DATE,
+        }),
+      ).toThrowError(RangeError)
+    })
+
+    it('hydrates stored trustScore, riskTier, probabilityOfDefault, and lossGivenDefault faithfully into billing evaluations (M3)', () => {
+      const hydratedScore = TrustScore.reconstitute({
+        kycScore: 38,
+        creditScore: 30,
+        tenureScore: 20,
+        penaltyFlags: 0,
+        score: 70,
+        tier: RiskTier.MEDIUM,
+        probabilityOfDefault: '0.1500',
+      })
+      const profile = RiskProfileAggregate.reconstitute({
+        id: PROFILE_ID,
+        userId: USER_ID,
+        trustScore: hydratedScore,
+        lossGivenDefault: '0.8000',
+        consecutiveNegativeCycles: 0,
+        overdraftSuspended: false,
+        version: 2,
+        evaluatedAt: BASE_DATE,
+        updatedAt: BASE_DATE,
+      })
+
+      expect(profile.trustScore.score).toBe(70)
+      expect(profile.riskTier).toBe(RiskTier.MEDIUM)
+      expect(profile.probabilityOfDefault).toBe('0.1500')
+      expect(profile.lossGivenDefault).toBe('0.8000')
+
+      // EAD 200 * PD 0.15 * LGD 0.80 = EL 24.0000; GP 10 -> NRP -14.0000
+      const outcome = expectEvaluated(evaluate(profile, '2026-10', [overdrawn('10.0000')]))
+      expect(outcome.customerMetrics.pd).toBe('0.1500')
+      expect(outcome.customerMetrics.lgd).toBe('0.8000')
+      expect(outcome.customerMetrics.expectedLoss.toDb()).toBe('24.0000')
+      expect(outcome.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('-14.0000')
     })
   })
 

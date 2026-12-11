@@ -34,6 +34,9 @@ export interface ElNrpSnapshotRecord {
   readonly netRiskAdjustedProfit: Money
   readonly overdraftSuspended: boolean
   readonly evaluatedAt: Date
+  readonly trustScore: number
+  readonly riskTier: RiskTierValue
+  readonly consecutiveNegativeCycles: number
 }
 
 /**

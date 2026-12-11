@@ -434,8 +434,9 @@ describe('sigma_app column-level update grants and immutable columns (ADR 0003, 
       await client.query(
         `INSERT INTO risk_schema.el_nrp_snapshots
            (snapshot_id, risk_profile_id, user_id, account_id, billing_cycle, probability_of_default,
-            exposure_at_default, loss_given_default, expected_loss, gross_profit, net_risk_adjusted_profit)
-         VALUES ($1, $2, $3, $4, '2026-12', '0.0200', '100.0000', '0.7500', '1.5000', '10.0000', '8.5000')`,
+            exposure_at_default, loss_given_default, expected_loss, gross_profit, net_risk_adjusted_profit,
+            trust_score, risk_tier, consecutive_negative_cycles)
+         VALUES ($1, $2, $3, $4, '2026-12', '0.0200', '100.0000', '0.7500', '1.5000', '10.0000', '8.5000', 80, 'LOW', 0)`,
         [snapshotId, riskProfileId, fixture.userId, fixture.accountId],
       )
       return sqlStateFor(

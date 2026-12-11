@@ -132,7 +132,7 @@ presentation → application/services → application/ports ← infrastructure
 - `application/services/` injects ports, never Drizzle clients.
 - `infrastructure/` implements ports and translates driver errors (SQLSTATE) into `DomainError`; it makes no business decisions.
 - `presentation/` is a thin HTTP adapter: it binds Zod schemas from `@workspace/contracts` (`@Body({ schema })`, `@ApiResponse({ standardSchema })`) and maps them to commands and results. It is the only layer that imports `@workspace/contracts` ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
-- Business rules throw `DomainError`; only the HTTP layer throws `ProblemException` ([ADR 0002](../adr/0002-error-model-and-error-codes.md)).
+- Customer and business-rule failures in `domain/` and `application/` throw `DomainError`; unreachable programmer assertions and database-corruption guards throw `RangeError`/`TypeError` with sanitized messages (mapped to `500 ERR_INTERNAL` by `ProblemDetailsFilter`); only the HTTP layer throws `ProblemException` ([ADR 0002](../adr/0002-error-model-and-error-codes.md)).
 
 ### 3.4 Request lifecycle
 

@@ -261,10 +261,11 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
       await client.query(
         `INSERT INTO risk_schema.el_nrp_snapshots
            (risk_profile_id, user_id, account_id, billing_cycle, probability_of_default,
-            exposure_at_default, loss_given_default, expected_loss, gross_profit, net_risk_adjusted_profit)
+            exposure_at_default, loss_given_default, expected_loss, gross_profit, net_risk_adjusted_profit,
+            trust_score, risk_tier, consecutive_negative_cycles)
          VALUES
-           ($1, $2, $3, '2026-12', '0.0200', '100.0000', '0.7500', '1.5000', '12.0000', '10.5000'),
-           ($1, $2, $4, '2026-12', '0.0200', '0.0000', '0.7500', '0.0000', '8.0000', '8.0000')`,
+           ($1, $2, $3, '2026-12', '0.0200', '100.0000', '0.7500', '1.5000', '12.0000', '10.5000', 82, 'LOW', 0),
+           ($1, $2, $4, '2026-12', '0.0200', '0.0000', '0.7500', '0.0000', '8.0000', '8.0000', 82, 'LOW', 0)`,
         [riskProfileId, userId, currentAccountId, savingsAccountId],
       )
 

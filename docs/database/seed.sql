@@ -331,7 +331,10 @@ INSERT INTO "risk_schema"."el_nrp_snapshots" (
   "gross_profit",
   "net_risk_adjusted_profit",
   "overdraft_suspended",
-  "evaluated_at"
+  "evaluated_at",
+  "trust_score",
+  "risk_tier",
+  "consecutive_negative_cycles"
 )
 VALUES
   (
@@ -347,7 +350,10 @@ VALUES
     18.5000,
     18.5000,
     false,
-    '2026-12-01T00:00:00.000Z'
+    '2026-12-01T00:00:00.000Z',
+    88,
+    'LOW',
+    0
   ),
   (
     'b2222222-eeee-4222-8222-222222222201',
@@ -362,7 +368,10 @@ VALUES
     6.2500,
     6.2500,
     false,
-    '2026-12-01T00:00:00.000Z'
+    '2026-12-01T00:00:00.000Z',
+    42,
+    'HIGH',
+    0
   )
 ON CONFLICT ("account_id", "billing_cycle") DO NOTHING;
 

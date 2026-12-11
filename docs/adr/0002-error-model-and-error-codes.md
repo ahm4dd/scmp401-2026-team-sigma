@@ -26,7 +26,8 @@ S3-02 (`#20`) freezes the canonical catalog in [`docs/ui-ux/error_catalog.md`](.
 Option 2.
 
 - `DomainError` MUST live in `src/apps/api/src/shared-kernel/domain/errors/domain-error.ts`. It is a plain `Error` subclass with `code: ErrorCode` and a safe `detail`. No framework imports.
-- `domain/` and `application/` code MUST throw `DomainError` for business-rule failures. They MUST NOT throw `HttpException`, `ProblemException`, or any `@nestjs/*` exception.
+- `domain/` and `application/` code MUST throw `DomainError` for customer and business-rule failures. They MUST NOT throw `HttpException`, `ProblemException`, or any `@nestjs/*` exception.
+- Unreachable programmer precondition assertions and database-corruption guards in `domain/` and `application/` (such as `Money.fromDb` rejecting malformed/non-finite strings, `Money.dividedBy('0')`, `version < 1`, empty internal IDs/`requestId`, or negative stored `ead`) MUST throw `RangeError` or `TypeError` rather than `DomainError`, so `ProblemDetailsFilter` surfaces them as `500 ERR_INTERNAL` with error-level alerting instead of `422` client errors. Guard messages MUST be sanitized and MUST NEVER interpolate raw untrusted inputs or database payloads.
 - `ProblemException` MUST live in `src/apps/api/src/app/errors/` and MAY be thrown only by HTTP-layer code (`app/` guards, interceptors, pipes, middleware, and `presentation/`) for protocol failures: validation, idempotency header, preconditions, CSRF, rate limiting.
 - `ErrorCode` (a `const` object), `ErrorCodeValue` (the union of its values), and the code → HTTP status map MUST live in `src/apps/api/src/shared-kernel/domain/errors/error-code.ts`, matching [`docs/ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) 1:1. Nothing else defines error codes.
 - `ProblemDetailsFilter` is the single formatter. It maps `DomainError`, `ProblemException`, Nest validation errors, and unknown errors (as a `500` with no internal detail) to `application/problem+json`.

@@ -533,6 +533,9 @@ describe('risk evaluation service (application layer)', () => {
       netRiskAdjustedProfit: Money.fromDb('-5.0000'),
       overdraftSuspended: true,
       evaluatedAt: DECEMBER_CLOSE,
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      consecutiveNegativeCycles: 2,
       ...overrides,
     })
 
@@ -743,8 +746,20 @@ describe('risk evaluation service (application layer)', () => {
         [SAVINGS_ACCOUNT_ID, '2.0000'],
       ])
       expect(repository.recordElNrpSnapshots).toHaveBeenCalledWith(TX, [
-        expect.objectContaining({ accountId: ACCOUNT_ID, billingCycle: '2026-12' }),
-        expect.objectContaining({ accountId: SAVINGS_ACCOUNT_ID, billingCycle: '2026-12' }),
+        expect.objectContaining({
+          accountId: ACCOUNT_ID,
+          billingCycle: '2026-12',
+          trustScore: 65,
+          riskTier: RiskTier.MEDIUM,
+          consecutiveNegativeCycles: 1,
+        }),
+        expect.objectContaining({
+          accountId: SAVINGS_ACCOUNT_ID,
+          billingCycle: '2026-12',
+          trustScore: 65,
+          riskTier: RiskTier.MEDIUM,
+          consecutiveNegativeCycles: 1,
+        }),
       ])
     })
 
@@ -796,6 +811,64 @@ describe('risk evaluation service (application layer)', () => {
       expect(result.grossProfit.toDb()).toBe('12.0000')
       expect(result.netRiskAdjustedProfit.toDb()).toBe('-3.0000')
       expect(result.accounts).toHaveLength(2)
+    })
+
+    it('replays a historical cycle exclusively from stored snapshot columns even after profile re-scoring and suspension (M1)', async () => {
+      // Current profile has since been re-scored to LOW (95, PD 0.0200) and suspended at cycle 2026-12.
+      const mutatedProfile = makeProfile({
+        kycScore: 40,
+        creditScore: 35,
+        tenureScore: 20,
+        consecutiveNegativeCycles: 3,
+        overdraftSuspended: true,
+        lastEvaluatedCycle: '2026-12',
+        version: 9,
+      })
+      const octoberClose = new Date('2026-10-31T23:59:59.000Z')
+      repository.findByUserIdForUpdate.mockResolvedValue(mutatedProfile)
+      repository.findElNrpSnapshots.mockResolvedValue([
+        storedSnapshot({
+          billingCycle: '2026-10',
+          trustScore: 65,
+          riskTier: RiskTier.MEDIUM,
+          probabilityOfDefault: '0.1000',
+          lossGivenDefault: '0.8000',
+          exposureAtDefault: Money.fromDb('200.0000'),
+          expectedLoss: Money.fromDb('16.0000'),
+          grossProfit: Money.fromDb('10.0000'),
+          netRiskAdjustedProfit: Money.fromDb('-6.0000'),
+          consecutiveNegativeCycles: 1,
+          overdraftSuspended: false,
+          evaluatedAt: octoberClose,
+        }),
+      ])
+
+      const replayed = await service.evaluateBillingCycle({
+        userId: USER_ID,
+        requestId: REQUEST_ID,
+        billingCycle: '2026-10',
+        accounts: [overdrawnCurrent],
+      })
+
+      expect(replayed).toMatchObject({
+        riskProfileId: PROFILE_ID,
+        userId: USER_ID,
+        billingCycle: '2026-10',
+        trustScore: 65,
+        riskTier: RiskTier.MEDIUM,
+        probabilityOfDefault: '0.1000',
+        lossGivenDefault: '0.8000',
+        consecutiveNegativeCycles: 1,
+        overdraftSuspended: false,
+        newlySuspended: false,
+        replayed: true,
+        evaluatedAt: octoberClose,
+      })
+      expect(replayed.expectedLoss.toDb()).toBe('16.0000')
+      expect(replayed.netRiskAdjustedProfit.toDb()).toBe('-6.0000')
+      expect(repository.save).not.toHaveBeenCalled()
+      expect(repository.recordElNrpSnapshots).not.toHaveBeenCalled()
+      expect(outbox.append).not.toHaveBeenCalled()
     })
 
     it('fails with ERR_NOT_FOUND when an earlier, never-evaluated cycle is requested', async () => {

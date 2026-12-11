@@ -332,13 +332,18 @@ CREATE TABLE IF NOT EXISTS "risk_schema"."el_nrp_snapshots" (
   "net_risk_adjusted_profit" numeric(19, 4) NOT NULL,
   "overdraft_suspended" boolean DEFAULT false NOT NULL,
   "evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "trust_score" integer NOT NULL,
+  "risk_tier" "risk_schema"."risk_tier_enum" NOT NULL,
+  "consecutive_negative_cycles" integer DEFAULT 0 NOT NULL,
   CONSTRAINT "uq_el_nrp_snapshots_account_cycle" UNIQUE ("account_id", "billing_cycle"),
   CONSTRAINT "fk_el_nrp_snapshots_risk_profile_id" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles" ("risk_profile_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_el_nrp_snapshots_billing_cycle_format" CHECK ("billing_cycle" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   CONSTRAINT "chk_el_nrp_snapshots_ead_non_negative" CHECK ("exposure_at_default" >= 0),
   CONSTRAINT "chk_el_nrp_snapshots_el_non_negative" CHECK ("expected_loss" >= 0),
   CONSTRAINT "chk_el_nrp_snapshots_pd_valid" CHECK ("probability_of_default" IN (0.0200, 0.1000, 0.2500, 0.5000)),
-  CONSTRAINT "chk_el_nrp_snapshots_lgd_fixed" CHECK ("loss_given_default" = 0.7500)
+  CONSTRAINT "chk_el_nrp_snapshots_lgd_fixed" CHECK ("loss_given_default" = 0.7500),
+  CONSTRAINT "chk_el_nrp_snapshots_trust_score_range" CHECK ("trust_score" >= 0 AND "trust_score" <= 100),
+  CONSTRAINT "chk_el_nrp_snapshots_negative_cycles_non_negative" CHECK ("consecutive_negative_cycles" >= 0)
 );
 
 CREATE INDEX IF NOT EXISTS "idx_el_nrp_snapshots_user_cycle"

@@ -31,6 +31,7 @@ export interface ReconstituteRiskProfileProps {
   readonly id: string
   readonly userId: string
   readonly trustScore: TrustScore
+  readonly lossGivenDefault?: string
   readonly consecutiveNegativeCycles: number
   readonly overdraftSuspended: boolean
   readonly version: number
@@ -100,6 +101,8 @@ export interface BillingCycleEvaluated {
 
 export type BillingCycleEvaluationOutcome = BillingCycleAlreadyEvaluated | BillingCycleEvaluated
 
+const UNIT_DECIMAL_PATTERN = /^(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/u
+
 function assertNonEmptyId(value: string, label: string): void {
   if (value.trim().length === 0) {
     throw new RangeError(`${label} must be a non-empty identifier.`)
@@ -131,6 +134,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   readonly #id: string
   readonly #userId: string
   #trustScore: TrustScore
+  readonly #lossGivenDefault: string
   #consecutiveNegativeCycles: number
   #overdraftSuspended: boolean
   #version: number
@@ -142,6 +146,12 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     super()
     assertNonEmptyId(props.id, 'riskProfileId')
     assertNonEmptyId(props.userId, 'userId')
+    const lossGivenDefault = props.lossGivenDefault ?? LOSS_GIVEN_DEFAULT
+    if (!UNIT_DECIMAL_PATTERN.test(lossGivenDefault)) {
+      throw new RangeError(
+        'lossGivenDefault must be a decimal string between 0 and 1 with up to 4 decimal places.',
+      )
+    }
     if (!Number.isInteger(props.consecutiveNegativeCycles) || props.consecutiveNegativeCycles < 0) {
       throw new RangeError('consecutiveNegativeCycles must be a non-negative integer.')
     }
@@ -152,6 +162,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     this.#id = props.id
     this.#userId = props.userId
     this.#trustScore = props.trustScore
+    this.#lossGivenDefault = lossGivenDefault
     this.#consecutiveNegativeCycles = props.consecutiveNegativeCycles
     this.#overdraftSuspended = props.overdraftSuspended
     this.#version = props.version
@@ -213,7 +224,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   }
 
   get lossGivenDefault(): string {
-    return LOSS_GIVEN_DEFAULT
+    return this.#lossGivenDefault
   }
 
   get consecutiveNegativeCycles(): number {
@@ -312,10 +323,14 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     }
 
     const riskTier = this.#trustScore.tier
+    const probabilityOfDefault = this.#trustScore.probabilityOfDefault
+    const lossGivenDefault = this.#lossGivenDefault
     const accountMetrics = input.accounts.map((account) => ({
       accountId: account.accountId,
       metrics: RiskMetrics.calculate({
         riskTier,
+        probabilityOfDefault,
+        lossGivenDefault,
         balance: account.balance,
         pendingUnsettledDebits: account.pendingUnsettledDebits,
         grossProfit: account.grossProfit,
@@ -324,6 +339,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     const customerMetrics = RiskMetrics.forCustomer(
       riskTier,
       accountMetrics.map((account) => account.metrics),
+      { probabilityOfDefault, lossGivenDefault },
     )
 
     let newlySuspended = false
