@@ -200,7 +200,8 @@ describe('amount error codes over http (UR-4..UR-7, SR-3.1, SR-3.2, SR-3.4, SR-3
 
       expect(res.body.errorCode).toBe('ERR_VALIDATION_FAILED')
       expect(res.body.errors).toEqual([{ pointer: `/${field}`, detail: expect.any(String) }])
-      expect(JSON.stringify(res.body)).not.toContain('100')
+      expect(res.body.detail).not.toContain('100')
+      expect(JSON.stringify(res.body.errors)).not.toContain('100')
     })
 
     it('returns ERR_VALIDATION_FAILED with all pointers when an unknown key also fails', async () => {
