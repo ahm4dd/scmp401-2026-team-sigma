@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
-import { AmlThresholdFlaggedEvent } from '@/modules/risk/domain/events/aml-threshold-flagged.event.js'
 import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { RiskEvaluatedEvent } from '@/modules/risk/domain/events/risk-evaluated.event.js'
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
@@ -324,8 +323,8 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(first.newlySuspended).toBe(false)
       expect(profile.version).toBe(2)
       expect(profile.lastEvaluatedCycle?.value).toBe('2026-10')
-      expect(profile.getDomainEvents().every((e) => e instanceof RiskEvaluatedEvent)).toBe(true)
-      profile.clearDomainEvents()
+      // A routine evaluation raises no event: its figures live in the snapshot rows
+      expect(profile.getDomainEvents()).toHaveLength(0)
 
       // Cycle 2 (adjacent): GP 10 -> NRP = -5.0000 -> suspends L_max to $0
       const second = expectEvaluated(evaluate(profile, '2026-11', [overdrawn('10.0000')]))
@@ -336,7 +335,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(profile.version).toBe(3)
 
       const cycle2Events = profile.getDomainEvents()
-      expect(cycle2Events).toHaveLength(2)
+      expect(cycle2Events).toHaveLength(1)
       expect(cycle2Events[0]).toBeInstanceOf(OverdraftSuspendedEvent)
       const suspendedEvent = cycle2Events[0] as OverdraftSuspendedEvent
       expect(suspendedEvent.riskProfileId).toBe(PROFILE_ID)
@@ -344,7 +343,10 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(suspendedEvent.billingCycle).toBe('2026-11')
       expect(suspendedEvent.consecutiveNegativeCycles).toBe(2)
       expect(suspendedEvent.netRiskAdjustedProfit.toDb()).toBe('-5.0000')
-      expect(cycle2Events[1]).toBeInstanceOf(RiskEvaluatedEvent)
+      expect(suspendedEvent.exposureAtDefault.toDb()).toBe('200.0000')
+      expect(suspendedEvent.expectedLoss.toDb()).toBe('15.0000')
+      expect(suspendedEvent.grossProfit.toDb()).toBe('10.0000')
+      expect(suspendedEvent.evaluatedAt).toEqual(new Date('2026-11-28T23:59:59.000Z'))
 
       // Subsequent Current account opening gets L_max = $0.0000
       const afterSuspension = profile.evaluateAccountEligibility({
@@ -359,8 +361,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(third.consecutiveNegativeCycles).toBe(3)
       expect(third.overdraftSuspended).toBe(true)
       expect(third.newlySuspended).toBe(false)
-      expect(profile.getDomainEvents()).toHaveLength(1)
-      expect(profile.getDomainEvents()[0]).toBeInstanceOf(RiskEvaluatedEvent)
+      expect(profile.getDomainEvents()).toHaveLength(0)
     })
 
     it('treats re-evaluation of the same or an earlier cycle as a no-op (#68)', () => {
@@ -493,7 +494,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
     })
   })
 
-  describe('trust score recalculation and AML threshold (DR-3)', () => {
+  describe('trust score recalculation (SR-2.1)', () => {
     it('recalculates trust score, increments version, and emits RiskEvaluatedEvent', () => {
       const profile = buildProfile({ kycScore: 38, creditScore: 30, tenureScore: 20 })
       const nextDate = new Date('2026-12-15T12:00:00.000Z')
@@ -509,33 +510,6 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(profile.evaluatedAt).toBe(nextDate)
       expect(profile.getDomainEvents()).toHaveLength(1)
       expect(profile.getDomainEvents()[0]).toBeInstanceOf(RiskEvaluatedEvent)
-    })
-
-    it('flags single transactions >= $10,000.00 for AML compliance (DR-3)', () => {
-      const profile = buildProfile({ kycScore: 38, creditScore: 30, tenureScore: 20 })
-
-      const below = profile.checkAmlThreshold(Money.fromDb('9999.9900'))
-      expect(below.amlFlagged).toBe(false)
-      expect(below.threshold.toDb()).toBe('10000.0000')
-
-      const exact = profile.checkAmlThreshold(Money.fromDb('10000.0000'))
-      expect(exact.amlFlagged).toBe(true)
-      expect(exact.threshold.toDb()).toBe('10000.0000')
-
-      const above = RiskProfileAggregate.evaluateAmlThreshold(Money.fromDb('10000.0100'))
-      expect(above.amlFlagged).toBe(true)
-
-      const amlEvent = new AmlThresholdFlaggedEvent({
-        userId: USER_ID,
-        accountId: ACCOUNT_ID,
-        amount: Money.fromDb('10000.0000'),
-        threshold: exact.threshold,
-      })
-      expect(amlEvent.eventName).toBe('AmlThresholdFlaggedEvent')
-      expect(amlEvent.userId).toBe(USER_ID)
-      expect(amlEvent.accountId).toBe(ACCOUNT_ID)
-      expect(amlEvent.amount.toDb()).toBe('10000.0000')
-      expect(amlEvent.threshold.toDb()).toBe('10000.0000')
     })
   })
 })

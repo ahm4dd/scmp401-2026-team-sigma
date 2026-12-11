@@ -1,7 +1,7 @@
 # 0005 — Outbox Worker and Audit Hash Chain
 
 - **Status:** Proposed
-- **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling)
+- **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling; `#69`: `OutboxWriter` port and envelope)
 - **Deciders:** System Architects
 - **Requirements:** DR-4, SR-1.2 (lockout audit + notification), SR-4.4, NFR External (Legal)
 
@@ -38,6 +38,16 @@ Because appends are serialized, one event that can never be appended would other
 - Producers bound audit-bound fields at the source so poison rows stay exceptional: the request id is validated at ingress to fit `request_id varchar(64)` (Rule 02), and `OutboxWriter` SHOULD reject a payload whose audit fields exceed their column widths before the business transaction commits.
 
 The BullMQ mention in the architecture specification is superseded by this ADR.
+
+### Amendment (2026-12-11, #69): `OutboxWriter` port, payload envelope, and `risk.overdraft_suspended`
+
+- `OutboxModule` (`@Global()`) exports `OUTBOX_WRITER_PORT_TOKEN` (`OutboxWriterPort`), implemented by `DrizzleOutboxWriter` — the only module code allowed to import `@workspace/database/audit` (ADR 0003). Producers call `outbox.append(tx, messages)` on their open `TransactionContext` (ADR 0007 amendment) before calling `clearDomainEvents()`, so events commit or roll back with the state change. Promote the port to `shared-kernel/application/ports/` when the second producer (`accounts`, #35) adopts it (Rule 01).
+- Every `outbox_events.payload` uses versioned envelope `{ schemaVersion: 1, audit, data }`:
+  - `audit` carries the exact producer-supplied `audit_schema.audit_logs` columns (`actorId`, `role`, `accountId`, `action`, `resourceType`, `resourceId`, `amount`, `outcome`, `reasonCode`, `requestId`, `occurredAt`), with money as 4-dp decimal strings and timestamps in ISO 8601 UTC.
+  - `data` carries event-specific facts for downstream consumers.
+  - `eventType` (and `audit.action`) uses `<owning-context>.<snake_case_past_tense>`.
+- `risk.overdraft_suspended` consumer contract for `accounts` (#35): emitted once when a customer hits two consecutive negative-NRP UTC calendar months (SR-2.4), carrying `data.userId` and `data.overdraftLimit = "0.0000"`. Because `accounts` does not yet exist at this stage and #67 fixes the balance/overdraft CHECK constraint for already-overdrawn accounts, `accounts` (#35) MUST enforce `min(account.overdraft_limit, riskProfile.currentOverdraftLimit)` on debits and consume `risk.overdraft_suspended` to lower `accounts.overdraft_limit` to `0.0000` for every Current Account owned by `data.userId`.
+- The DR-3 single-transaction AML threshold (`>= $10,000.00`) is raised by the ledger transaction that moves the money (`accounts`, #35), not by `risk`; the unused `AmlThresholdFlaggedEvent` and `AML_REPORTING_THRESHOLD` constant were removed from `risk`.
 
 ## Consequences
 

@@ -10,6 +10,7 @@ import { ProblemDetailsFilter } from '@/app/filters/problem-details.filter.js'
 import { HealthModule } from '@/app/health/health.module.js'
 import { createLoggerParams } from '@/app/logger/logger.config.js'
 import { RedisModule } from '@/app/redis/redis.module.js'
+import { OutboxModule } from '@/modules/outbox/outbox.module.js'
 import { RiskModule } from '@/modules/risk/risk.module.js'
 
 import type { Env } from '@/app/config/env.schema.js'
@@ -34,6 +35,7 @@ import type { Env } from '@/app/config/env.schema.js'
     DatabaseModule,
     RedisModule,
     HealthModule,
+    OutboxModule,
     RiskModule,
   ],
   providers: [

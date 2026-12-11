@@ -1,6 +1,9 @@
 /**
  * Domain constants for Customer Trust Score, Tiered Overdraft, Savings Floor,
- * EL/NRP Modeling, and AML Thresholds (SRS SR-2.1 to SR-2.4, DR-1, DR-3, ADR 0006).
+ * and EL/NRP Modeling (SRS SR-2.1 to SR-2.4, DR-1, DR-3, ADR 0006).
+ *
+ * The DR-3 single-transaction AML threshold ($10,000.00) is not a risk concern: it is flagged by
+ * the ledger transaction that moves the money (accounts, #35; ADR 0005 amendment).
  *
  * All monetary amounts and rates are exact decimal strings; never JS number arithmetic.
  */
@@ -49,9 +52,6 @@ export const SAVINGS_MIN_BALANCE_FLOOR = '100.0000'
 export const SAVINGS_ANNUAL_INTEREST_RATE = '0.0250'
 export const CURRENT_MIN_BALANCE_FLOOR = '0.0000'
 export const CURRENT_ANNUAL_INTEREST_RATE = '0.0000'
-
-/** Single-transaction Anti-Money Laundering reporting threshold (DR-3). */
-export const AML_REPORTING_THRESHOLD = '10000.0000'
 
 /** Consecutive billing cycles with NRP < 0 that trigger automatic overdraft suspension (SR-2.4). */
 export const NEGATIVE_NRP_SUSPENSION_CYCLES = 2

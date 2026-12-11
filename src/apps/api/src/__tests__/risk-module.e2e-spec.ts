@@ -50,10 +50,8 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     }
   })
 
-  it('exports RISK_EVALUATION_PORT_TOKEN globally and evaluates AML thresholds', () => {
+  it('exports RISK_EVALUATION_PORT_TOKEN globally', () => {
     expect(riskPort).toBeDefined()
-    expect(riskPort.checkAmlThreshold(Money.fromDb('9999.9900'))).toBe(false)
-    expect(riskPort.checkAmlThreshold(Money.fromDb('10000.0000'))).toBe(true)
   })
 
   it('persists trust profiles, append-only evaluations, EL/NRP snapshots, two-cycle suspension, and optimistic lock conflicts in PostgreSQL 18', async () => {
@@ -109,6 +107,7 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     // 3. Cycle 1 negative NRP: EAD = 200, PD = 0.10, LGD = 0.75 -> EL = 15.0000, GP = 5.0000 -> NRP = -10.0000
     const cycle1 = await riskPort.evaluateBillingCycle({
       userId: testUserId,
+      requestId: `${globalThis.e2ePrefix}_billing`.slice(0, 64),
       billingCycle: '2026-10',
       accounts: [
         {
@@ -128,6 +127,7 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     // 4. Cycle 2 consecutive negative NRP -> suspends overdraft (L_max -> 0.0000)
     const cycle2 = await riskPort.evaluateBillingCycle({
       userId: testUserId,
+      requestId: `${globalThis.e2ePrefix}_billing`.slice(0, 64),
       billingCycle: '2026-11',
       accounts: [
         {

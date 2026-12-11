@@ -1,7 +1,6 @@
 import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { RiskEvaluatedEvent } from '@/modules/risk/domain/events/risk-evaluated.event.js'
 import {
-  AML_REPORTING_THRESHOLD,
   CURRENT_ANNUAL_INTEREST_RATE,
   CURRENT_MIN_BALANCE_FLOOR,
   LOSS_GIVEN_DEFAULT,
@@ -98,11 +97,6 @@ export interface BillingCycleEvaluated {
 }
 
 export type BillingCycleEvaluationOutcome = BillingCycleAlreadyEvaluated | BillingCycleEvaluated
-
-export interface AmlThresholdCheckResult {
-  readonly amlFlagged: boolean
-  readonly threshold: Money
-}
 
 function assertNonEmptyId(value: string, label: string): void {
   if (value.trim().length === 0) {
@@ -201,14 +195,6 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     return new RiskProfileAggregate(props)
   }
 
-  static evaluateAmlThreshold(amount: Money): AmlThresholdCheckResult {
-    const threshold = Money.fromDb(AML_REPORTING_THRESHOLD)
-    return {
-      amlFlagged: amount.gte(threshold),
-      threshold,
-    }
-  }
-
   get id(): string {
     return this.#id
   }
@@ -257,6 +243,11 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     return this.#lastEvaluatedCycle
   }
 
+  /** Effective Current Account L_max: the tier limit, or $0.00 while suspended (SR-2.4). */
+  get currentOverdraftLimit(): Money {
+    return this.#overdraftSuspended ? Money.zero() : this.#trustScore.currentOverdraftLimit
+  }
+
   /**
    * Evaluates risk eligibility and assigns account limits for account opening (UC-02, SR-2.1..2.3, DR-3).
    */
@@ -273,9 +264,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
         throw new DomainError(ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED)
       }
 
-      const overdraftLimit = this.#overdraftSuspended
-        ? Money.zero()
-        : this.#trustScore.currentOverdraftLimit
+      const overdraftLimit = this.currentOverdraftLimit
 
       return {
         eligible: true,
@@ -317,6 +306,8 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
    * - A streak of 2 suspends overdraft privileges (L_max -> 0) once and emits
    *   OverdraftSuspendedEvent. Lifting a suspension requires staff compliance review, never a
    *   silent automatic unsuspension.
+   * - No other event is raised: the cycle's figures are recorded as EL/NRP snapshot rows, and
+   *   DR-4 / Rule 06 do not list a routine risk evaluation among audited actions.
    */
   evaluateBillingCycle(input: BillingCycleEvaluationInput): BillingCycleEvaluationOutcome {
     assertDistinctAccounts(input.accounts)
@@ -358,6 +349,9 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
             userId: this.#userId,
             billingCycle: input.billingCycle.value,
             consecutiveNegativeCycles: this.#consecutiveNegativeCycles,
+            exposureAtDefault: customerMetrics.ead,
+            expectedLoss: customerMetrics.expectedLoss,
+            grossProfit: customerMetrics.grossProfit,
             netRiskAdjustedProfit: customerMetrics.netRiskAdjustedProfit,
             evaluatedAt: input.evaluatedAt,
           }),
@@ -371,17 +365,6 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     this.#version += 1
     this.#evaluatedAt = input.evaluatedAt
     this.#updatedAt = input.evaluatedAt
-
-    this.addDomainEvent(
-      new RiskEvaluatedEvent({
-        riskProfileId: this.#id,
-        userId: this.#userId,
-        trustScore: this.#trustScore.score,
-        riskTier: this.#trustScore.tier,
-        probabilityOfDefault: this.#trustScore.probabilityOfDefault,
-        evaluatedAt: input.evaluatedAt,
-      }),
-    )
 
     return {
       status: 'EVALUATED',
@@ -412,12 +395,5 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
         evaluatedAt,
       }),
     )
-  }
-
-  /**
-   * Pure DR-3 AML reporting threshold check (>= $10,000.00).
-   */
-  checkAmlThreshold(amount: Money): AmlThresholdCheckResult {
-    return RiskProfileAggregate.evaluateAmlThreshold(amount)
   }
 }
