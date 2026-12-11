@@ -4,9 +4,11 @@ import {
   createWithdrawalRequestSchema,
 } from '@workspace/contracts/accounts'
 import { stepUpMfaRequestSchema } from '@workspace/contracts/auth'
+import { depositAmountInputSchema, transactionAmountInputSchema } from '@workspace/contracts/common'
 import { createPaymentRequestSchema } from '@workspace/contracts/payments'
 import { createTransferRequestSchema } from '@workspace/contracts/transfers'
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import { createStandardSchemaValidationPipe } from '@/app/config/validation.config.js'
 import { ProblemException } from '@/app/errors/problem-exception.js'
@@ -61,19 +63,23 @@ const ROUTES: readonly AmountRoute[] = [
   },
 ]
 
-const VALID_AMOUNTS = ['0.01', '10.12', '10.1', '10', '999999999999999.99'] as const
+const VALID_AMOUNTS = ['0.01', '10.12', '10.1', '10', '100.00', '999999999999999.99'] as const
 
 const INVALID_AMOUNT_STRINGS = [
   '0.00',
+  '0.0',
   '0',
   '10.123',
   '-5',
+  '+10.00',
   'abc',
   '',
   '1000000000000000',
   '01.00',
+  '1e2',
   '1e3',
   ' 10.00',
+  '10.00 ',
 ] as const
 
 const pipe = createStandardSchemaValidationPipe()
@@ -136,13 +142,14 @@ describe('validation pipe amount error codes (SR-3.1, SR-3.2, SR-3.4, SR-3.5, UC
       expect(problem.validationErrors?.map((issue) => issue.pointer)).toEqual(['/amount'])
     })
 
-    it.each([[10], [null], [true], [['10.00']]])(
+    it.each([[100], [10], [null], [true], [['10.00']]])(
       'returns ERR_VALIDATION_FAILED when the amount is not a JSON string (%j)',
       async (amount) => {
         const problem = await rejectionOf(schema, { ...baseBody, amount })
 
         expect(problem.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
         expect(problem.validationErrors?.map((issue) => issue.pointer)).toEqual(['/amount'])
+        expect(JSON.stringify(problem.validationErrors)).not.toContain('100')
       },
     )
 
@@ -169,15 +176,88 @@ describe('validation pipe amount error codes (SR-3.1, SR-3.2, SR-3.4, SR-3.5, UC
       '/amount',
       '/toAccountId',
     ])
+    expect(JSON.stringify(problem.validationErrors)).not.toContain('not-a-uuid')
+    expect(JSON.stringify(problem.validationErrors)).not.toContain('0.00')
   })
 
-  it('maps an invalid account opening deposit to ERR_INVALID_DEPOSIT_AMOUNT', async () => {
-    const problem = await rejectionOf(createAccountRequestSchema, {
-      accountType: 'SAVINGS',
-      openingDeposit: '0.00',
+  it('returns ERR_VALIDATION_FAILED when two different marked amount codes fail together', async () => {
+    const dualAmountSchema = z.strictObject({
+      deposit: depositAmountInputSchema,
+      withdrawal: transactionAmountInputSchema,
     })
 
-    expect(problem.errorCode).toBe(ErrorCode.ERR_INVALID_DEPOSIT_AMOUNT)
+    const problem = await rejectionOf(dualAmountSchema, {
+      deposit: '0.00',
+      withdrawal: '-5',
+    })
+
+    expect(problem.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+    expect(problem.validationErrors?.map((issue) => issue.pointer).toSorted()).toEqual([
+      '/deposit',
+      '/withdrawal',
+    ])
+  })
+
+  describe('account openingDeposit route (POST /api/v1/accounts)', () => {
+    it('accepts omitted openingDeposit and all valid positive amounts', async () => {
+      await expect(
+        pipe.transform(
+          { accountType: 'CURRENT' },
+          { type: 'body', schema: createAccountRequestSchema },
+        ),
+      ).resolves.toEqual({ accountType: 'CURRENT' })
+
+      for (const openingDeposit of VALID_AMOUNTS) {
+        const body = { accountType: 'SAVINGS', openingDeposit }
+        await expect(
+          pipe.transform(body, { type: 'body', schema: createAccountRequestSchema }),
+        ).resolves.toEqual(body)
+      }
+    })
+
+    it.each(INVALID_AMOUNT_STRINGS)(
+      'maps invalid openingDeposit %j to ERR_INVALID_DEPOSIT_AMOUNT with no errors[]',
+      async (openingDeposit) => {
+        const problem = await rejectionOf(createAccountRequestSchema, {
+          accountType: 'SAVINGS',
+          openingDeposit,
+        })
+
+        expect(problem.errorCode).toBe(ErrorCode.ERR_INVALID_DEPOSIT_AMOUNT)
+        expect(problem.getStatus()).toBe(ERROR_CATALOG.ERR_INVALID_DEPOSIT_AMOUNT.status)
+        expect(problem.detail).toBe(ERROR_CATALOG.ERR_INVALID_DEPOSIT_AMOUNT.defaultDetail)
+        expect(problem.validationErrors).toBeUndefined()
+      },
+    )
+
+    it.each([[100], [null], [true]])(
+      'returns ERR_VALIDATION_FAILED when openingDeposit is not a JSON string (%j)',
+      async (openingDeposit) => {
+        const problem = await rejectionOf(createAccountRequestSchema, {
+          accountType: 'SAVINGS',
+          openingDeposit,
+        })
+
+        expect(problem.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+        expect(problem.validationErrors?.map((issue) => issue.pointer)).toEqual(['/openingDeposit'])
+        expect(JSON.stringify(problem.validationErrors)).not.toContain('100')
+      },
+    )
+
+    it('returns ERR_VALIDATION_FAILED with both pointers when accountType and openingDeposit fail', async () => {
+      const problem = await rejectionOf(createAccountRequestSchema, {
+        accountType: 'CHECKING',
+        openingDeposit: '-50.999',
+      })
+
+      expect(problem.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+      expect(problem.validationErrors?.map((issue) => issue.pointer).toSorted()).toEqual([
+        '/accountType',
+        '/openingDeposit',
+      ])
+      expect(JSON.stringify(problem.validationErrors)).not.toContain('CHECKING')
+      expect(JSON.stringify(problem.validationErrors)).not.toContain('-50.999')
+    })
   })
 
   it('keeps ERR_VALIDATION_FAILED for an unmarked money field (step-up MFA payload)', async () => {
