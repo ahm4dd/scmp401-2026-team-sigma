@@ -79,6 +79,8 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 | `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout         | Seconds until retry is permitted                                                      |
 | `X-Content-SHA256`    | Response  | CSV / PDF report exports (`SR-4.2`, `SR-4.3`) | Hex-encoded SHA-256 integrity checksum of the exported payload                        |
 
+An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64}$` (it is stored in `request_id varchar(64)`); otherwise the server replaces it with a generated `req_<uuid v4>`. The response header, the problem `requestId`, and the logs always carry the value the server kept.
+
 ---
 
 ## 4. Durability, Idempotency & Optimistic Locking

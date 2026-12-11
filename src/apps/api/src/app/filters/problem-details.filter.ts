@@ -2,6 +2,7 @@ import { Catch, HttpException, Injectable, Logger } from '@nestjs/common'
 import { ClsService } from 'nestjs-cls'
 
 import { ProblemException } from '@/app/errors/problem-exception.js'
+import { REQUEST_ID_HEADER, resolveRequestId } from '@/app/request-context/request-id.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ERROR_CATALOG, ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
@@ -105,15 +106,13 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   }
 
   #resolveRequestId(request: Request): string {
-    const clsId = this.cls.getId()
-    if (clsId) {
+    const clsId: unknown = this.cls.getId()
+    if (typeof clsId === 'string' && clsId.length > 0) {
       return clsId
     }
-    const headerId = request.headers['x-request-id']
-    if (typeof headerId === 'string' && headerId.trim().length > 0) {
-      return headerId.trim()
-    }
-    return `req_${globalThis.crypto.randomUUID()}`
+    // Unreachable while RequestContextMiddleware is mounted first (issue #75).
+    // Defensive only: same validation policy, never the raw client header.
+    return resolveRequestId(request.headers[REQUEST_ID_HEADER]).requestId
   }
 
   #resolveInstancePath(request: Request): string {

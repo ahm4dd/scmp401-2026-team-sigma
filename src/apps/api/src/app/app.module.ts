@@ -9,13 +9,10 @@ import { DatabaseModule } from '@/app/database/database.module.js'
 import { ProblemDetailsFilter } from '@/app/filters/problem-details.filter.js'
 import { HealthModule } from '@/app/health/health.module.js'
 import { createLoggerParams } from '@/app/logger/logger.config.js'
-import { RequestIdMiddleware } from '@/app/middleware/request-id.middleware.js'
 import { RedisModule } from '@/app/redis/redis.module.js'
 import { RiskModule } from '@/modules/risk/risk.module.js'
 
 import type { Env } from '@/app/config/env.schema.js'
-import type { MiddlewareConsumer, NestModule } from '@nestjs/common'
-import type { Request } from 'express'
 
 @Module({
   imports: [
@@ -23,19 +20,9 @@ import type { Request } from 'express'
       isGlobal: true,
       validationSchema: envSchema,
     }),
-    ClsModule.forRoot({
-      global: true,
-      middleware: {
-        mount: true,
-        generateId: true,
-        idGenerator: (req: Request) => {
-          const incoming = req.headers['x-request-id']
-          return typeof incoming === 'string' && incoming.trim().length > 0
-            ? incoming.trim()
-            : `req_${globalThis.crypto.randomUUID()}`
-        },
-      },
-    }),
+    // The CLS context and request id come from RequestContextMiddleware, which
+    // configureApp() mounts ahead of every other middleware (issue #75).
+    ClsModule.forRoot({ global: true }),
     LoggerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) =>
@@ -60,8 +47,4 @@ import type { Request } from 'express'
     },
   ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware).forRoutes('{*path}')
-  }
-}
+export class AppModule {}

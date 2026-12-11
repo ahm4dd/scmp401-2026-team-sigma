@@ -9,6 +9,7 @@ import { AppModule } from '@/app/app.module.js'
 import { mountApiDocs } from '@/app/config/openapi.config.js'
 import { createCorsOptions, createHelmetOptions } from '@/app/config/security.config.js'
 import { createStandardSchemaValidationPipe } from '@/app/config/validation.config.js'
+import { createRequestContextMiddleware } from '@/app/request-context/request-context.middleware.js'
 
 import type { Env } from '@/app/config/env.schema.js'
 import type { NestExpressApplication } from '@nestjs/platform-express'
@@ -18,6 +19,9 @@ export function configureApp(app: NestExpressApplication): void {
   const nodeEnv = configService.get('NODE_ENV', { infer: true })
   const corsOrigins = configService.get('CORS_ORIGINS', { infer: true })
 
+  // First middleware on every path: resolves the one request id into CLS before
+  // body-parser, helmet, CORS, docs and nestjs-pino run (Rule 02, issue #75).
+  app.use(createRequestContextMiddleware())
   app.useLogger(app.get(Logger))
   app.use(cookieParser())
   app.use(helmet(createHelmetOptions(nodeEnv)))
