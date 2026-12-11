@@ -74,8 +74,8 @@ FOR UPDATE;
 
 -- Application validations inside the lock boundary:
 --   1. Source exists & a_src.user_id = :actor_user_id          (else ROLLBACK -> 403 ERR_FORBIDDEN_RESOURCE)
---   2. Destination exists & a_dst.status = 'ACTIVE'            (else ROLLBACK -> 422 ERR_INVALID_DESTINATION_ACCOUNT)
---   3. Source a_src.status = 'ACTIVE'                          (else ROLLBACK -> 409 ERR_ACCOUNT_STATE_INVALID)
+--   2. Source a_src.status = 'ACTIVE'                          (else ROLLBACK -> 409 ERR_ACCOUNT_STATE_INVALID)
+--   3. Destination exists & a_dst.status = 'ACTIVE'            (else ROLLBACK -> 422 ERR_INVALID_DESTINATION_ACCOUNT)
 --   4. If :amount > 2500.0000 AND NOT :step_up_mfa_verified    (else ROLLBACK -> 403 ERR_STEP_UP_MFA_REQUIRED)
 --   5. Recovery cooldown check (SR-1.4, api_contract.md §8 #10): if
 --      u.recovery_cooldown_until > now(), sum today's UTC completed/pending
@@ -427,7 +427,11 @@ BEGIN
     sha256(
       convert_to(
         'POST' || E'\n' || '/api/v1/transfers' || E'\n' ||
-        format('{"amount":"150.00","fromAccountId":"%s","toAccountId":"%s"}', v_src_id, v_dst_id),
+        format(
+          '{"amount":"150.00","fromAccountId":"%s","referenceNote":"S3-12 happy-path transfer","toAccountId":"%s"}',
+          v_src_id,
+          v_dst_id
+        ),
         'UTF8'
       )
     ),
@@ -443,10 +447,17 @@ BEGIN
     201,
     jsonb_build_object(
       'transferId', v_tx_id,
+      'transactionId', v_tx_id,
       'fromAccountId', v_src_id,
       'toAccountId', v_dst_id,
-      'amount', '150.0000',
-      'status', 'COMPLETED'
+      'transactionType', 'TRANSFER',
+      'status', 'COMPLETED',
+      'amount', v_amount::text,
+      'currency', 'USD',
+      'balanceAfter', v_src_after::text,
+      'amlFlagged', (v_amount >= 10000.0000),
+      'referenceNote', 'S3-12 happy-path transfer',
+      'createdAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     ),
     now() + interval '24 hours'
   );
@@ -527,7 +538,11 @@ SELECT
   ) AS "idempotency_recorded",
   EXISTS (
     SELECT 1 FROM "audit_schema"."outbox_events" oe
-    WHERE oe."aggregate_id" = lt."transaction_id" AND oe."status" = 'PENDING'
+    WHERE oe."aggregate_id" = lt."transaction_id"
+      AND oe."status" = 'PENDING'
+      AND oe."payload"->>'schemaVersion' = '1'
+      AND oe."payload" ? 'audit'
+      AND oe."payload" ? 'data'
   ) AS "outbox_pending"
 FROM "ledger_schema"."ledger_transactions" lt
 JOIN "ledger_schema"."journal_entries" je ON je."transaction_id" = lt."transaction_id"
