@@ -151,11 +151,20 @@ function normalizeOpenApiSchema(
   if (typeof schema['format'] === 'string' && !OPENAPI_UI_ONLY_FORMATS.has(schema['format'])) {
     out.format = schema['format']
   }
-  if (typeof schema['pattern'] === 'string') out.pattern = schema['pattern']
+  if (
+    typeof schema['pattern'] === 'string' &&
+    !(out.format !== undefined && ZOD_BUILTIN_REGEX_FORMATS.has(out.format))
+  ) {
+    out.pattern = schema['pattern']
+  }
   if (typeof schema['minLength'] === 'number') out.minLength = schema['minLength']
   if (typeof schema['maxLength'] === 'number') out.maxLength = schema['maxLength']
-  if (typeof schema['minimum'] === 'number') out.minimum = schema['minimum']
-  if (typeof schema['maximum'] === 'number') out.maximum = schema['maximum']
+  if (typeof schema['minimum'] === 'number' && schema['minimum'] !== Number.MIN_SAFE_INTEGER) {
+    out.minimum = schema['minimum']
+  }
+  if (typeof schema['maximum'] === 'number' && schema['maximum'] !== Number.MAX_SAFE_INTEGER) {
+    out.maximum = schema['maximum']
+  }
   if (options.includeDefault && 'default' in schema) out.default = schema['default']
   if (typeof schema['additionalProperties'] === 'boolean') {
     out.additionalProperties = schema['additionalProperties']
@@ -805,6 +814,30 @@ describe('OpenAPI ↔ Zod contract schema parity (F15 / ADR 0009)', () => {
       expect(diffs.some((d) => d.includes('DriftSample.properties.code.maxLength'))).toBe(true)
       expect(diffs.some((d) => d.includes('DriftSample.properties.count.minimum'))).toBe(true)
       expect(diffs.some((d) => d.includes('DriftSample.properties.reason.nullable'))).toBe(true)
+    })
+
+    it('matches Zod v4 exported uuid patterns and int safe-integer bounds symmetrically', () => {
+      const zodParam = z.strictObject({
+        id: z.uuid({ version: 'v4' }),
+        page: z.coerce.number().int().min(1).default(1),
+      })
+      const zodJson = toJsonSchema(zodParam)
+      const props = zodJson['properties'] as Record<string, unknown>
+
+      const openApiStub: OpenApiDocument = {
+        paths: {},
+        components: { schemas: {}, parameters: {} },
+      }
+
+      const idZod = normalizeZodJsonSchema(props['id'])
+      const idOpenApi = normalizeOpenApiSchema(props['id'], openApiStub)
+      expect(diffSchemas(idZod, idOpenApi, 'ExportedParam.id')).toEqual([])
+
+      const pageZod = normalizeZodJsonSchema(props['page'], { includeDefault: true })
+      const pageOpenApi = normalizeOpenApiSchema(props['page'], openApiStub, {
+        includeDefault: true,
+      })
+      expect(diffSchemas(pageZod, pageOpenApi, 'ExportedParam.page')).toEqual([])
     })
   })
 })

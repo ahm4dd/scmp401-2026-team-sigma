@@ -1,5 +1,7 @@
 import 'reflect-metadata'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 
 import { parse as parseYaml } from 'yaml'
@@ -90,6 +92,14 @@ async function exportOpenApi(): Promise<void> {
     const yaml = serializeOpenApiYaml(documentToWrite)
     await mkdir(dirname(options.outputPath), { recursive: true })
     await writeFile(options.outputPath, yaml, 'utf8')
+
+    // Align exported YAML with root oxfmt formatting so CI Standards and contract drift checks agree.
+    const require = createRequire(import.meta.url)
+    const oxfmtBin = resolve(dirname(require.resolve('oxfmt/package.json')), 'bin/oxfmt')
+    execFileSync(process.execPath, [oxfmtBin, '--write', options.outputPath], {
+      stdio: 'inherit',
+    })
+
     console.log(`[openapi:export] Wrote OpenAPI document to ${options.outputPath}`)
   } finally {
     await app.close()

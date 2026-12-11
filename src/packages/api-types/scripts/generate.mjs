@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const packageDir = resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -15,12 +16,19 @@ if (!existsSync(openApiPath)) {
   process.exit(1)
 }
 
-execFileSync('pnpm', ['exec', 'openapi-typescript', openApiPath, '-o', outputPath], {
+const require = createRequire(import.meta.url)
+const openApiTsBin = resolve(
+  dirname(require.resolve('openapi-typescript/package.json')),
+  'bin/cli.js',
+)
+const oxfmtBin = resolve(dirname(require.resolve('oxfmt/package.json')), 'bin/oxfmt')
+
+execFileSync(process.execPath, [openApiTsBin, openApiPath, '-o', outputPath], {
   cwd: packageDir,
   stdio: 'inherit',
 })
 
-execFileSync('pnpm', ['exec', 'oxfmt', '--write', outputPath], {
+execFileSync(process.execPath, [oxfmtBin, '--write', outputPath], {
   cwd: packageDir,
   stdio: 'inherit',
 })
