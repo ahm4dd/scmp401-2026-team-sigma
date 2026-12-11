@@ -1,6 +1,6 @@
 # 0005 — Outbox Worker and Audit Hash Chain
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling; `#69`: `OutboxWriter` port and envelope; `#90`: outbox pruning, DR-4 security events in chain, pinned canonical hash spec)
 - **Deciders:** System Architects
 - **Requirements:** DR-4, SR-1.2 (lockout audit + notification), SR-4.4, NFR External (Legal)

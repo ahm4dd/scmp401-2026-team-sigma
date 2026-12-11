@@ -4,7 +4,7 @@
 | Field | Details |
 | :--- | :--- |
 | **Team Name:** | Team SIGMA |
-| **Date & Version:** | 2026-12-09 \| Version 2.1 (Implementation alignment; requirements unchanged) |
+| **Date & Version:** | 2026-12-11 \| Version 2.1 (Implementation & traceability reconciliation; requirements unchanged) |
 | **Document Authors:** | Natheer Nihad (Product Owner), Ahmed Adil (ScrumMaster), Ahmed Emad & Honyar Bahir (System Architects & Security Leads), Lawand Bestoon (UI/UX Developer), Bavin Kawa (Database & Back-End Lead) |
 | **Course & Instructor:** | SCMP 401 — Software Engineering Studio \| Dr. Bestoon Hussien |
 | **Document Standard:** | Adapted from IEEE 830-1998 & Ian Sommerville Chapter 4 (10th Edition) |
@@ -22,6 +22,7 @@ This Software Requirements Specification (SRS) defines the functional, domain, n
 | v1.0 | 2026-11-11 | Phase 1 SRS with Use Case Tables & RTM | Honyar Bahir, Team SIGMA | Natheer Nihad (PO) |
 | v2.0 | 2026-11-11 | Added Transfers, Payments, Credential/Account Recovery, Risk/Trust & Loss Model, Admin Reporting, Safety NFRs, Expanded Exception Handling, and Backend Abstraction | Team SIGMA | Dr. Bestoon Hussien |
 | v2.1 | 2026-12-09 | Implementation-only alignment: Vitest (replacing Jest), Drizzle ORM, Vite SPA, and Turborepo/pnpm workspace. No requirements, limits, formulas, or RTM coverage changed. | Team SIGMA | ScrumMaster / System Architect (pending) |
+| v2.1 (rev. 2) | 2026-12-11 | Documentation-only reconciliation (`#92`): updated §1.2 implementation stack note to cite accepted ADR 0008 (NestJS 12, PostgreSQL 18, Redis 8) and added §7/§8 reconciliation note for Figure 7.1's `UC-10: Freeze / Unfreeze Account` (with ADR 0013). No requirements, limits, formulas, or RTM coverage changed. | Team SIGMA | ScrumMaster / System Architect |
 
 ---
 
@@ -33,7 +34,7 @@ This document specifies the Secure Web-Based Banking Application developed by Te
 ### 1.2 Scope, Exclusions & Assumptions
 * **In-Scope:** Multi-factor authentication; credential & account recovery; dynamic Trust Score & risk evaluation for account creation and overdraft provisioning; Current Accounts (risk-tiered overdrafts up to $L_{\max} = \$500.00$); Savings Accounts (monthly interest & minimum balance floor $B_{\min} = \$100.00$); real-time balance inquiries; atomic deposits, withdrawals, internal/external transfers, and bill/merchant payments; administrative oversight, risk-loss reporting, and immutable audit logging.
 * **Explicitly Out-of-Scope:** Physical ATM/POS hardware drivers, physical branch cash-vault logistics, mortgage/loan underwriting, cryptocurrency trading, and SWIFT international wire clearing.
-* **Platform & Verification Note:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Implementation Stack Note: the Milestone 3 workspace uses NestJS 11, Drizzle ORM, PostgreSQL 16, Redis 7, a Vite + React 19 SPA, and a Turborepo/pnpm monorepo under `/src`. Automated verification uses TypeScript/Vitest `.spec.ts` suites, mapped 1:1 to the Milestone 1 RTM test classes. This is an implementation detail; it does not change any requirement.)*
+* **Platform & Verification Note:** The Core Banking Backend encapsulates all persistence; no client or UI layer communicates directly with the database. *(Implementation Stack Note: superseded by accepted [ADR 0008](./adr/0008-runtime-and-dependency-baseline.md) — the Milestone 3 workspace uses Node.js 26, NestJS 12, Zod 4, Drizzle ORM, PostgreSQL 18, Redis 8, a Vite 8 + React 19 SPA, and a Turborepo/pnpm 12 monorepo under `/src`, replacing the earlier NestJS 11 / PostgreSQL 16 / Redis 7 draft baseline. Automated verification uses TypeScript/Vitest 5 `.spec.ts` suites, mapped 1:1 to the Milestone 1 RTM test classes. This is an implementation detail; it does not change any requirement.)*
 
 ### 1.3 Definitions, Acronyms, and Abbreviations
 * **SRS:** Software Requirements Specification.
@@ -266,6 +267,17 @@ Figure 7.1 *(updated per Section 2 PlantUML specification)* models the boundary 
 | **Extensions:** | 1a. Non-admin role attempts access: reject with `ERR_FORBIDDEN_ROLE` and log audit alert.<br>2a. Customer cohort exhibits $NRP < 0$ for 2 cycles: flag account for overdraft suspension (`SR-2.4`). |
 | **Postconditions:** | Verified report generated and export action logged. |
 
+### Use Case UC-10: Freeze / Unfreeze Account (*Reconciliation Note — Figure 7.1 & RTM §8*)
+> *Traceability reconciliation (`#92`, no requirement changed):* Figure 7.1 (`secure_banking_usecase_diagram.png`) and the §8 RTM under `UR-9` model **`UC-10: Freeze / Unfreeze Account`** alongside `UC-09`, directly operationalizing existing requirements `SR-1.5`, `SR-4.1`, `SR-4.4`, and `DR-4`. Traceability for `UC-01`–`UC-09` is unchanged; separation-of-duties governance for `ADMIN_AUDITOR` is recorded in accepted [ADR 0013](./adr/0013-separation-of-duties-admin-auditor.md).
+
+| Field | Specification |
+| :--- | :--- |
+| **Actors:** | Primary: Authorized Bank Staff / Admin (`BANK_STAFF` for freeze & unfreeze; `ADMIN_AUDITOR` for freeze only per `SR-1.5` & ADR 0013) \| Secondary: Core Banking Backend, Immutable Audit Service |
+| **Preconditions:** | Authenticated administrative session; target account exists; valid strong `If-Match` version precondition and mandatory reason code (`SR-4.4`). |
+| **Main Flow:** | 1. Authorized actor submits freeze (`ACTIVE` $\rightarrow$ `FROZEN`) or `BANK_STAFF` submits unfreeze (`FROZEN` $\rightarrow$ `ACTIVE`) with mandatory reason code (and compliance clearance on unfreeze per `SR-1.5`).<br>2. Backend validates role authorization (`SR-4.1`), optimistic lock version, and account state transition.<br>3. Backend updates account status, immediately revokes active owner sessions (`SR-4.4`), and commits an immutable hash-chained audit record (`DR-4`). |
+| **Extensions:** | 1a. Unauthorized role attempts access (e.g., `CUSTOMER`, or `ADMIN_AUDITOR` attempting unfreeze): reject with `ERR_FORBIDDEN_ROLE` and log security audit alert.<br>2a. Account not in expected state (e.g., `CLOSED` or already in target state): reject with `ERR_ACCOUNT_STATE_INVALID`. |
+| **Postconditions:** | Account status transitioned atomically, active owner sessions invalidated, and immutable audit entry recorded. |
+
 ---
 
 ## 8. Requirements Traceability Matrix (RTM) & Change Control
@@ -282,3 +294,5 @@ Figure 7.1 *(updated per Section 2 PlantUML specification)* models the boundary 
 | **UR-8 [Credential & Account Recovery]** | SR-1.3, SR-1.4, SR-1.5 | UC-08: Recover Credentials & Account | `CredentialRecovery.spec.ts` |
 | **UR-9 [Admin, Risk Loss & Reporting]** | SR-2.4, SR-4.1 – SR-4.4, DR-4 | UC-09, UC-10 | `AdminRiskReporting.spec.ts` |
 | **Cross-Cutting [NFRs & Safety]** | Sec. 6 (TLS, AES, Safety, Load) | All Use Cases | `SecurityAndResilience.spec.ts` |
+
+> **RTM Traceability Note (`UC-10`):** `UC-10: Freeze / Unfreeze Account` is modeled in Figure 7.1 (`secure_banking_usecase_diagram.png`) and reconciled in §7 above; it traces to `UR-9`, `SR-1.5`, `SR-4.1`, `SR-4.4`, and `DR-4` and is verified alongside `UC-09` in `AdminRiskReporting.spec.ts`. No requirements or RTM rows changed.

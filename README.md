@@ -9,31 +9,24 @@ A regulated banking prototype with fixed-point money, deadlock-free ACID transfe
 
 ## Status
 
-**Documentation and root-tooling baseline complete.** Empty placeholders now exist for `/src`, `/tests`, `/docs/ui-ux`, and `/docs/database`; the implementation is intentionally deferred to the issues below.
+**Workspace, database schema/migrations, and API contracts initialized.** Core packages under `src/`, database DDL and migrations (`0000`–`0011`), and the frozen OpenAPI/error contracts are committed. `tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
 
 What exists today:
 
-- SRS v2.1, Milestone 2 architecture, diagrams, and engineering standards.
-- Root pnpm/Turborepo workspace configuration.
-- oxlint/oxfmt quality tooling.
-- Docker Compose for PostgreSQL 18 and Redis 8.
-- A pnpm version catalog pinning the whole stack ([ADR 0008](docs/adr/0008-runtime-and-dependency-baseline.md)).
+- SRS v2.1, Milestone 2 architecture, diagrams, engineering standards, and accepted ADRs `0001`–`0013` in `docs/adr/`.
+- Frozen API contract, 36-code `ERR_*` catalog, API specification, and OpenAPI 3.1 document in `docs/ui-ux/` (`S3-02`, `S3-13`).
+- Five-schema PostgreSQL 18 DDL (`docs/database/schema.sql`, `seed.sql`), ERDs, and Drizzle migrations `0000`–`0011` in `src/packages/database/drizzle/` (`S3-11` and subsequent hardening).
+- Initialized pnpm/Turborepo workspace under `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`) (`S3-19`).
+- Root oxlint/oxfmt quality tooling, Docker Compose for PostgreSQL 18 and Redis 8, and a pnpm version catalog pinning the whole stack ([ADR 0008](docs/adr/0008-runtime-and-dependency-baseline.md)).
 - CI (standards, conventions, quality, contract, E2E), CodeQL, Dependabot, PR and issue templates, `CODEOWNERS`.
-- Architecture decision records in `docs/adr/`.
 - One set of AI rules in `.agents/rules/` (00–08), loaded identically by Claude Code, Codex, Gemini CLI, and OpenCode, with a CI drift check ([ADR 0010](docs/adr/0010-tool-neutral-agent-instructions.md)).
-- Empty `.gitkeep` placeholders for the application, tests, OpenAPI, and SQL directories.
 
 What arrives next:
 
-| Issue     | Artifact                                                      |
-| :-------- | :------------------------------------------------------------ |
-| **S3-02** | Frozen `ERR_*` catalog and HTTP status map                    |
-| **S3-11** | `docs/database/schema.sql` and `seed.sql`                     |
-| **S3-13** | `docs/ui-ux/openapi.yaml` and API specification               |
-| **S3-19** | `src/apps/api`, `src/apps/web`, and `src/packages/*` scaffold |
-| **S3-24** | `/tests` RTM and concurrency suites                           |
-
-Until S3-19, `pnpm dev`, `pnpm test`, and the database scripts have no workspace packages to run. That is expected.
+| Issue      | Artifact                                                                                               |
+| :--------- | :----------------------------------------------------------------------------------------------------- |
+| **S3-20+** | Remaining feature module implementations (`auth`, `accounts`, `transfers`, `payments`, `admin`, `web`) |
+| **S3-24**  | `/tests` RTM and concurrency suites (replaces `tests/.gitkeep`)                                        |
 
 ---
 
@@ -61,7 +54,7 @@ Key decisions:
 - **Exact money.** `numeric(19,4)` in PostgreSQL, decimal strings across boundaries, a `Money` value object on a private `decimal.js` clone with `ROUND_HALF_EVEN` ([ADR 0006](docs/adr/0006-money-arithmetic.md)).
 - **Durable writes.** `X-Idempotency-Key` recorded inside the financial transaction ([ADR 0004](docs/adr/0004-idempotency-processing.md)), `ETag`/`If-Match` for non-ledger state, ascending-ID `FOR UPDATE` with a lock timeout ([ADR 0007](docs/adr/0007-concurrency-control-for-ledger-writes.md)).
 - **One schema per shape.** Zod schemas in `@workspace/contracts` validate requests in NestJS, drive React forms, and generate the OpenAPI document that Scalar renders ([ADR 0009](docs/adr/0009-zod-contracts-and-openapi.md)).
-- **Uniform errors.** RFC 9457 `application/problem+json` with catalogued `ERR_*` codes and `requestId` ([ADR 0002](docs/adr/0002-error-model-and-error-codes.md)); S3-02 freezes the catalog.
+- **Uniform errors.** RFC 9457 `application/problem+json` with catalogued `ERR_*` codes and `requestId` ([ADR 0002](docs/adr/0002-error-model-and-error-codes.md)); frozen in [`docs/ui-ux/error_catalog.md`](docs/ui-ux/error_catalog.md) (`S3-02`).
 - **No mock state.** The UI calls the API; tokens live in `HttpOnly` cookies, never `localStorage`.
 
 See [`docs/standards/architecture.md`](docs/standards/architecture.md) for the full guide.
@@ -91,10 +84,10 @@ scmp401-2026-team-sigma/
 │   │   ├── api-conventions.md
 │   │   ├── technology-choices.md
 │   │   └── contributing.md
-│   ├── ui-ux/                     # placeholder; openapi.yaml arrives in S3-13
-│   └── database/                  # placeholder; schema.sql arrives in S3-11
-├── src/                            # placeholder; scaffold in S3-19
-└── tests/                          # placeholder; suites in S3-24
+│   ├── ui-ux/                      # api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
+│   └── database/                   # schema.sql, seed.sql, ERDs
+├── src/                            # apps/{api,web}, packages/{contracts,database,api-types,ui} (migrations 0000–0011)
+└── tests/                          # .gitkeep placeholder; RTM suites in S3-24
 ```
 
 Local-only Claude execution prompts may live under `docs/local/`, which is gitignored and never committed.
@@ -123,7 +116,7 @@ cp .env.example .env
 pnpm install
 ```
 
-After `S3-11` and `S3-19`:
+Bootstrap database roles, run migrations and seeds, then start the apps:
 
 ```bash
 set -a && . ./.env && set +a
@@ -153,7 +146,7 @@ pnpm lint          # oxlint
 pnpm format:check  # oxfmt
 pnpm typecheck     # TypeScript strict
 pnpm test          # Vitest
-pnpm deps          # dependency-cruiser (after S3-19)
+pnpm deps          # dependency-cruiser
 ```
 
 Minimum coverage is **85%** across `*/domain/` and `*/application/`. CI runs the same gates.

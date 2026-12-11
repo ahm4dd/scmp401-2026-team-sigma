@@ -9,29 +9,35 @@ This is the practical runbook for humans and AI agents. Architecture rules live 
 
 ## 1. Current Repository State
 
-`/src/`, `/tests/`, `/docs/ui-ux/`, and `/docs/database/` contain empty `.gitkeep` placeholders. Application code, contracts, and suites are deferred to **`S3-19`** (scaffold), **`S3-11`** (SQL), **`S3-13`** (OpenAPI), and **`S3-24`** (RTM suites). The repository currently contains:
+The workspace and frozen contracts are initialized (`S3-02`, `S3-11`, `S3-13`, `S3-19`). The repository currently contains:
 
-- requirements, architecture diagrams, ADRs, and standards;
+- requirements, architecture diagrams, accepted ADRs `0001`–`0013`, and engineering standards;
+- frozen API contracts (`docs/ui-ux/{api_contract.md,error_catalog.md,api_specification.md,openapi.yaml}`);
+- five-schema PostgreSQL 18 DDL and seeds (`docs/database/{schema.sql,seed.sql}`, ERDs) backed by Drizzle migrations `0000`–`0011` in `src/packages/database/drizzle/`;
+- the pnpm/Turborepo workspace under `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`);
 - root pnpm/Turborepo/oxlint/oxfmt tooling, `.editorconfig`, `.gitattributes`;
 - CI, CodeQL, Dependabot, `CODEOWNERS`, PR and issue templates;
 - Docker Compose for PostgreSQL 18 and Redis 8;
 - the version catalog in `pnpm-workspace.yaml` ([ADR 0008](../adr/0008-runtime-and-dependency-baseline.md));
 - the local, untracked `nestjs-boilerplate/` reference clone.
 
-The root `pnpm install` installs only root tooling. Workspace commands such as `pnpm dev`, `pnpm build`, and `pnpm test` become meaningful after `S3-19` creates `src/apps/*` and `src/packages/*`.
+`tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
 
-Until then:
+Common local checks:
 
 ```bash
 docker compose up -d
 pnpm install
-pnpm lint                 # validates available root tooling
+pnpm agents:check         # verifies tool-neutral agent config (ADR 0010)
+pnpm lint                 # oxlint across workspace
+pnpm format:check         # workspace oxfmt check
 pnpm exec oxfmt --check . # formats docs and root config (what CI's standards job runs)
+pnpm typecheck            # TypeScript strict check
+pnpm test                 # Vitest unit suites
+pnpm deps                 # dependency-cruiser boundary checks
 ```
 
 The SRS and the architecture specification are excluded from automatic formatting (`oxfmt.config.ts`) so their graded diffs stay reviewable.
-
-If a workspace task reports `No tasks were executed` or `No packages found`, that is expected before `S3-19`; record it in the PR rather than inventing packages.
 
 ---
 
@@ -85,11 +91,11 @@ pnpm --filter @workspace/database db:bootstrap
 pnpm db:migrate
 pnpm db:seed
 
-# 6. After S3-19: run the apps
+# 6. Run the apps
 pnpm dev
 ```
 
-Expected local endpoints after `S3-19`:
+Expected local endpoints:
 
 | Service          | URL                                                           |
 | :--------------- | :------------------------------------------------------------ |
@@ -102,7 +108,7 @@ Expected local endpoints after `S3-19`:
 
 **Never commit `.env`.** It is ignored. Use `.env.example` as the documented template.
 
-### Seeded demo accounts (after `S3-19`)
+### Seeded demo accounts
 
 The seed must create:
 
@@ -128,13 +134,13 @@ scmp401-2026-team-sigma/
 │   ├── software_requirements_specification.md
 │   ├── architecture/
 │   ├── standards/
-│   ├── ui-ux/openapi.yaml          # S3-13
-│   └── database/schema.sql         # S3-11
-├── src/                            # placeholder; scaffold in S3-19
+│   ├── ui-ux/                      # api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
+│   └── database/                   # schema.sql, seed.sql, ERDs
+├── src/
 │   ├── apps/api/
 │   ├── apps/web/
-│   └── packages/{database,api-types,ui}/
-├── tests/                          # placeholder; suites in S3-24
+│   └── packages/{contracts,database,api-types,ui}/
+├── tests/                          # .gitkeep placeholder; RTM suites in S3-24
 └── nestjs-boilerplate/             # local reference only; gitignored
 ```
 
@@ -242,7 +248,7 @@ pnpm --dir src/packages/ui dlx shadcn@latest add <component>
 
 ### 6.6 Add a canonical error code
 
-The canonical `ERR_*` catalog is frozen by **S3-02 (`#20`)**. Until that issue closes, the SRS is the authority and new codes require issue-level approval.
+The canonical 36-code `ERR_*` catalog is frozen by **S3-02 (`#20`)** in [`docs/ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md). New codes require issue-level approval and synchronized updates across all contract artifacts.
 
 1. Confirm the condition is not already covered by the SRS codes or the provisional protocol codes in [ADR 0002](../adr/0002-error-model-and-error-codes.md).
 2. Record the proposal on `#20`. Do not add it locally.
@@ -307,7 +313,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Once the workspace exists, also run:
+Also run:
 
 ```bash
 pnpm deps        # dependency-cruiser boundary rules
@@ -409,7 +415,7 @@ Personal settings go in gitignored files (`.claude/settings.local.json`, `CLAUDE
 Boundary enforcement is mechanical:
 
 - `oxlint` catches style issues, `drizzle/enforce-*-with-where`, and test-quality rules.
-- `dependency-cruiser` (after `S3-19`) enforces layer direction, domain purity (`decimal.js` only), cross-context isolation, schema ownership, and web/backend separation. Its rules match resolved paths (`preserveSymlinks`, no `includeOnly`). Each rule has a deliberate-violation fixture in `src/apps/<app>/dependency-fixtures/`, and both `pnpm deps` and `pnpm test` fail if a rule stops matching it; add a fixture with every new rule.
+- `dependency-cruiser` enforces layer direction, domain purity (`decimal.js` only), cross-context isolation, schema ownership, and web/backend separation. Its rules match resolved paths (`preserveSymlinks`, no `includeOnly`). Each rule has a deliberate-violation fixture in `src/apps/<app>/dependency-fixtures/`, and both `pnpm deps` and `pnpm test` fail if a rule stops matching it; add a fixture with every new rule.
 - CI enforces formatting, commit conventions, coverage, contract drift, and migrations.
 - Code review catches what tools cannot: business-rule placement, error-code choice, and test quality.
 

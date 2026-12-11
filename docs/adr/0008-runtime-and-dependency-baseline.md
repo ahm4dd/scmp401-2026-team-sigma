@@ -1,6 +1,6 @@
 # 0008 — Runtime and Dependency Version Baseline
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Deciders:** System Architects, ScrumMaster
 - **Requirements:** NFR security baseline (0 critical SAST/dependency findings), DR-1

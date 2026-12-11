@@ -1,6 +1,6 @@
 # 0003 — Database Roles and Schema-Isolation Enforcement
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-09 (amended 2026-12-11 for `#90`: F16 `fk_accounts_user_id`, F24 `ledger_schema.v_financial_summary` & customer-level `v_risk_exposure`, F26 `failed_recovery_count`)
 - **Deciders:** System Architects, Database & Back-End Lead
 - **Requirements:** SR-3.4, DR-2, DR-4, Architecture spec §2.3 and §4.4

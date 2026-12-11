@@ -1,6 +1,6 @@
 # 0012 — Double-Entry Ledger Enforcement and Internal GL Accounts
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Deciders:** System Architects, Database & Back-End Lead
 - **Requirements:** DR-2, SR-2.3, SR-3.1, SR-3.2, SR-3.4, SR-3.5, UC-02 4a, Rule 03

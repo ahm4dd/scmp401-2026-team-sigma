@@ -12,16 +12,16 @@ You are operating inside a regulated financial application repository. Every art
 
 When two documents disagree, the higher one wins. If you find a disagreement, **stop and report it** — never silently pick one.
 
-1. **Requirements:** [`docs/software_requirements_specification.md`](docs/software_requirements_specification.md) (SRS v2.1 — `UR-1..9`, `DR-1..4`, `SR-1.1..4.4`, `UC-01..09`, RTM §8)
+1. **Requirements:** [`docs/software_requirements_specification.md`](docs/software_requirements_specification.md) (SRS v2.1 — `UR-1..9`, `DR-1..4`, `SR-1.1..4.4`, `UC-01..10`, RTM §8)
 2. **Decisions:** accepted ADRs in [`docs/adr/`](docs/adr/) (proposed ADRs are the working default)
 3. **Agent rules:** this file and [`.agents/rules/`](.agents/rules/) 00–08
 4. **Engineering standards:** [`docs/standards/`](docs/standards/) — `architecture.md`, `api-conventions.md`, `technology-choices.md`, `contributing.md`
 5. **Architecture rationale:** [`docs/architecture/software_architecture_specification.md`](docs/architecture/software_architecture_specification.md) (Milestone 2; diagrams may carry historical labels)
 6. **Local reference:** `nestjs-boilerplate/` — untracked clone of `oNo500/nestjs-boilerplate`. Read for patterns; never import, vendor, or copy defaults that conflict with §4.
 
-Contracts that arrive later: `docs/ui-ux/openapi.yaml` (S3-13), `docs/database/schema.sql` (S3-11), the frozen `ERR_*` catalog (S3-02, `#20`).
+Frozen contracts: `docs/ui-ux/api_contract.md` & `docs/ui-ux/error_catalog.md` (S3-02, `#20`), `docs/database/schema.sql` & `seed.sql` (S3-11), and `docs/ui-ux/openapi.yaml` (S3-13).
 
-> **Current state:** `src/`, `tests/`, `docs/ui-ux/`, and `docs/database/` hold `.gitkeep` placeholders only. Application code and contracts are deferred to S3-19 (scaffold), S3-11 (SQL), S3-13 (OpenAPI), and S3-24 (RTM suites).
+> **Current state:** The workspace and contracts are initialized: `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`), `docs/database/{schema.sql,seed.sql}`, Drizzle migrations `0000`–`0011`, and `docs/ui-ux/{api_contract.md,error_catalog.md,api_specification.md,openapi.yaml}` are committed. `tests/` still holds a `.gitkeep` placeholder pending S3-24 (RTM and concurrency suites).
 
 ---
 
@@ -86,7 +86,7 @@ The boilerplate is the chassis. These are deliberate Sigma decisions; do not "fi
 | API prefix           | `/api`                                             | `/api/v1`                                                                    |
 | Auth transport       | Bearer JWT header                                  | `HttpOnly; Secure; SameSite=Strict` cookie + CSRF + server-side idle session |
 | Idempotency          | `Idempotency-Key`, Redis, in controller            | `X-Idempotency-Key` (SRS), interceptor + in-transaction DB row (ADR 0004)    |
-| Idempotency conflict | 422                                                | `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (S3-02 may revisit)                   |
+| Idempotency conflict | 422                                                | `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` (frozen by S3-02)                     |
 | Errors               | `HttpException` + `code`, `request_id`             | `DomainError` / `ProblemException`; `errorCode`, `requestId` (ADR 0002)      |
 | Database schema      | single `public` schema                             | five `pgSchema` schemas, append-only grants (ADR 0003)                       |
 | Audit                | post-commit domain-event listeners                 | transactional outbox + SHA-256 hash chain (ADR 0005)                         |
@@ -119,13 +119,13 @@ scmp401-2026-team-sigma/
 │   ├── architecture/
 │   ├── adr/
 │   ├── standards/{architecture,api-conventions,technology-choices,contributing}.md
-│   ├── ui-ux/openapi.yaml                  # S3-13
-│   └── database/schema.sql                 # S3-11
-├── src/                                    # S3-19
+│   ├── ui-ux/{api_contract.md,error_catalog.md,openapi.yaml}
+│   └── database/{schema.sql,seed.sql}
+├── src/
 │   ├── apps/api/                           # NestJS 12 backend
 │   ├── apps/web/                           # Vite + React 19 SPA
 │   └── packages/{contracts,database,api-types,ui}/
-└── tests/                                  # S3-24 RTM suites
+└── tests/                                  # .gitkeep placeholder; S3-24 RTM suites
 ```
 
 ---
@@ -137,10 +137,10 @@ docker compose up -d          # PostgreSQL 18 + Redis 8
 pnpm install
 pnpm dev | build | lint | format:check | typecheck | test | test:e2e | deps
 pnpm db:generate | db:migrate | db:seed   # db:push only for throwaway local DBs
-pnpm openapi:export && pnpm api:types   # after S3-19/S3-13
+pnpm openapi:export && pnpm api:types
 ```
 
-Until S3-19 creates the packages, workspace tasks report "no tasks"; that is expected. Record it in the PR instead of inventing packages.
+`tests/` holds a `.gitkeep` placeholder until S3-24 adds the ten SRS RTM and concurrency suites.
 
 ---
 
