@@ -1,7 +1,7 @@
 # 0003 — Database Roles and Schema-Isolation Enforcement
 
 - **Status:** Proposed
-- **Date:** 2026-12-09
+- **Date:** 2026-12-09 (amended 2026-12-11 for `#90`: F16 `fk_accounts_user_id`, F24 `ledger_schema.v_financial_summary` & customer-level `v_risk_exposure`, F26 `failed_recovery_count`)
 - **Deciders:** System Architects, Database & Back-End Lead
 - **Requirements:** SR-3.4, DR-2, DR-4, Architecture spec §2.3 and §4.4
 
@@ -25,7 +25,7 @@ Keep the five schemas (`auth_schema`, `accounts_schema`, `ledger_schema`, `risk_
 | :---------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sigma_migrator`  | `drizzle-kit migrate`, seeds, CI | Owns all schemas and objects. Never used by the running API.                                                                                                                                                                                                                                                                                                                                        |
 | `sigma_app`       | The NestJS API and outbox worker | `SELECT, INSERT` on its tables. `UPDATE` only as **column-level** grants on the columns a documented state transition changes (see below); never table-wide. **`SELECT, INSERT` only** on `ledger_schema` journal tables, `audit_schema` audit tables, `merchants`, and `idempotency_keys` (plus `DELETE` of expired keys). `UPDATE, DELETE, TRUNCATE` revoked on journal and audit tables. No DDL. |
-| `sigma_reporting` | The `admin` reporting read path  | `SELECT` only, on reporting views. Separate read-only pool; never joins a write transaction.                                                                                                                                                                                                                                                                                                        |
+| `sigma_reporting` | The `admin` reporting read path  | `SELECT` only, on reporting views (`ledger_schema.v_financial_summary`, `audit_schema.v_security_audit`, `risk_schema.v_risk_exposure`) with `USAGE` on `ledger_schema`, `audit_schema`, and `risk_schema`. Separate read-only pool; never joins a write transaction.                                                                                                                               |
 
 - Grants and `REVOKE`s MUST be committed as migrations, not applied by hand.
 
@@ -40,7 +40,7 @@ Keep the five schemas (`auth_schema`, `accounts_schema`, `ledger_schema`, `risk_
 | `ledger_schema.ledger_transactions`      | `status`, `settled_at`                                                                                                                                                                                                                                          | SR-3.5                            |
 | `ledger_schema.payment_holds`            | `status`, `gateway_reference`, `settled_at`                                                                                                                                                                                                                     | SR-3.5                            |
 | `audit_schema.outbox_events`             | `status`, `retry_count`, `next_retry_at`, `processed_at`                                                                                                                                                                                                        | ADR 0005                          |
-| `auth_schema.users`                      | `password_hash`, `auth_status`, `mfa_enabled`, `kyc_verified`, `kyc_id_encrypted`, `failed_login_count`, `first_failed_login_at`, `locked_until`, `recovery_cooldown_until`, `version`, `updated_at`                                                            | SR-1.2–1.5                        |
+| `auth_schema.users`                      | `password_hash`, `auth_status`, `mfa_enabled`, `kyc_verified`, `kyc_id_encrypted`, `failed_login_count`, `first_failed_login_at`, `locked_until`, `recovery_cooldown_until`, `failed_recovery_count`, `version`, `updated_at`                                   | SR-1.2–1.5, UC-08                 |
 | `auth_schema.sessions`                   | `last_active_at`, `revoked_at`                                                                                                                                                                                                                                  | SR-1.1, SR-1.3                    |
 | `auth_schema.mfa_factors`                | `is_active`, `verified_at`                                                                                                                                                                                                                                      | SR-1.4                            |
 | `auth_schema.recovery_tokens`            | `failed_attempts`, `used_at`                                                                                                                                                                                                                                    | SR-1.3                            |
@@ -72,6 +72,7 @@ The three roles above are `NOLOGIN` group roles that hold the privileges. Proces
   - `@workspace/database` exposes one subpath export per schema (`@workspace/database/auth`, `/accounts`, `/ledger`, `/risk`, `/audit`).
   - dependency-cruiser rules allow only the owning module's `infrastructure/` to import its subpaths: `auth` → `auth`; `accounts` → `accounts`, `ledger`; `risk` → `risk`; `outbox` → `audit`. `admin` reads through `sigma_reporting` views or ports.
   - `transfers` and `payments` import no schema; they call `accounts` through `UnitOfWork` / `AccountLedgerPort`.
+  - Physical DB-level referential integrity foreign keys (including `accounts_schema.accounts.user_id → auth_schema.users.user_id` via `fk_accounts_user_id`, `#90` / F16) enforce relational integrity in PostgreSQL without coupling NestJS application modules; module isolation in application code remains enforced strictly by subpath exports and dependency-cruiser.
 - The SAS role names (`role_auth`, `role_ledger`, …) describe logical ownership. This ADR supersedes them as physical database roles.
 
 ## Consequences

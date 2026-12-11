@@ -23,7 +23,18 @@ interface AccountSeed {
 // fine here: these cases test the immediate debit trigger and always roll back.
 // The opening floor and reconciliation are covered by ledger-double-entry.
 async function openAccount(client: Client, seed: AccountSeed): Promise<string> {
+  const userId = randomUUID()
   const accountId = randomUUID()
+  await client.query(
+    `INSERT INTO auth_schema.users
+       (user_id, email, full_name, phone_number, password_hash, role)
+     VALUES ($1, $2, 'E2E Account Owner', $3, '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2', 'CUSTOMER')`,
+    [
+      userId,
+      `e2e-${userId.slice(0, 12)}@sigma.local`,
+      'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
+    ],
+  )
   await client.query(
     `INSERT INTO accounts_schema.accounts
        (account_id, account_number, user_id, account_type, balance, overdraft_limit, min_balance_floor)
@@ -31,7 +42,7 @@ async function openAccount(client: Client, seed: AccountSeed): Promise<string> {
     [
       accountId,
       `E2E-${accountId.slice(0, 18)}`,
-      randomUUID(),
+      userId,
       seed.type,
       seed.balance,
       seed.overdraftLimit ?? '0.0000',

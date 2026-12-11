@@ -11,7 +11,6 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core'
 
-import { outboxEvents } from './outbox-events.js'
 import { auditOutcomeEnum, auditSchema } from './schema.js'
 
 export const auditLogs = auditSchema.table(
@@ -19,9 +18,9 @@ export const auditLogs = auditSchema.table(
   {
     auditId: uuid('audit_id').primaryKey().defaultRandom(),
     chainSeq: bigint('chain_seq', { mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
-    eventId: uuid('event_id')
-      .notNull()
-      .references(() => outboxEvents.eventId, { onDelete: 'restrict' }),
+    // Unique idempotency key from outbox_events, intentionally WITHOUT a physical FK so
+    // processed outbox rows can be pruned without blocking 7-year audit retention (ADR 0005, F14).
+    eventId: uuid('event_id').notNull(),
     // Logical cross-schema references to auth_schema.users & accounts_schema.accounts (ADR 0003)
     actorId: uuid('actor_id'),
     accountId: uuid('account_id'),

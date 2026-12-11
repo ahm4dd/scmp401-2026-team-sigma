@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   char,
   check,
+  foreignKey,
   index,
   integer,
   numeric,
@@ -11,6 +12,8 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core'
 
+// oxlint-disable-next-line import/no-relative-parent-imports -- Drizzle Kit requires relative paths across schemas (Rule 03, ADR 0003)
+import { users } from '../auth/users.js'
 import { accountStatusEnum, accountTypeEnum, accountsSchema } from './schema.js'
 
 export const accounts = accountsSchema.table(
@@ -18,7 +21,8 @@ export const accounts = accountsSchema.table(
   {
     accountId: uuid('account_id').primaryKey().defaultRandom(),
     accountNumber: varchar('account_number', { length: 24 }).notNull(),
-    // Logical cross-schema reference to auth_schema.users(user_id) (ADR 0003)
+    // Physical FK to auth_schema.users(user_id) (F16); DB-level referential integrity
+    // does not couple NestJS modules (code isolation is enforced by dependency-cruiser, ADR 0003).
     userId: uuid('user_id').notNull(),
     accountType: accountTypeEnum('account_type').notNull(),
     status: accountStatusEnum('status').notNull().default('ACTIVE'),
@@ -42,6 +46,11 @@ export const accounts = accountsSchema.table(
   // floor, and lowering L_max on an overdrawn account still succeeds (SR-2.4).
   (table) => [
     unique('uq_accounts_account_number').on(table.accountNumber),
+    foreignKey({
+      name: 'fk_accounts_user_id',
+      columns: [table.userId],
+      foreignColumns: [users.userId],
+    }).onDelete('restrict'),
     index('idx_accounts_user_id').on(table.userId),
     check('chk_accounts_overdraft_non_negative', sql`${table.overdraftLimit} >= 0`),
     check('chk_accounts_min_balance_floor_non_negative', sql`${table.minBalanceFloor} >= 0`),

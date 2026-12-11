@@ -54,6 +54,53 @@ describe('auth contract schemas', () => {
         }).success,
       ).toBe(false)
     })
+
+    it('enforces the 72-byte UTF-8 BCrypt password cap including multi-byte characters', () => {
+      // 72 ASCII bytes passes; 73 ASCII bytes fails
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'a'.repeat(72),
+        }).success,
+      ).toBe(true)
+
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'a'.repeat(73),
+        }).success,
+      ).toBe(false)
+
+      // 36 x 2-byte UTF-8 chars ('é') = 72 bytes passes; 37 chars = 74 bytes fails
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'é'.repeat(36),
+        }).success,
+      ).toBe(true)
+
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: 'é'.repeat(37),
+        }).success,
+      ).toBe(false)
+
+      // 18 x 4-byte emoji = 72 bytes (36 UTF-16 code units) passes; +1 ASCII byte = 73 bytes fails
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: '🔐'.repeat(18),
+        }).success,
+      ).toBe(true)
+
+      expect(
+        loginRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          password: `${'🔐'.repeat(18)}a`,
+        }).success,
+      ).toBe(false)
+    })
   })
 
   describe('loginResponseSchema and secret stripping', () => {
@@ -159,6 +206,41 @@ describe('auth contract schemas', () => {
           newPassword: 'NewSecureBankingPass!2026',
           totpCode: '482910',
           backupCode: 'A7K9M2P4Q8',
+        }).success,
+      ).toBe(false)
+    })
+
+    it('enforces the 72-byte UTF-8 BCrypt cap on password recovery newPassword', () => {
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: 'P'.repeat(72),
+          totpCode: '482910',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: 'P'.repeat(73),
+          totpCode: '482910',
+        }).success,
+      ).toBe(false)
+
+      // 18 x 4-byte UTF-8 emoji = 72 bytes passes; 19 emoji = 76 bytes (38 UTF-16 code units) fails
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: '🔐'.repeat(18),
+          totpCode: '482910',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        passwordRecoveryConfirmRequestSchema.safeParse({
+          resetToken: VALID_RESET_TOKEN,
+          newPassword: '🔐'.repeat(19),
+          totpCode: '482910',
         }).success,
       ).toBe(false)
     })

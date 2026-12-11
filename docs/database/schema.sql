@@ -9,14 +9,14 @@
 --     0007 (Locking), 0012 (Double-Entry Ledger & GL Accounts)
 --   - Frozen Contract: docs/ui-ux/api_contract.md §6
 --   - Physical ERD: docs/database/erd-physical.drawio
---   - Drizzle Migrations: src/packages/database/drizzle/0000..0009
+--   - Drizzle Migrations: src/packages/database/drizzle/0000..0011
 --
 -- Design Properties:
 --   - Repeatable execution against an existing database (no CREATE DATABASE).
 --   - Zero business tables in public schema.
---   - No cross-context physical FOREIGN KEYs (logical UUID REFs). The only
---     cross-schema FKs join ledger_schema to accounts_schema, both owned by
---     the accounts context (ADR 0012).
+--   - Physical FKs enforce referential integrity within ledger_schema -> accounts_schema
+--     (ADR 0012) and accounts_schema.accounts.user_id -> auth_schema.users.user_id
+--     (fk_accounts_user_id, ADR 0003); NestJS module isolation is enforced in code.
 --   - Double entry (DR-2) and balance = journal sum are enforced at COMMIT.
 --   - All monetary amounts are numeric(19,4); rates/PD/LGD are numeric(6,4).
 --   - Append-only enforcement on journal_entries, audit_logs, and login_logs.
@@ -157,7 +157,9 @@ CREATE TABLE IF NOT EXISTS "auth_schema"."users" (
   "user_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "email" varchar(255) NOT NULL,
   "full_name" varchar(120) NOT NULL,
-  "phone_number" varchar(32) NOT NULL,
+  -- AES-256-GCM ciphertext (`v1:<iv>:<tag>:<ciphertext>`), matching kyc_id_encrypted (F13).
+  "phone_number" text NOT NULL,
+  -- BCrypt cost-12 hash (60 chars); password input is capped at 72 UTF-8 bytes (F13).
   "password_hash" varchar(72) NOT NULL,
   "role" "auth_schema"."role_enum" NOT NULL,
   "auth_status" "auth_schema"."user_auth_status_enum" DEFAULT 'ACTIVE' NOT NULL,
@@ -171,9 +173,11 @@ CREATE TABLE IF NOT EXISTS "auth_schema"."users" (
   "version" integer DEFAULT 1 NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "failed_recovery_count" integer DEFAULT 0 NOT NULL,
   CONSTRAINT "uq_users_email" UNIQUE ("email"),
   CONSTRAINT "chk_users_email_lowercase" CHECK ("email" = lower("email")),
   CONSTRAINT "chk_users_failed_login_count_non_negative" CHECK ("failed_login_count" >= 0),
+  CONSTRAINT "chk_users_failed_recovery_count_non_negative" CHECK ("failed_recovery_count" >= 0),
   CONSTRAINT "chk_users_version_positive" CHECK ("version" >= 1)
 );
 
@@ -231,20 +235,24 @@ CREATE TABLE IF NOT EXISTS "auth_schema"."recovery_tokens" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "uq_recovery_tokens_hash" UNIQUE ("reset_token_hash"),
   CONSTRAINT "recovery_tokens_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users" ("user_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
-  CONSTRAINT "chk_recovery_tokens_failed_attempts" CHECK ("failed_attempts" BETWEEN 0 AND 3),
+  CONSTRAINT "chk_recovery_tokens_failed_attempts_non_negative" CHECK ("failed_attempts" >= 0),
   CONSTRAINT "chk_recovery_tokens_expires_after_created" CHECK ("expires_at" > "created_at")
 );
 
 CREATE INDEX IF NOT EXISTS "idx_recovery_tokens_user_expires"
   ON "auth_schema"."recovery_tokens" USING btree ("user_id", "expires_at");
 
+-- Single-use 10-character MFA backup codes (SR-1.4, F13).
+-- `backup_code_hash` MUST be HMAC-SHA256(BACKUP_CODE_PEPPER, normalized_code) lowercase hex
+-- (never unsalted SHA-256).
 CREATE TABLE IF NOT EXISTS "auth_schema"."mfa_backup_codes" (
   "backup_code_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "user_id" uuid NOT NULL,
   "backup_code_hash" char(64) NOT NULL,
   "used_at" timestamp with time zone,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "mfa_backup_codes_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users" ("user_id") ON DELETE RESTRICT ON UPDATE NO ACTION
+  CONSTRAINT "mfa_backup_codes_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users" ("user_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "chk_mfa_backup_codes_hash_hex" CHECK ("backup_code_hash" ~ '^[0-9a-f]{64}$')
 );
 
 CREATE INDEX IF NOT EXISTS "idx_mfa_backup_codes_user_unused"
@@ -298,7 +306,7 @@ CREATE TABLE IF NOT EXISTS "risk_schema"."risk_evaluations" (
   "risk_tier" "risk_schema"."risk_tier_enum" NOT NULL,
   "assigned_overdraft_limit" numeric(19, 4) NOT NULL,
   "evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "risk_evaluations_risk_profile_id_trust_profiles_risk_profile_id_fk" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles" ("risk_profile_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_risk_evaluations_risk_profile_id" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles" ("risk_profile_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_risk_evaluations_trust_score_range" CHECK ("trust_score" BETWEEN 0 AND 100),
   CONSTRAINT "chk_risk_evaluations_kyc_score_range" CHECK ("kyc_score" BETWEEN 0 AND 40),
   CONSTRAINT "chk_risk_evaluations_credit_score_range" CHECK ("credit_score" BETWEEN 0 AND 35),
@@ -325,7 +333,7 @@ CREATE TABLE IF NOT EXISTS "risk_schema"."el_nrp_snapshots" (
   "overdraft_suspended" boolean DEFAULT false NOT NULL,
   "evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "uq_el_nrp_snapshots_account_cycle" UNIQUE ("account_id", "billing_cycle"),
-  CONSTRAINT "el_nrp_snapshots_risk_profile_id_trust_profiles_risk_profile_id_fk" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles" ("risk_profile_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_el_nrp_snapshots_risk_profile_id" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles" ("risk_profile_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_el_nrp_snapshots_billing_cycle_format" CHECK ("billing_cycle" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   CONSTRAINT "chk_el_nrp_snapshots_ead_non_negative" CHECK ("exposure_at_default" >= 0),
   CONSTRAINT "chk_el_nrp_snapshots_el_non_negative" CHECK ("expected_loss" >= 0),
@@ -355,6 +363,7 @@ CREATE TABLE IF NOT EXISTS "accounts_schema"."accounts" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "uq_accounts_account_number" UNIQUE ("account_number"),
+  CONSTRAINT "fk_accounts_user_id" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users" ("user_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_accounts_overdraft_non_negative" CHECK ("overdraft_limit" >= 0),
   CONSTRAINT "chk_accounts_min_balance_floor_non_negative" CHECK ("min_balance_floor" >= 0),
   CONSTRAINT "chk_accounts_interest_rate_non_negative" CHECK ("interest_rate" >= 0),
@@ -504,7 +513,7 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."journal_entries" (
   "balance_after" numeric(19, 4),
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "gl_account_id" uuid,
-  CONSTRAINT "journal_entries_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_journal_entries_transaction_id" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "journal_entries_account_id_accounts_account_id_fk" FOREIGN KEY ("account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "journal_entries_gl_account_id_gl_accounts_gl_account_id_fk" FOREIGN KEY ("gl_account_id") REFERENCES "ledger_schema"."gl_accounts" ("gl_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_journal_entries_amount_positive" CHECK ("amount" > 0),
@@ -535,7 +544,7 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."payment_holds" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "settled_at" timestamp with time zone,
   CONSTRAINT "uq_payment_holds_transaction_id" UNIQUE ("transaction_id"),
-  CONSTRAINT "payment_holds_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_payment_holds_transaction_id" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "payment_holds_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants" ("merchant_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "payment_holds_source_account_id_accounts_account_id_fk" FOREIGN KEY ("source_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_payment_holds_amount_positive" CHECK ("amount" > 0),
@@ -589,13 +598,16 @@ CREATE TABLE IF NOT EXISTS "audit_schema"."audit_logs" (
   "prev_hash" char(64) NOT NULL,
   "entry_hash" char(64) NOT NULL,
   CONSTRAINT "uq_audit_logs_chain_seq" UNIQUE ("chain_seq"),
+  -- Unique idempotency key intentionally without a physical FK to outbox_events so
+  -- processed outbox rows can be pruned without blocking 7-year audit retention (ADR 0005).
   CONSTRAINT "uq_audit_logs_event_id" UNIQUE ("event_id"),
   CONSTRAINT "uq_audit_logs_entry_hash" UNIQUE ("entry_hash"),
-  CONSTRAINT "audit_logs_event_id_outbox_events_event_id_fk" FOREIGN KEY ("event_id") REFERENCES "audit_schema"."outbox_events" ("event_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_audit_logs_prev_hash_hex" CHECK ("prev_hash" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "chk_audit_logs_entry_hash_hex" CHECK ("entry_hash" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "chk_audit_logs_role_valid" CHECK ("role" IS NULL OR "role" IN ('CUSTOMER', 'BANK_STAFF', 'ADMIN_AUDITOR'))
 );
+
+ALTER TABLE "audit_schema"."audit_logs" DROP CONSTRAINT IF EXISTS "audit_logs_event_id_outbox_events_event_id_fk";
 
 CREATE INDEX IF NOT EXISTS "idx_audit_logs_occurred_desc"
   ON "audit_schema"."audit_logs" USING btree ("occurred_at" DESC, "audit_id" DESC);
@@ -996,7 +1008,9 @@ EXECUTE FUNCTION "ledger_schema"."fn_enforce_double_entry"();
 -- -----------------------------------------------------------------------------
 -- 9. Read-Only Reporting Views (SR-4.2, SR-4.3, ADR 0003)
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW "accounts_schema"."v_financial_summary" AS
+DROP VIEW IF EXISTS "accounts_schema"."v_financial_summary";
+
+CREATE OR REPLACE VIEW "ledger_schema"."v_financial_summary" AS
 SELECT
   (lt."created_at" AT TIME ZONE 'UTC')::date AS "report_date",
   lt."transaction_type",
@@ -1037,7 +1051,9 @@ SELECT
   (al."action" IN ('auth.unauthorized_access', 'auth.forbidden_resource', 'auth.forbidden_role')) AS "is_unauthorized_access"
 FROM "audit_schema"."audit_logs" al;
 
-CREATE OR REPLACE VIEW "risk_schema"."v_risk_exposure" AS
+DROP VIEW IF EXISTS "risk_schema"."v_risk_exposure";
+
+CREATE VIEW "risk_schema"."v_risk_exposure" AS
 SELECT
   tp."risk_profile_id",
   tp."user_id",
@@ -1048,34 +1064,43 @@ SELECT
   tp."tenure_score",
   tp."penalty_flags",
   tp."probability_of_default",
-  COALESCE(latest_snap."exposure_at_default", 0.0000)::numeric(19, 4) AS "exposure_at_default",
   tp."loss_given_default",
-  COALESCE(latest_snap."expected_loss", 0.0000)::numeric(19, 4) AS "expected_loss",
-  COALESCE(latest_snap."gross_profit", 0.0000)::numeric(19, 4) AS "gross_profit",
-  COALESCE(latest_snap."net_risk_adjusted_profit", 0.0000)::numeric(19, 4) AS "net_risk_adjusted_profit",
   tp."consecutive_negative_cycles",
   tp."overdraft_suspended",
+  tp."last_evaluated_cycle",
   tp."evaluated_at",
+  COALESCE(acct_agg."account_count", 0)::bigint AS "account_count",
+  COALESCE(acct_agg."active_account_count", 0)::bigint AS "active_account_count",
+  COALESCE(acct_agg."total_balance", 0.0000)::numeric(19, 4) AS "total_balance",
+  COALESCE(acct_agg."total_overdraft_limit", 0.0000)::numeric(19, 4) AS "total_overdraft_limit",
   latest_snap."billing_cycle",
-  acc."account_id",
-  acc."account_number",
-  acc."account_type",
-  acc."status" AS "account_status",
-  acc."balance",
-  acc."overdraft_limit"
+  COALESCE(latest_snap."total_exposure_at_default", 0.0000)::numeric(19, 4) AS "total_exposure_at_default",
+  COALESCE(latest_snap."total_expected_loss", 0.0000)::numeric(19, 4) AS "total_expected_loss",
+  COALESCE(latest_snap."total_gross_profit", 0.0000)::numeric(19, 4) AS "total_gross_profit",
+  COALESCE(latest_snap."total_net_risk_adjusted_profit", 0.0000)::numeric(19, 4) AS "total_net_risk_adjusted_profit"
 FROM "risk_schema"."trust_profiles" tp
-LEFT JOIN "accounts_schema"."accounts" acc
-  ON acc."user_id" = tp."user_id"
+LEFT JOIN (
+  SELECT
+    acc."user_id",
+    COUNT(*)::bigint AS "account_count",
+    COUNT(*) FILTER (WHERE acc."status" = 'ACTIVE')::bigint AS "active_account_count",
+    COALESCE(SUM(acc."balance"), 0.0000)::numeric(19, 4) AS "total_balance",
+    COALESCE(SUM(acc."overdraft_limit"), 0.0000)::numeric(19, 4) AS "total_overdraft_limit"
+  FROM "accounts_schema"."accounts" acc
+  GROUP BY acc."user_id"
+) acct_agg
+  ON acct_agg."user_id" = tp."user_id"
 LEFT JOIN LATERAL (
   SELECT
     es."billing_cycle",
-    es."exposure_at_default",
-    es."expected_loss",
-    es."gross_profit",
-    es."net_risk_adjusted_profit"
+    COALESCE(SUM(es."exposure_at_default"), 0.0000)::numeric(19, 4) AS "total_exposure_at_default",
+    COALESCE(SUM(es."expected_loss"), 0.0000)::numeric(19, 4) AS "total_expected_loss",
+    COALESCE(SUM(es."gross_profit"), 0.0000)::numeric(19, 4) AS "total_gross_profit",
+    COALESCE(SUM(es."net_risk_adjusted_profit"), 0.0000)::numeric(19, 4) AS "total_net_risk_adjusted_profit"
   FROM "risk_schema"."el_nrp_snapshots" es
-  WHERE es."account_id" = acc."account_id"
-  ORDER BY es."billing_cycle" DESC, es."evaluated_at" DESC
+  WHERE es."risk_profile_id" = tp."risk_profile_id"
+  GROUP BY es."billing_cycle"
+  ORDER BY es."billing_cycle" DESC
   LIMIT 1
 ) latest_snap ON TRUE;
 
@@ -1135,7 +1160,7 @@ ALTER TABLE "audit_schema"."outbox_events" OWNER TO sigma_migrator;
 ALTER TABLE "audit_schema"."audit_logs" OWNER TO sigma_migrator;
 ALTER TABLE "audit_schema"."login_logs" OWNER TO sigma_migrator;
 
-ALTER VIEW "accounts_schema"."v_financial_summary" OWNER TO sigma_migrator;
+ALTER VIEW "ledger_schema"."v_financial_summary" OWNER TO sigma_migrator;
 ALTER VIEW "audit_schema"."v_security_audit" OWNER TO sigma_migrator;
 ALTER VIEW "risk_schema"."v_risk_exposure" OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
@@ -1216,6 +1241,7 @@ GRANT UPDATE (
   "first_failed_login_at",
   "locked_until",
   "recovery_cooldown_until",
+  "failed_recovery_count",
   "version",
   "updated_at"
 ) ON "auth_schema"."users" TO sigma_app;
@@ -1312,9 +1338,10 @@ REVOKE UPDATE, DELETE, TRUNCATE ON
   "risk_schema"."risk_evaluations"
 FROM sigma_app, PUBLIC;
 
-GRANT USAGE ON SCHEMA "accounts_schema", "audit_schema", "risk_schema" TO sigma_reporting;
+REVOKE USAGE ON SCHEMA "accounts_schema" FROM sigma_reporting;
+GRANT USAGE ON SCHEMA "ledger_schema", "audit_schema", "risk_schema" TO sigma_reporting;
 GRANT SELECT ON
-  "accounts_schema"."v_financial_summary",
+  "ledger_schema"."v_financial_summary",
   "audit_schema"."v_security_audit",
   "risk_schema"."v_risk_exposure"
 TO sigma_reporting;

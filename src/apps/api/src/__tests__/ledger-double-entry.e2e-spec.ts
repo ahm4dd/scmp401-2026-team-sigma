@@ -103,7 +103,23 @@ async function post(client: Client, header: Header, legs: readonly Leg[]): Promi
   return transactionId
 }
 
+async function insertUser(client: Client): Promise<string> {
+  const userId = randomUUID()
+  await client.query(
+    `INSERT INTO auth_schema.users
+       (user_id, email, full_name, phone_number, password_hash, role)
+     VALUES ($1, $2, 'E2E Ledger Owner', $3, '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2', 'CUSTOMER')`,
+    [
+      userId,
+      `e2e-${userId.slice(0, 12)}@sigma.local`,
+      'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
+    ],
+  )
+  return userId
+}
+
 async function openAccount(client: Client, type: 'CURRENT' | 'SAVINGS'): Promise<string> {
+  const userId = await insertUser(client)
   const accountId = randomUUID()
   await client.query(
     `INSERT INTO accounts_schema.accounts
@@ -112,7 +128,7 @@ async function openAccount(client: Client, type: 'CURRENT' | 'SAVINGS'): Promise
     [
       accountId,
       `E2E-${accountId.slice(0, 18)}`,
-      randomUUID(),
+      userId,
       type,
       type === 'CURRENT' ? '500.0000' : '0.0000',
       type === 'SAVINGS' ? '100.0000' : '0.0000',
@@ -489,12 +505,13 @@ describe('ledger double-entry enforcement (DR-2, SR-3.1, SR-3.2, SR-3.4, SR-3.5)
     })
 
     it('rejects opening an account with a balance that has no journal history', async () => {
+      const userId = await insertUser(client)
       const accountId = randomUUID()
       await client.query(
         `INSERT INTO accounts_schema.accounts
            (account_id, account_number, user_id, account_type, balance, overdraft_limit)
          VALUES ($1, $2, $3, 'CURRENT', '1250.0000', '500.0000')`,
-        [accountId, `E2E-${accountId.slice(0, 18)}`, randomUUID()],
+        [accountId, `E2E-${accountId.slice(0, 18)}`, userId],
       )
 
       await expect(checkNow()).rejects.toMatchObject(RECONCILIATION_VIOLATION)

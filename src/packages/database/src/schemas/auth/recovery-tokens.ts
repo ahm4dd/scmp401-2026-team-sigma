@@ -20,7 +20,9 @@ export const recoveryTokens = authSchema.table(
   },
   (table) => [
     unique('uq_recovery_tokens_hash').on(table.resetTokenHash),
-    check('chk_recovery_tokens_failed_attempts', sql`${table.failedAttempts} BETWEEN 0 AND 3`),
+    // Non-negative only (F26): enforcing > 3 attempts in application logic returns
+    // 400 ERR_RECOVERY_TOKEN_INVALID instead of a 500 PostgreSQL CHECK violation.
+    check('chk_recovery_tokens_failed_attempts_non_negative', sql`${table.failedAttempts} >= 0`),
     check(
       'chk_recovery_tokens_expires_after_created',
       sql`${table.expiresAt} > ${table.createdAt}`,

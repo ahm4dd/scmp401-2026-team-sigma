@@ -1,7 +1,7 @@
 # 0005 — Outbox Worker and Audit Hash Chain
 
 - **Status:** Proposed
-- **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling; `#69`: `OutboxWriter` port and envelope)
+- **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling; `#69`: `OutboxWriter` port and envelope; `#90`: outbox pruning, DR-4 security events in chain, pinned canonical hash spec)
 - **Deciders:** System Architects
 - **Requirements:** DR-4, SR-1.2 (lockout audit + notification), SR-4.4, NFR External (Legal)
 
@@ -48,6 +48,23 @@ The BullMQ mention in the architecture specification is superseded by this ADR.
   - `eventType` (and `audit.action`) uses `<owning-context>.<snake_case_past_tense>`.
 - `risk.overdraft_suspended` consumer contract for `accounts` (#35): emitted once when a customer hits two consecutive negative-NRP UTC calendar months (SR-2.4), carrying `data.userId` and `data.overdraftLimit = "0.0000"`. Because `accounts` does not yet exist at this stage and #67 fixes the balance/overdraft CHECK constraint for already-overdrawn accounts, `accounts` (#35) MUST enforce `min(account.overdraft_limit, riskProfile.currentOverdraftLimit)` on debits and consume `risk.overdraft_suspended` to lower `accounts.overdraft_limit` to `0.0000` for every Current Account owned by `data.userId`.
 - The DR-3 single-transaction AML threshold (`>= $10,000.00`) is raised by the ledger transaction that moves the money (`accounts`, #35), not by `risk`; the unused `AmlThresholdFlaggedEvent` and `AML_REPORTING_THRESHOLD` constant were removed from `risk`.
+
+### Amendment (2026-12-11, #90 / F14): Outbox Pruning, DR-4 Security Event Chaining, and Pinned Canonical Hash Specification
+
+1. **Outbox pruning without blocking 7-year audit retention:** The physical foreign key from `audit_schema.audit_logs.event_id` to `audit_schema.outbox_events.event_id` (`ON DELETE RESTRICT`) is dropped while retaining `UNIQUE (event_id)` (`uq_audit_logs_event_id`) on `audit_logs`. Idempotency of audit appends remains DB-enforced via `uq_audit_logs_event_id`, and processed `outbox_events` rows may now be pruned on an operational schedule without blocking or altering 7-year immutable `audit_logs` retention.
+2. **DR-4 security events in the hash chain:** Security-relevant authentication and recovery events — including failed logins, account lockouts (`SR-1.2`), password/MFA recovery attempts and lockouts (`UC-08`, `SR-1.3`, `SR-1.4`), and staff unlocks (`SR-1.5`) — MUST be routed through `audit_schema.outbox_events` → `audit_schema.audit_logs` so they enter the tamper-evident SHA-256 hash chain. `audit_schema.login_logs` remains the operational, high-volume query log for login history and rate/IP telemetry, not the sole DR-4 compliance record.
+3. **Pinned canonical audit entry hash specification:**
+   - **Hashed object (exact 12 keys, alphabetical UTF-16 order per RFC 8785 / JCS):**
+     `{ accountId, action, actorId, amount, eventId, occurredAt, outcome, reasonCode, requestId, resourceId, resourceType, role }`
+   - **Field normalization:**
+     - All 12 keys MUST be present; nullable columns (`accountId`, `actorId`, `amount`, `reasonCode`, `resourceId`, `resourceType`, `role`) MUST be serialized as explicit JSON `null` (never omitted).
+     - `occurredAt`: ISO 8601 UTC millisecond timestamp (`YYYY-MM-DDTHH:mm:ss.sssZ`, matching `Date.prototype.toISOString()`).
+     - `amount`: 4-decimal-place string matching `numeric(19,4)` (e.g. `"1250.0000"`) or `null`.
+     - `outcome`: `"SUCCESS"` or `"FAILURE"`.
+     - Surrogate DB identifiers (`audit_id`, `chain_seq`) are excluded; `eventId` uniquely binds the entry to its originating event.
+   - **Genesis `prev_hash`:** `'0'.repeat(64)` (`0000000000000000000000000000000000000000000000000000000000000000`).
+   - **Hash formula:** `entry_hash = SHA-256(prev_hash || canonicalJson)` encoded as 64 lowercase hexadecimal characters over the UTF-8 concatenation of `prev_hash` and the RFC 8785 canonical JSON string.
+   - **Reference verifier:** `src/apps/api/src/modules/outbox/domain/audit-canonical-payload.ts` and `src/apps/api/src/modules/outbox/infrastructure/audit-hash-chain.ts`, verified end-to-end against the seeded genesis entry and multi-entry chains in `audit-hash-chain.e2e-spec.ts`.
 
 ## Consequences
 

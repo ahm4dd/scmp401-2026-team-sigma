@@ -1,5 +1,14 @@
 import { desc, sql } from 'drizzle-orm'
-import { check, index, integer, numeric, timestamp, uuid, varchar } from 'drizzle-orm/pg-core'
+import {
+  check,
+  foreignKey,
+  index,
+  integer,
+  numeric,
+  timestamp,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core'
 
 import { riskSchema, riskTierEnum } from './schema.js'
 import { trustProfiles } from './trust-profiles.js'
@@ -8,9 +17,7 @@ export const riskEvaluations = riskSchema.table(
   'risk_evaluations',
   {
     evaluationId: uuid('evaluation_id').primaryKey().defaultRandom(),
-    riskProfileId: uuid('risk_profile_id')
-      .notNull()
-      .references(() => trustProfiles.riskProfileId, { onDelete: 'restrict' }),
+    riskProfileId: uuid('risk_profile_id').notNull(),
     // Logical cross-schema references to auth_schema.users & accounts_schema.accounts (ADR 0003)
     userId: uuid('user_id').notNull(),
     accountId: uuid('account_id'),
@@ -28,6 +35,12 @@ export const riskEvaluations = riskSchema.table(
     evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    // Explicit name <= 63 bytes to avoid PostgreSQL identifier truncation (F25).
+    foreignKey({
+      name: 'fk_risk_evaluations_risk_profile_id',
+      columns: [table.riskProfileId],
+      foreignColumns: [trustProfiles.riskProfileId],
+    }).onDelete('restrict'),
     check('chk_risk_evaluations_trust_score_range', sql`${table.trustScore} BETWEEN 0 AND 100`),
     check('chk_risk_evaluations_kyc_score_range', sql`${table.kycScore} BETWEEN 0 AND 40`),
     check('chk_risk_evaluations_credit_score_range', sql`${table.creditScore} BETWEEN 0 AND 35`),

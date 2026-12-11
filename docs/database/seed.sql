@@ -12,9 +12,12 @@
 --     CREDIT customer) so balance = Σ credits − Σ debits from day one (DR-2, ADR 0012)
 --
 -- Security Notes:
---   - All passwords are stored strictly as BCrypt cost-12 hashes (never plaintext).
---   - All MFA secrets and KYC IDs are AES-256-GCM encrypted dev fixtures.
---   - All backup codes are SHA-256 hex digests.
+--   - All passwords are stored strictly as BCrypt cost-12 hashes (never plaintext;
+--     password inputs are capped at 72 UTF-8 bytes to prevent silent BCrypt truncation).
+--   - All MFA secrets, KYC IDs, and phone numbers are AES-256-GCM encrypted dev fixtures
+--     in `v1:<iv>:<tag>:<ciphertext>` format (F13).
+--   - All backup codes are 64-char lowercase hex HMAC-SHA256(BACKUP_CODE_PEPPER, normalized_code)
+--     digests (never unsalted SHA-256, F13).
 --   - Idempotent via ON CONFLICT DO NOTHING; safe to execute repeatedly in local/CI DBs.
 -- =============================================================================
 
@@ -42,7 +45,7 @@ VALUES
     '11111111-1111-4111-8111-111111111111',
     'alice@sigma.local',
     'Alice Carter',
-    '+1-555-0101',
+    'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
     '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2',
     'CUSTOMER',
     'ACTIVE',
@@ -56,7 +59,7 @@ VALUES
     '22222222-2222-4222-8222-222222222222',
     'bob@sigma.local',
     'Bob Mercer',
-    '+1-555-0102',
+    'v1:1d97b8d536021200106b02c3:eb6610648bf9433e9a88b013e01d6e81:07fc51802ab67c300deefe',
     '$2a$12$F8wWEyUZ8lbrVITOpL..buzkWNDH.o6zevkBLmNpLWYLz7dtyVLQa',
     'CUSTOMER',
     'ACTIVE',
@@ -70,7 +73,7 @@ VALUES
     '33333333-3333-4333-8333-333333333333',
     'auditor@sigma.local',
     'Elena Vance',
-    '+1-555-0190',
+    'v1:cfa2bba6ea5649e9c534bc15:b6305d76de4164e7f4b1aeedd7a881eb:5df84ce33dda3e72940f39',
     '$2a$12$n8ZYmUIdKtXPLZeqs9Gr6u2QD/s62BkxMRaVL7Do2iFHOHGVPS5Lm',
     'ADMIN_AUDITOR',
     'ACTIVE',
@@ -84,7 +87,7 @@ VALUES
     '44444444-4444-4444-8444-444444444444',
     'staff@sigma.local',
     'Marcus Holloway',
-    '+1-555-0191',
+    'v1:0672aa3b717f646b71fe7c7d:607b30676ee014ffabde72ae5ff3043d:1ae981dcf0c0eb6c6e0714',
     '$2a$12$OWa3baEHfGPGPWVRuAxeV.jdjX/0KgNvIIkYSwGk3nYOGYB5Fprsa',
     'BANK_STAFF',
     'ACTIVE',
@@ -599,6 +602,9 @@ $$;
 
 -- -----------------------------------------------------------------------------
 -- 5. audit_schema: Genesis Outbox Event & Hash-Chained Audit Entry (ADR 0005)
+--    entry_hash = SHA-256(prev_hash || RFC8785({accountId,action,actorId,amount,
+--    eventId,occurredAt,outcome,reasonCode,requestId,resourceId,resourceType,role}))
+--    Independently verified by `audit-hash-chain.e2e-spec.ts` (F14).
 -- -----------------------------------------------------------------------------
 INSERT INTO "audit_schema"."outbox_events" (
   "outbox_id",

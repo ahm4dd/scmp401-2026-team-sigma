@@ -71,6 +71,20 @@
       "when": 1797000051393,
       "tag": "0009_risk_backfill_last_evaluated_cycle",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797008094645,
+      "tag": "0010_database_p2_p3_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797008109743,
+      "tag": "0011_reporting_views_and_recovery_grants",
+      "breakpoints": true
     }
   ]
 }
