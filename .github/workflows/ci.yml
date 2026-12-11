@@ -180,7 +180,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+      # ADR 0003: the API and the E2E/RTM suites connect as the app login role;
+      # migrations run as the migrator login role. The superuser URL is passed
+      # only to the bootstrap step below. CI-only placeholder passwords.
+      DATABASE_URL: postgres://sigma_app_login:ci-app-password@localhost:5432/sigma_bank
+      MIGRATOR_DATABASE_URL: postgres://sigma_migrator_login:ci-migrator-password@localhost:5432/sigma_bank
+      REPORTING_DATABASE_URL: postgres://sigma_reporting_login:ci-reporting-password@localhost:5432/sigma_bank
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: test-secret-key-min-32-characters-long
       COOKIE_SECRET: test-cookie-secret-min-32-characters-long
@@ -204,10 +209,19 @@ jobs:
       - name: Build database package
         run: pnpm --filter @workspace/database build
 
-      # Apply the committed migrations (including roles and grants, ADR 0003).
-      # Never db:push here: CI must prove the migration history works.
+      # Create the ADR 0003 login roles (passwords from the URLs above) and the
+      # database-level grants. This is the only step that uses the superuser.
+      - name: Bootstrap database login roles
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+        run: pnpm --filter @workspace/database db:bootstrap
+
+      # Apply the committed migrations (including roles and grants, ADR 0003)
+      # as sigma_migrator_login. Never db:push here: CI must prove the
+      # migration history works.
       - name: Apply database migrations
         run: pnpm --filter @workspace/database db:migrate
 
+      # Runs as sigma_app_login; the API refuses to start on a privileged session.
       - name: Run E2E and RTM suites
         run: pnpm --filter api test:e2e

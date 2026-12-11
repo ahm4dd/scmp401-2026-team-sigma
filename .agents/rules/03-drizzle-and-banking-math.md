@@ -22,6 +22,10 @@ Tables are defined only in `src/packages/database/src/schemas/<schema>/` using D
 ## Roles & Grants (ADR 0003)
 
 - `sigma_migrator` runs migrations and seeds; `sigma_app` runs the API and outbox worker; `sigma_reporting` is a read-only pool for reporting views.
+- These are `NOLOGIN` group roles. Processes connect as login roles that inherit exactly one of them: `sigma_app_login` (`DATABASE_URL`, the API), `sigma_migrator_login` (`MIGRATOR_DATABASE_URL`, migrations, seeds, `drizzle-kit`), `sigma_reporting_login` (`REPORTING_DATABASE_URL`). The API MUST NOT connect as a superuser or the migrator; it refuses to start if it does.
+- Login roles and passwords are never in migrations. `pnpm --filter @workspace/database db:bootstrap` (superuser via `DATABASE_ADMIN_URL`, local and CI only) provisions them from the connection strings before `db:migrate`.
+- Default privileges give tables created by later migrations `SELECT` only for `sigma_app`. A migration that creates a table MUST grant any `INSERT`, column-level `UPDATE`, or `DELETE` it needs explicitly.
+- Tests run as `sigma_app_login` and MUST NOT delete rows the app role cannot delete; isolate test data with random IDs and `globalThis.e2ePrefix`.
 - Journal tables and audit tables: `sigma_app` has `SELECT, INSERT` only. `UPDATE`, `DELETE`, and `TRUNCATE` are revoked. Corrections are new compensating rows, never edits.
 - Roles and grants are created by committed migrations, never by hand.
 

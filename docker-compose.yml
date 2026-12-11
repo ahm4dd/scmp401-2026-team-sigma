@@ -4,6 +4,9 @@ services:
     container_name: sigma-postgres
     restart: unless-stopped
     environment:
+      # Bootstrap superuser (DATABASE_ADMIN_URL). It only provisions the ADR 0003
+      # login roles via `db:bootstrap`; the API, migrations, and seeds connect as
+      # sigma_app_login / sigma_migrator_login instead (see .env.example).
       POSTGRES_USER: sigma
       POSTGRES_PASSWORD: sigma
       POSTGRES_DB: sigma_bank

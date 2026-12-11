@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing'
-import { elNrpSnapshots, riskEvaluations, trustProfiles } from '@workspace/database/risk'
+import { elNrpSnapshots, riskEvaluations } from '@workspace/database/risk'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -41,12 +41,10 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     db = moduleRef.get<NodePgDatabase<Record<string, unknown>> | null>(DB_TOKEN)
   })
 
+  // No row cleanup: the suite runs as sigma_app (ADR 0003), which cannot DELETE
+  // risk rows, and risk_evaluations is append-only (DR-4). Rows are isolated by
+  // per-run random UUIDs and the globalThis.e2ePrefix trigger reason instead.
   afterAll(async () => {
-    if (db) {
-      await db.delete(elNrpSnapshots).where(eq(elNrpSnapshots.riskProfileId, testProfileId))
-      await db.delete(riskEvaluations).where(eq(riskEvaluations.riskProfileId, testProfileId))
-      await db.delete(trustProfiles).where(eq(trustProfiles.riskProfileId, testProfileId))
-    }
     if (moduleRef) {
       await moduleRef.close()
     }

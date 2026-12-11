@@ -126,19 +126,21 @@ pnpm install
 After `S3-11` and `S3-19`:
 
 ```bash
+set -a && . ./.env && set +a
+pnpm --filter @workspace/database db:bootstrap   # ADR 0003 login roles, once per database
 pnpm db:migrate
 pnpm db:seed
 pnpm dev
 ```
 
-| Endpoint         | URL                                                 |
-| :--------------- | :-------------------------------------------------- |
-| API              | `http://localhost:3000/api/v1`                      |
-| API reference    | `http://localhost:3000/docs` (Scalar, dev only)     |
-| OpenAPI document | `/openapi.json`, `/openapi.yaml`                    |
-| Web SPA          | `http://localhost:8080`                             |
-| PostgreSQL       | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
-| Redis            | `localhost:6379`                                    |
+| Endpoint         | URL                                                           |
+| :--------------- | :------------------------------------------------------------ |
+| API              | `http://localhost:3000/api/v1`                                |
+| API reference    | `http://localhost:3000/docs` (Scalar, dev only)               |
+| OpenAPI document | `/openapi.json`, `/openapi.yaml`                              |
+| Web SPA          | `http://localhost:8080`                                       |
+| PostgreSQL       | `localhost:5432` / `sigma_bank` (login roles: `.env.example`) |
+| Redis            | `localhost:6379`                                              |
 
 Never commit `.env`. It is gitignored.
 
