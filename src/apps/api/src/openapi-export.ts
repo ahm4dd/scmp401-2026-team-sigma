@@ -1,5 +1,4 @@
 import 'reflect-metadata'
-import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
@@ -16,6 +15,27 @@ interface ExportOptions {
   readonly outputPath: string
   readonly isCustomOutput: boolean
   readonly force: boolean
+}
+
+function isEnoent(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'ENOENT'
+  )
+}
+
+async function readBaselineDocument(outputPath: string): Promise<OpenAPIObject | undefined> {
+  try {
+    const raw = await readFile(outputPath, 'utf8')
+    return parseYaml(raw) as OpenAPIObject
+  } catch (error) {
+    if (isEnoent(error)) {
+      return undefined
+    }
+    throw error
+  }
 }
 
 function parseOptions(argv: readonly string[]): ExportOptions {
@@ -41,26 +61,27 @@ async function exportOpenApi(): Promise<void> {
 
   try {
     const generatedDocument = buildOpenApiDocument(app)
-    const baselineExists = existsSync(options.outputPath)
     const hasBusiness = hasBusinessRoutes(generatedDocument, BUSINESS_API_PREFIX)
+    const shouldPreserveBaseline = !options.force && !options.isCustomOutput
+    const baselineDocument = shouldPreserveBaseline
+      ? await readBaselineDocument(options.outputPath)
+      : undefined
 
     // ADR 0009 / F15: preserve the committed baseline contract with zero diff while no
     // /api/v1 business controllers exist yet (unless --force or --out is explicitly passed).
-    if (!options.force && !options.isCustomOutput && !hasBusiness && baselineExists) {
+    if (shouldPreserveBaseline && !hasBusiness && baselineDocument !== undefined) {
       console.log(
         `[openapi:export] Verified zero-infra Swagger export (${Object.keys(generatedDocument.paths ?? {}).length} operational route(s)); preserving baseline ${options.outputPath} until /api/v1 controllers exist.`,
       )
       return
     }
 
-    let documentToWrite: OpenAPIObject = generatedDocument
-    if (!options.force && !options.isCustomOutput && baselineExists) {
-      const baselineRaw = await readFile(options.outputPath, 'utf8')
-      const baselineDocument = parseYaml(baselineRaw) as OpenAPIObject
-      documentToWrite = mergeOpenApiDocuments(baselineDocument, generatedDocument, {
-        pathPrefix: BUSINESS_API_PREFIX,
-      })
-    }
+    const documentToWrite =
+      baselineDocument === undefined
+        ? generatedDocument
+        : mergeOpenApiDocuments(baselineDocument, generatedDocument, {
+            pathPrefix: BUSINESS_API_PREFIX,
+          })
 
     const yaml = serializeOpenApiYaml(documentToWrite)
     await mkdir(dirname(options.outputPath), { recursive: true })
