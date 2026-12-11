@@ -26,6 +26,7 @@ interface Header {
   readonly sourceAccountId?: string
   readonly destinationAccountId?: string
   readonly merchantId?: string
+  readonly reversedTransactionId?: string
   readonly amount: string
   readonly fee?: string
 }
@@ -39,13 +40,14 @@ async function insertHeader(client: Client, header: Header): Promise<string> {
   await client.query(
     `INSERT INTO ledger_schema.ledger_transactions
        (transaction_id, source_account_id, destination_account_id, merchant_id,
-        transaction_type, status, amount, fee_amount)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        reversed_transaction_id, transaction_type, status, amount, fee_amount)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       transactionId,
       header.sourceAccountId ?? null,
       header.destinationAccountId ?? null,
       header.merchantId ?? null,
+      header.reversedTransactionId ?? null,
       header.type,
       header.status ?? 'COMPLETED',
       header.amount,
@@ -303,6 +305,243 @@ describe('ledger double-entry enforcement (DR-2, SR-3.1, SR-3.2, SR-3.4, SR-3.5)
 
       await expect(checkNow()).resolves.toBeDefined()
       expect(await readBalance(client, accountId)).toBe('1002.0833')
+    })
+  })
+
+  describe('compensating reversals (DR-2, ADR 0012 Option A, #103 C2)', () => {
+    it('reverses a completed transfer with paired inverted legs and restores both balances', async () => {
+      const sourceId = await openFundedAccount(client, 'CURRENT', '1000.0000')
+      const destinationId = await openFundedAccount(client, 'CURRENT', '200.0000')
+      const originalId = await post(
+        client,
+        {
+          type: 'TRANSFER',
+          sourceAccountId: sourceId,
+          destinationAccountId: destinationId,
+          amount: '250.0000',
+        },
+        [
+          { side: 'DEBIT', accountId: sourceId, amount: '250.0000' },
+          { side: 'CREDIT', accountId: destinationId, amount: '250.0000' },
+        ],
+      )
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+      await post(
+        client,
+        {
+          type: 'TRANSFER',
+          status: 'REVERSED',
+          sourceAccountId: sourceId,
+          destinationAccountId: destinationId,
+          reversedTransactionId: originalId,
+          amount: '250.0000',
+        },
+        [
+          { side: 'CREDIT', accountId: sourceId, amount: '250.0000' },
+          { side: 'DEBIT', accountId: destinationId, amount: '250.0000' },
+        ],
+      )
+
+      await expect(checkNow()).resolves.toBeDefined()
+      expect(await readBalance(client, sourceId)).toBe('1000.0000')
+      expect(await readBalance(client, destinationId)).toBe('200.0000')
+    })
+
+    it('reverses a completed payment with fee by crediting customer and debiting settlement + fee GLs', async () => {
+      const accountId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const merchantId = await createMerchant(client, '1.5000')
+      const originalId = await post(
+        client,
+        {
+          type: 'PAYMENT',
+          sourceAccountId: accountId,
+          merchantId,
+          amount: '100.0000',
+          fee: '1.5000',
+        },
+        [
+          { side: 'DEBIT', accountId, amount: '101.5000' },
+          { side: 'CREDIT', gl: 'MERCHANT_SETTLEMENT', amount: '100.0000' },
+          { side: 'CREDIT', gl: 'FEE_INCOME', amount: '1.5000' },
+        ],
+      )
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+      await post(
+        client,
+        {
+          type: 'PAYMENT',
+          status: 'REVERSED',
+          sourceAccountId: accountId,
+          merchantId,
+          reversedTransactionId: originalId,
+          amount: '100.0000',
+          fee: '1.5000',
+        },
+        [
+          { side: 'CREDIT', accountId, amount: '101.5000' },
+          { side: 'DEBIT', gl: 'MERCHANT_SETTLEMENT', amount: '100.0000' },
+          { side: 'DEBIT', gl: 'FEE_INCOME', amount: '1.5000' },
+        ],
+      )
+
+      await expect(checkNow()).resolves.toBeDefined()
+      expect(await readBalance(client, accountId)).toBe('500.0000')
+    })
+
+    it('rejects marking an original transaction REVERSED without a paired compensating reversal', async () => {
+      const accountId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const originalId = await deposit(client, accountId, '100.0000')
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+
+      await expect(checkNow()).rejects.toMatchObject(DOUBLE_ENTRY_VIOLATION)
+    })
+
+    it('rejects a compensating reversal posted with forward (non-inverted) legs', async () => {
+      const sourceId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const destinationId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const originalId = await post(
+        client,
+        {
+          type: 'TRANSFER',
+          sourceAccountId: sourceId,
+          destinationAccountId: destinationId,
+          amount: '50.0000',
+        },
+        [
+          { side: 'DEBIT', accountId: sourceId, amount: '50.0000' },
+          { side: 'CREDIT', accountId: destinationId, amount: '50.0000' },
+        ],
+      )
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+      await post(
+        client,
+        {
+          type: 'TRANSFER',
+          status: 'REVERSED',
+          sourceAccountId: sourceId,
+          destinationAccountId: destinationId,
+          reversedTransactionId: originalId,
+          amount: '50.0000',
+        },
+        [
+          { side: 'DEBIT', accountId: sourceId, amount: '50.0000' },
+          { side: 'CREDIT', accountId: destinationId, amount: '50.0000' },
+        ],
+      )
+
+      await expect(checkNow()).rejects.toMatchObject(DOUBLE_ENTRY_VIOLATION)
+    })
+
+    it('rejects a compensating reversal whose amount mismatches the original transaction', async () => {
+      const accountId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const originalId = await deposit(client, accountId, '100.0000')
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+      await post(
+        client,
+        {
+          type: 'DEPOSIT',
+          status: 'REVERSED',
+          destinationAccountId: accountId,
+          reversedTransactionId: originalId,
+          amount: '99.0000',
+        },
+        [
+          { side: 'DEBIT', accountId, amount: '99.0000' },
+          { side: 'CREDIT', gl: 'CASH_CLEARING', amount: '99.0000' },
+        ],
+      )
+
+      await expect(checkNow()).rejects.toMatchObject(DOUBLE_ENTRY_VIOLATION)
+    })
+
+    it('rejects reversing the same transaction twice via uq_ledger_tx_reversed_tx_id', async () => {
+      const accountId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const originalId = await deposit(client, accountId, '100.0000')
+      await expect(checkNow()).resolves.toBeDefined()
+      await client.query('SET CONSTRAINTS ALL DEFERRED')
+
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'REVERSED' WHERE transaction_id = $1`,
+        [originalId],
+      )
+      await post(
+        client,
+        {
+          type: 'DEPOSIT',
+          status: 'REVERSED',
+          destinationAccountId: accountId,
+          reversedTransactionId: originalId,
+          amount: '100.0000',
+        },
+        [
+          { side: 'DEBIT', accountId, amount: '100.0000' },
+          { side: 'CREDIT', gl: 'CASH_CLEARING', amount: '100.0000' },
+        ],
+      )
+      await expect(checkNow()).resolves.toBeDefined()
+
+      await expect(
+        insertHeader(client, {
+          type: 'DEPOSIT',
+          status: 'REVERSED',
+          destinationAccountId: accountId,
+          reversedTransactionId: originalId,
+          amount: '100.0000',
+        }),
+      ).rejects.toMatchObject({ code: '23505', constraint: 'uq_ledger_tx_reversed_tx_id' })
+    })
+
+    it('rejects non-monotonic ledger_transactions status transitions (FAILED -> COMPLETED)', async () => {
+      const accountId = await openFundedAccount(client, 'CURRENT', '500.0000')
+      const merchantId = await createMerchant(client, '0.0000')
+      const txId = await insertHeader(client, {
+        type: 'PAYMENT',
+        status: 'PENDING_SETTLEMENT',
+        sourceAccountId: accountId,
+        merchantId,
+        amount: '50.0000',
+      })
+      await client.query(
+        `UPDATE ledger_schema.ledger_transactions SET status = 'FAILED' WHERE transaction_id = $1`,
+        [txId],
+      )
+
+      await expect(
+        client.query(
+          `UPDATE ledger_schema.ledger_transactions SET status = 'COMPLETED' WHERE transaction_id = $1`,
+          [txId],
+        ),
+      ).rejects.toMatchObject({ code: '23514', constraint: 'trg_ledger_tx_status_transition' })
     })
   })
 

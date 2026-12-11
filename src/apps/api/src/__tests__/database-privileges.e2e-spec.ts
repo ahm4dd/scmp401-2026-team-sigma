@@ -20,6 +20,7 @@ const APPEND_ONLY_TABLES = [
   { table: 'audit_schema.login_logs', column: 'outcome' },
   { table: 'auth_schema.password_history', column: 'password_hash' },
   { table: 'risk_schema.risk_evaluations', column: 'trust_score' },
+  { table: 'risk_schema.el_nrp_snapshots', column: 'expected_loss' },
 ] as const
 
 describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
@@ -291,6 +292,124 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
         total_net_risk_adjusted_profit: '18.5000',
       },
     ])
+  })
+
+  it('excludes FROZEN and CLOSED accounts from v_risk_exposure.total_overdraft_limit (#103 M7)', async () => {
+    const row = await withRolledBackTransaction(migratorPool, async (client) => {
+      const userId = globalThis.crypto.randomUUID()
+      const riskProfileId = globalThis.crypto.randomUUID()
+      const suffix = userId.slice(0, 8)
+
+      await client.query(
+        `INSERT INTO auth_schema.users
+           (user_id, email, full_name, phone_number, password_hash, role)
+         VALUES ($1, $2, 'Mixed Status Customer', $3, '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2', 'CUSTOMER')`,
+        [
+          userId,
+          `e2e-m7-${suffix}@sigma.local`,
+          'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
+        ],
+      )
+      await client.query(
+        `INSERT INTO risk_schema.trust_profiles
+           (risk_profile_id, user_id, trust_score, risk_tier, kyc_score, credit_score, tenure_score,
+            penalty_flags, probability_of_default, loss_given_default)
+         VALUES ($1, $2, 80, 'LOW', 35, 30, 15, 0, '0.0200', '0.7500')`,
+        [riskProfileId, userId],
+      )
+      await client.query(
+        `INSERT INTO accounts_schema.accounts
+           (account_number, user_id, account_type, status, balance, overdraft_limit, min_balance_floor)
+         VALUES
+           ($1, $4, 'CURRENT', 'ACTIVE', '100.0000', '500.0000', '0.0000'),
+           ($2, $4, 'CURRENT', 'FROZEN', '-50.0000', '200.0000', '0.0000'),
+           ($3, $4, 'CURRENT', 'CLOSED', '0.0000', '500.0000', '0.0000')`,
+        [`E2E-M7A-${suffix}`, `E2E-M7F-${suffix}`, `E2E-M7C-${suffix}`, userId],
+      )
+
+      const { rows } = await client.query<{
+        account_count: string
+        active_account_count: string
+        total_balance: string
+        total_overdraft_limit: string
+      }>(
+        `SELECT account_count::text, active_account_count::text,
+                total_balance::text, total_overdraft_limit::text
+           FROM risk_schema.v_risk_exposure
+          WHERE user_id = $1`,
+        [userId],
+      )
+      return rows[0]
+    })
+
+    expect(row).toEqual({
+      account_count: '3',
+      active_account_count: '1',
+      total_balance: '50.0000',
+      total_overdraft_limit: '500.0000',
+    })
+  })
+
+  it('does not double-count compensating reversal rows in ledger_schema.v_financial_summary (#103 C2)', async () => {
+    const summary = await withRolledBackTransaction(migratorPool, async (client) => {
+      const userId = globalThis.crypto.randomUUID()
+      const suffix = userId.slice(0, 8)
+      const accountId = globalThis.crypto.randomUUID()
+      const originalId = globalThis.crypto.randomUUID()
+      const reversalId = globalThis.crypto.randomUUID()
+
+      await client.query(
+        `INSERT INTO auth_schema.users
+           (user_id, email, full_name, phone_number, password_hash, role)
+         VALUES ($1, $2, 'Summary Customer', $3, '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2', 'CUSTOMER')`,
+        [
+          userId,
+          `e2e-c2-${suffix}@sigma.local`,
+          'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
+        ],
+      )
+      await client.query(
+        `INSERT INTO accounts_schema.accounts
+           (account_id, account_number, user_id, account_type, status, balance, overdraft_limit)
+         VALUES ($1, $2, $3, 'CURRENT', 'ACTIVE', '0.0000', '500.0000')`,
+        [accountId, `E2E-C2-${suffix}`, userId],
+      )
+
+      const before = await client.query<{ tx_count: string; total_amount: string }>(
+        `SELECT COALESCE(SUM(tx_count), 0)::text AS tx_count,
+                COALESCE(SUM(total_amount), 0.0000)::numeric(19, 4)::text AS total_amount
+           FROM ledger_schema.v_financial_summary
+          WHERE transaction_type = 'DEPOSIT' AND status = 'REVERSED'`,
+      )
+
+      await client.query(
+        `INSERT INTO ledger_schema.ledger_transactions
+           (transaction_id, destination_account_id, transaction_type, status, amount)
+         VALUES ($1, $2, 'DEPOSIT', 'REVERSED', '77.0000')`,
+        [originalId, accountId],
+      )
+      await client.query(
+        `INSERT INTO ledger_schema.ledger_transactions
+           (transaction_id, destination_account_id, reversed_transaction_id, transaction_type, status, amount)
+         VALUES ($1, $2, $3, 'DEPOSIT', 'REVERSED', '77.0000')`,
+        [reversalId, accountId, originalId],
+      )
+
+      const after = await client.query<{ tx_count: string; total_amount: string }>(
+        `SELECT COALESCE(SUM(tx_count), 0)::text AS tx_count,
+                COALESCE(SUM(total_amount), 0.0000)::numeric(19, 4)::text AS total_amount
+           FROM ledger_schema.v_financial_summary
+          WHERE transaction_type = 'DEPOSIT' AND status = 'REVERSED'`,
+      )
+
+      return {
+        deltaCount: Number(after.rows[0]?.tx_count ?? 0) - Number(before.rows[0]?.tx_count ?? 0),
+        deltaAmount:
+          Number(after.rows[0]?.total_amount ?? 0) - Number(before.rows[0]?.total_amount ?? 0),
+      }
+    })
+
+    expect(summary).toEqual({ deltaCount: 1, deltaAmount: 77 })
   })
 
   it('enforces F13, F16, F25, and F26 database constraints cleanly', async () => {

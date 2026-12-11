@@ -452,13 +452,17 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."ledger_transactions" (
   "idempotency_key" uuid,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "settled_at" timestamp with time zone,
+  "reversed_transaction_id" uuid,
   CONSTRAINT "ledger_transactions_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants" ("merchant_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "ledger_transactions_source_account_id_accounts_account_id_fk" FOREIGN KEY ("source_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "fk_ledger_tx_destination_account" FOREIGN KEY ("destination_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_ledger_tx_reversed_tx_id" FOREIGN KEY ("reversed_transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_ledger_transactions_amount_positive" CHECK ("amount" > 0),
   CONSTRAINT "chk_ledger_transactions_fee_non_negative" CHECK ("fee_amount" >= 0),
   CONSTRAINT "chk_ledger_transactions_currency_usd" CHECK ("currency" = 'USD'),
   CONSTRAINT "chk_ledger_transactions_distinct_accounts" CHECK ("source_account_id" IS NULL OR "destination_account_id" IS NULL OR "source_account_id" <> "destination_account_id"),
+  CONSTRAINT "chk_ledger_tx_reversed_not_self" CHECK ("reversed_transaction_id" IS NULL OR "reversed_transaction_id" <> "transaction_id"),
+  CONSTRAINT "chk_ledger_tx_reversed_requires_status" CHECK ("reversed_transaction_id" IS NULL OR "status" = 'REVERSED'),
   -- Customer accounts a type touches (api_contract.md §6.5); GL legs live in journal_entries.
   CONSTRAINT "chk_ledger_transactions_shape_by_type" CHECK (
     ("transaction_type" IN ('DEPOSIT', 'INTEREST') AND "source_account_id" IS NULL AND "destination_account_id" IS NOT NULL AND "merchant_id" IS NULL)
@@ -468,6 +472,10 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."ledger_transactions" (
   ),
   CONSTRAINT "chk_ledger_transactions_pending_only_payment" CHECK ("status" <> 'PENDING_SETTLEMENT' OR "transaction_type" = 'PAYMENT')
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_ledger_tx_reversed_tx_id"
+  ON "ledger_schema"."ledger_transactions" USING btree ("reversed_transaction_id")
+  WHERE ("reversed_transaction_id" IS NOT NULL);
 
 CREATE INDEX IF NOT EXISTS "idx_ledger_tx_source_type_created"
   ON "ledger_schema"."ledger_transactions" USING btree ("source_account_id", "transaction_type", "created_at" DESC);
@@ -660,12 +668,16 @@ AS $$
   END;
 $$;
 
--- 8b. Debit backstop (#67), now UPDATE-only: opening balances come from journal
+-- 8b. Debit backstop (#67, #103), now UPDATE-only: opening balances come from journal
 --     postings in the opening transaction and are checked at COMMIT (section 8c).
 CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  v_hold_id_text text;
+  v_consumed text;
+  v_hold_id uuid;
 BEGIN
   IF NEW."balance" >= OLD."balance"
     OR NEW."balance" >= "accounts_schema"."fn_account_floor"(
@@ -674,15 +686,29 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  -- Forced post: settlement of a hold authorized earlier (SR-3.5, ADR 0007).
-  IF EXISTS (
-    SELECT 1
-    FROM "ledger_schema"."payment_holds" ph
-    WHERE ph."source_account_id" = NEW."account_id"
-      AND ph."status" = 'PENDING_SETTLEMENT'
-      AND ph."amount" + ph."fee_amount" = OLD."balance" - NEW."balance"
-  ) THEN
-    RETURN NEW;
+  -- Forced post: settlement of a specific hold authorized earlier (SR-3.5, ADR 0007).
+  -- Caller MUST set `SET LOCAL sigma.settling_payment_hold_id = '<payment_id>'`.
+  -- Exemption is single-use per transaction and verified at COMMIT.
+  v_hold_id_text := NULLIF(current_setting('sigma.settling_payment_hold_id', true), '');
+  v_consumed := COALESCE(current_setting('sigma.settling_payment_hold_consumed', true), '');
+
+  IF v_hold_id_text IS NOT NULL
+    AND v_consumed = ''
+    AND v_hold_id_text ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  THEN
+    SELECT ph."payment_id"
+      INTO v_hold_id
+      FROM "ledger_schema"."payment_holds" ph
+     WHERE ph."payment_id" = v_hold_id_text::uuid
+       AND ph."source_account_id" = NEW."account_id"
+       AND ph."status" = 'PENDING_SETTLEMENT'
+       AND ph."amount" + ph."fee_amount" = OLD."balance" - NEW."balance"
+     FOR UPDATE;
+
+    IF FOUND THEN
+      PERFORM set_config('sigma.settling_payment_hold_consumed', v_hold_id::text, true);
+      RETURN NEW;
+    END IF;
   END IF;
 
   RAISE EXCEPTION 'Debit floor violated on account %', NEW."account_id"
@@ -698,6 +724,57 @@ CREATE TRIGGER "trg_accounts_debit_within_floor"
 BEFORE UPDATE OF "balance" ON "accounts_schema"."accounts"
 FOR EACH ROW
 EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"();
+
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_verify_payment_hold_settlement"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_consumed text;
+  v_hold record;
+BEGIN
+  v_consumed := NULLIF(current_setting('sigma.settling_payment_hold_consumed', true), '');
+  IF v_consumed IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT
+    ph."source_account_id",
+    ph."status" AS "hold_status",
+    lt."status" AS "tx_status",
+    lt."transaction_type"
+    INTO v_hold
+    FROM "ledger_schema"."payment_holds" ph
+    JOIN "ledger_schema"."ledger_transactions" lt
+      ON lt."transaction_id" = ph."transaction_id"
+   WHERE ph."payment_id" = v_consumed::uuid;
+
+  IF FOUND AND v_hold."source_account_id" <> NEW."account_id" THEN
+    RETURN NULL;
+  END IF;
+
+  IF NOT FOUND
+    OR v_hold."hold_status" <> 'COMPLETED'
+    OR v_hold."tx_status" <> 'COMPLETED'
+    OR v_hold."transaction_type" <> 'PAYMENT'
+  THEN
+    RAISE EXCEPTION 'Payment hold % was not finalized to COMPLETED in the settlement transaction', v_consumed
+      USING
+        ERRCODE = 'check_violation',
+        CONSTRAINT = 'trg_accounts_debit_within_floor',
+        SCHEMA = 'accounts_schema',
+        TABLE = 'accounts';
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_accounts_verify_hold_settlement" ON "accounts_schema"."accounts";
+CREATE CONSTRAINT TRIGGER "trg_accounts_verify_hold_settlement"
+AFTER UPDATE OF "balance" ON "accounts_schema"."accounts"
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION "accounts_schema"."fn_verify_payment_hold_settlement"();
 
 -- 8c. Opening floor at COMMIT: an account opened in this transaction must end
 --     the transaction at or above its floor (UC-02 4a: Savings opening >= B_min).
@@ -734,7 +811,7 @@ DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
 EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_opening_floor"();
 
--- 8d. Immutable-Column Triggers (ADR 0003, #74)
+-- 8d. Immutable-Column & Status-Transition Triggers (ADR 0003, #74, #103)
 -- Defence in depth behind the column-level grants: reject changes to financial
 -- and ownership columns for every role, owner included. Corrections are new
 -- compensating rows. The accounts context owns accounts_schema and
@@ -789,6 +866,17 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION "risk_schema"."fn_reject_append_only_update"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'table %.% is append-only and cannot be updated', TG_TABLE_SCHEMA, TG_TABLE_NAME
+    USING ERRCODE = 'integrity_constraint_violation',
+          HINT = 'Historical EL/NRP snapshots are immutable (ADR 0003).';
+END;
+$$;
+
 DROP TRIGGER IF EXISTS "trg_accounts_immutable_columns" ON "accounts_schema"."accounts";
 
 CREATE TRIGGER "trg_accounts_immutable_columns"
@@ -805,8 +893,8 @@ BEFORE UPDATE ON "ledger_schema"."ledger_transactions"
 FOR EACH ROW
 EXECUTE FUNCTION "ledger_schema"."fn_reject_immutable_column_update"(
   'transaction_id', 'source_account_id', 'destination_account_id', 'merchant_id',
-  'transaction_type', 'amount', 'fee_amount', 'currency', 'reference_note',
-  'aml_flagged', 'idempotency_key', 'created_at'
+  'reversed_transaction_id', 'transaction_type', 'amount', 'fee_amount', 'currency',
+  'reference_note', 'aml_flagged', 'idempotency_key', 'created_at'
 );
 
 DROP TRIGGER IF EXISTS "trg_payment_holds_immutable_columns" ON "ledger_schema"."payment_holds";
@@ -828,6 +916,77 @@ EXECUTE FUNCTION "audit_schema"."fn_reject_immutable_column_update"(
   'outbox_id', 'seq_no', 'event_id', 'aggregate_type', 'aggregate_id', 'event_type',
   'payload', 'created_at'
 );
+
+DROP TRIGGER IF EXISTS "trg_el_nrp_snapshots_append_only" ON "risk_schema"."el_nrp_snapshots";
+
+CREATE TRIGGER "trg_el_nrp_snapshots_append_only"
+BEFORE UPDATE ON "risk_schema"."el_nrp_snapshots"
+FOR EACH ROW
+EXECUTE FUNCTION "risk_schema"."fn_reject_append_only_update"();
+
+CREATE OR REPLACE FUNCTION "ledger_schema"."fn_enforce_payment_hold_status_transition"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW."status" = OLD."status" THEN
+    RETURN NEW;
+  END IF;
+
+  IF (OLD."status" = 'PENDING_SETTLEMENT' AND NEW."status" IN ('COMPLETED', 'FAILED'))
+    OR (OLD."status" = 'COMPLETED' AND NEW."status" = 'REVERSED')
+  THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Invalid payment_holds status transition from % to % on payment %',
+    OLD."status", NEW."status", OLD."payment_id"
+    USING
+      ERRCODE = 'check_violation',
+      CONSTRAINT = 'trg_payment_holds_status_transition',
+      SCHEMA = 'ledger_schema',
+      TABLE = 'payment_holds';
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_payment_holds_status_transition" ON "ledger_schema"."payment_holds";
+CREATE TRIGGER "trg_payment_holds_status_transition"
+BEFORE UPDATE OF "status" ON "ledger_schema"."payment_holds"
+FOR EACH ROW
+EXECUTE FUNCTION "ledger_schema"."fn_enforce_payment_hold_status_transition"();
+
+CREATE OR REPLACE FUNCTION "ledger_schema"."fn_enforce_ledger_tx_status_transition"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW."status" = OLD."status" THEN
+    RETURN NEW;
+  END IF;
+
+  IF (OLD."status" = 'PENDING_SETTLEMENT' AND NEW."status" IN ('COMPLETED', 'FAILED'))
+    OR (
+      OLD."status" = 'COMPLETED'
+      AND NEW."status" = 'REVERSED'
+      AND OLD."reversed_transaction_id" IS NULL
+    )
+  THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Invalid ledger_transactions status transition from % to % on transaction %',
+    OLD."status", NEW."status", OLD."transaction_id"
+    USING
+      ERRCODE = 'check_violation',
+      CONSTRAINT = 'trg_ledger_tx_status_transition',
+      SCHEMA = 'ledger_schema',
+      TABLE = 'ledger_transactions';
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_ledger_tx_status_transition" ON "ledger_schema"."ledger_transactions";
+CREATE TRIGGER "trg_ledger_tx_status_transition"
+BEFORE UPDATE OF "status" ON "ledger_schema"."ledger_transactions"
+FOR EACH ROW
+EXECUTE FUNCTION "ledger_schema"."fn_enforce_ledger_tx_status_transition"();
 
 -- 8e. Reconciliation: a customer balance always equals its journal sum.
 CREATE OR REPLACE FUNCTION "ledger_schema"."fn_assert_account_reconciled"(p_account_id uuid)
@@ -878,34 +1037,50 @@ DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
 EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_reconciled"();
 
--- 8e. Double entry per ledger transaction, checked at COMMIT (DR-2).
+-- 8f. Double entry per ledger transaction, checked at COMMIT (DR-2, ADR 0012).
 --     PENDING_SETTLEMENT / FAILED: no legs (a hold is a memo; a failure moves no money).
---     COMPLETED / REVERSED:
---       - at least two legs;
---       - Σ debits = Σ credits = amount + fee_amount;
+--     COMPLETED / original REVERSED (reversed_transaction_id IS NULL):
+--       - at least two legs; Σ debits = Σ credits = amount + fee_amount;
 --       - customer DEBIT legs only on source_account_id, totalling amount + fee_amount;
 --       - customer CREDIT legs only on destination_account_id, totalling amount;
 --       - no account (customer or GL) on both sides;
+--       - if status = REVERSED, a paired compensating reversal row must exist;
 --       - every customer account on the transaction reconciles with its journal sum.
+--     Compensating REVERSED (reversed_transaction_id IS NOT NULL):
+--       - references an original REVERSED row with matching economic terms;
+--       - exact inverted legs (source CREDIT = amount + fee_amount, destination DEBIT = amount).
 CREATE OR REPLACE FUNCTION "ledger_schema"."fn_assert_double_entry"(p_transaction_id uuid)
 RETURNS void
 LANGUAGE plpgsql
 AS $$
 DECLARE
   v_tx record;
+  v_orig record;
   v_total numeric(19, 4);
   v_leg_count integer;
   v_debits numeric;
   v_credits numeric;
   v_source_debits numeric;
   v_destination_credits numeric;
-  v_misplaced_legs integer;
+  v_source_credits numeric;
+  v_destination_debits numeric;
+  v_misplaced_forward_legs integer;
+  v_misplaced_reversal_legs integer;
   v_problem text;
 BEGIN
-  SELECT lt."status", lt."amount", lt."fee_amount", lt."source_account_id", lt."destination_account_id"
-  INTO v_tx
-  FROM "ledger_schema"."ledger_transactions" lt
-  WHERE lt."transaction_id" = p_transaction_id;
+  SELECT
+    lt."status",
+    lt."transaction_type",
+    lt."amount",
+    lt."fee_amount",
+    lt."currency",
+    lt."source_account_id",
+    lt."destination_account_id",
+    lt."merchant_id",
+    lt."reversed_transaction_id"
+    INTO v_tx
+    FROM "ledger_schema"."ledger_transactions" lt
+   WHERE lt."transaction_id" = p_transaction_id;
 
   IF NOT FOUND THEN
     RETURN;
@@ -921,16 +1096,38 @@ BEGIN
     COALESCE(SUM(je."amount") FILTER (
       WHERE je."side" = 'CREDIT' AND je."account_id" = v_tx."destination_account_id"
     ), 0),
+    COALESCE(SUM(je."amount") FILTER (
+      WHERE je."side" = 'CREDIT' AND je."account_id" = v_tx."source_account_id"
+    ), 0),
+    COALESCE(SUM(je."amount") FILTER (
+      WHERE je."side" = 'DEBIT' AND je."account_id" = v_tx."destination_account_id"
+    ), 0),
     COUNT(*) FILTER (
       WHERE je."account_id" IS NOT NULL
         AND (
           (je."side" = 'DEBIT' AND je."account_id" IS DISTINCT FROM v_tx."source_account_id")
           OR (je."side" = 'CREDIT' AND je."account_id" IS DISTINCT FROM v_tx."destination_account_id")
         )
+    ),
+    COUNT(*) FILTER (
+      WHERE je."account_id" IS NOT NULL
+        AND (
+          (je."side" = 'CREDIT' AND je."account_id" IS DISTINCT FROM v_tx."source_account_id")
+          OR (je."side" = 'DEBIT' AND je."account_id" IS DISTINCT FROM v_tx."destination_account_id")
+        )
     )
-  INTO v_leg_count, v_debits, v_credits, v_source_debits, v_destination_credits, v_misplaced_legs
-  FROM "ledger_schema"."journal_entries" je
-  WHERE je."transaction_id" = p_transaction_id;
+    INTO
+      v_leg_count,
+      v_debits,
+      v_credits,
+      v_source_debits,
+      v_destination_credits,
+      v_source_credits,
+      v_destination_debits,
+      v_misplaced_forward_legs,
+      v_misplaced_reversal_legs
+    FROM "ledger_schema"."journal_entries" je
+   WHERE je."transaction_id" = p_transaction_id;
 
   v_total := v_tx."amount" + v_tx."fee_amount";
 
@@ -938,24 +1135,85 @@ BEGIN
     IF v_leg_count > 0 THEN
       v_problem := format('a %s transaction must not post journal legs', v_tx."status");
     END IF;
-  ELSIF v_leg_count < 2 THEN
-    v_problem := format('%s journal leg(s); at least two are required', v_leg_count);
-  ELSIF v_debits <> v_total OR v_credits <> v_total THEN
-    v_problem := format('debits=%s credits=%s, expected %s each', v_debits, v_credits, v_total);
-  ELSIF v_misplaced_legs > 0 THEN
-    v_problem := 'a customer leg is not on the transaction''s source (debit) or destination (credit) account';
-  ELSIF v_tx."source_account_id" IS NOT NULL AND v_source_debits <> v_total THEN
-    v_problem := format('source debits=%s, expected %s', v_source_debits, v_total);
-  ELSIF v_tx."destination_account_id" IS NOT NULL AND v_destination_credits <> v_tx."amount" THEN
-    v_problem := format('destination credits=%s, expected %s', v_destination_credits, v_tx."amount");
-  ELSIF EXISTS (
-    SELECT 1
-    FROM "ledger_schema"."journal_entries" je
-    WHERE je."transaction_id" = p_transaction_id
-    GROUP BY je."account_id", je."gl_account_id"
-    HAVING COUNT(DISTINCT je."side") > 1
-  ) THEN
-    v_problem := 'an account is both debited and credited';
+  ELSIF v_tx."reversed_transaction_id" IS NOT NULL THEN
+    -- Compensating reversal row (ADR 0012 Option A): must reference an original
+    -- REVERSED row with matching economic terms and post exact inverted legs.
+    SELECT
+      orig."status",
+      orig."transaction_type",
+      orig."amount",
+      orig."fee_amount",
+      orig."currency",
+      orig."source_account_id",
+      orig."destination_account_id",
+      orig."merchant_id",
+      orig."reversed_transaction_id"
+      INTO v_orig
+      FROM "ledger_schema"."ledger_transactions" orig
+     WHERE orig."transaction_id" = v_tx."reversed_transaction_id";
+
+    IF NOT FOUND THEN
+      v_problem := 'reversed_transaction_id references a missing transaction';
+    ELSIF v_orig."reversed_transaction_id" IS NOT NULL THEN
+      v_problem := 'cannot reverse a compensating reversal transaction';
+    ELSIF v_orig."status" <> 'REVERSED' THEN
+      v_problem := format('original transaction must have status REVERSED, got %s', v_orig."status");
+    ELSIF v_orig."transaction_type" <> v_tx."transaction_type"
+      OR v_orig."source_account_id" IS DISTINCT FROM v_tx."source_account_id"
+      OR v_orig."destination_account_id" IS DISTINCT FROM v_tx."destination_account_id"
+      OR v_orig."merchant_id" IS DISTINCT FROM v_tx."merchant_id"
+      OR v_orig."amount" <> v_tx."amount"
+      OR v_orig."fee_amount" <> v_tx."fee_amount"
+      OR v_orig."currency" <> v_tx."currency"
+    THEN
+      v_problem := 'compensating reversal terms do not match the original transaction';
+    ELSIF v_leg_count < 2 THEN
+      v_problem := format('%s journal leg(s); at least two are required', v_leg_count);
+    ELSIF v_debits <> v_total OR v_credits <> v_total THEN
+      v_problem := format('debits=%s credits=%s, expected %s each', v_debits, v_credits, v_total);
+    ELSIF v_misplaced_reversal_legs > 0 THEN
+      v_problem := 'a customer reversal leg is not on the transaction''s source (credit) or destination (debit) account';
+    ELSIF v_tx."source_account_id" IS NOT NULL AND v_source_credits <> v_total THEN
+      v_problem := format('reversal source credits=%s, expected %s', v_source_credits, v_total);
+    ELSIF v_tx."destination_account_id" IS NOT NULL AND v_destination_debits <> v_tx."amount" THEN
+      v_problem := format('reversal destination debits=%s, expected %s', v_destination_debits, v_tx."amount");
+    ELSIF EXISTS (
+      SELECT 1
+        FROM "ledger_schema"."journal_entries" je
+       WHERE je."transaction_id" = p_transaction_id
+       GROUP BY je."account_id", je."gl_account_id"
+      HAVING COUNT(DISTINCT je."side") > 1
+    ) THEN
+      v_problem := 'an account is both debited and credited';
+    END IF;
+  ELSE
+    -- Forward posting (COMPLETED, or original row marked REVERSED with immutable forward legs).
+    IF v_leg_count < 2 THEN
+      v_problem := format('%s journal leg(s); at least two are required', v_leg_count);
+    ELSIF v_debits <> v_total OR v_credits <> v_total THEN
+      v_problem := format('debits=%s credits=%s, expected %s each', v_debits, v_credits, v_total);
+    ELSIF v_misplaced_forward_legs > 0 THEN
+      v_problem := 'a customer leg is not on the transaction''s source (debit) or destination (credit) account';
+    ELSIF v_tx."source_account_id" IS NOT NULL AND v_source_debits <> v_total THEN
+      v_problem := format('source debits=%s, expected %s', v_source_debits, v_total);
+    ELSIF v_tx."destination_account_id" IS NOT NULL AND v_destination_credits <> v_tx."amount" THEN
+      v_problem := format('destination credits=%s, expected %s', v_destination_credits, v_tx."amount");
+    ELSIF EXISTS (
+      SELECT 1
+        FROM "ledger_schema"."journal_entries" je
+       WHERE je."transaction_id" = p_transaction_id
+       GROUP BY je."account_id", je."gl_account_id"
+      HAVING COUNT(DISTINCT je."side") > 1
+    ) THEN
+      v_problem := 'an account is both debited and credited';
+    ELSIF v_tx."status" = 'REVERSED' AND NOT EXISTS (
+      SELECT 1
+        FROM "ledger_schema"."ledger_transactions" rev
+       WHERE rev."reversed_transaction_id" = p_transaction_id
+         AND rev."status" = 'REVERSED'
+    ) THEN
+      v_problem := 'a REVERSED original transaction requires a paired compensating reversal transaction';
+    END IF;
   END IF;
 
   IF v_problem IS NOT NULL THEN
@@ -1021,6 +1279,7 @@ SELECT
   COALESCE(SUM(lt."fee_amount"), 0.0000)::numeric(19, 4) AS "total_fee_amount",
   COUNT(*) FILTER (WHERE lt."aml_flagged")::bigint AS "aml_flagged_count"
 FROM "ledger_schema"."ledger_transactions" lt
+WHERE lt."reversed_transaction_id" IS NULL
 GROUP BY
   (lt."created_at" AT TIME ZONE 'UTC')::date,
   lt."transaction_type",
@@ -1085,7 +1344,7 @@ LEFT JOIN (
     COUNT(*)::bigint AS "account_count",
     COUNT(*) FILTER (WHERE acc."status" = 'ACTIVE')::bigint AS "active_account_count",
     COALESCE(SUM(acc."balance"), 0.0000)::numeric(19, 4) AS "total_balance",
-    COALESCE(SUM(acc."overdraft_limit"), 0.0000)::numeric(19, 4) AS "total_overdraft_limit"
+    COALESCE(SUM(acc."overdraft_limit") FILTER (WHERE acc."status" = 'ACTIVE'), 0.0000)::numeric(19, 4) AS "total_overdraft_limit"
   FROM "accounts_schema"."accounts" acc
   GROUP BY acc."user_id"
 ) acct_agg
@@ -1165,10 +1424,14 @@ ALTER VIEW "audit_schema"."v_security_audit" OWNER TO sigma_migrator;
 ALTER VIEW "risk_schema"."v_risk_exposure" OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
 ALTER FUNCTION "audit_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
+ALTER FUNCTION "risk_schema"."fn_reject_append_only_update"() OWNER TO sigma_migrator;
 ALTER FUNCTION "accounts_schema"."fn_account_floor"("accounts_schema"."account_type_enum", "accounts_schema"."account_status_enum", numeric, numeric) OWNER TO sigma_migrator;
 ALTER FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"() OWNER TO sigma_migrator;
+ALTER FUNCTION "accounts_schema"."fn_verify_payment_hold_settlement"() OWNER TO sigma_migrator;
 ALTER FUNCTION "accounts_schema"."fn_enforce_account_opening_floor"() OWNER TO sigma_migrator;
 ALTER FUNCTION "accounts_schema"."fn_enforce_account_reconciled"() OWNER TO sigma_migrator;
+ALTER FUNCTION "ledger_schema"."fn_enforce_payment_hold_status_transition"() OWNER TO sigma_migrator;
+ALTER FUNCTION "ledger_schema"."fn_enforce_ledger_tx_status_transition"() OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_assert_account_reconciled"(uuid) OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_assert_double_entry"(uuid) OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_enforce_double_entry"() OWNER TO sigma_migrator;
@@ -1183,8 +1446,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "audit_schema" TO sigma_app;
 GRANT EXECUTE ON FUNCTION
   "accounts_schema"."fn_account_floor"("accounts_schema"."account_type_enum", "accounts_schema"."account_status_enum", numeric, numeric),
   "accounts_schema"."fn_enforce_account_debit_floor"(),
+  "accounts_schema"."fn_verify_payment_hold_settlement"(),
   "accounts_schema"."fn_enforce_account_opening_floor"(),
   "accounts_schema"."fn_enforce_account_reconciled"(),
+  "ledger_schema"."fn_enforce_payment_hold_status_transition"(),
+  "ledger_schema"."fn_enforce_ledger_tx_status_transition"(),
   "ledger_schema"."fn_assert_account_reconciled"(uuid),
   "ledger_schema"."fn_assert_double_entry"(uuid),
   "ledger_schema"."fn_enforce_double_entry"()
@@ -1208,8 +1474,8 @@ TO sigma_app;
 
 GRANT SELECT, INSERT, DELETE ON "ledger_schema"."idempotency_keys" TO sigma_app;
 
--- Column-level UPDATE (#74): sigma_app may UPDATE only the columns a documented
--- state transition changes. merchants and idempotency_keys get no UPDATE.
+-- Column-level UPDATE (#74, #103): sigma_app may UPDATE only the columns a documented
+-- state transition changes. merchants, idempotency_keys, and el_nrp_snapshots get no UPDATE.
 -- The REVOKE first makes re-runs converge on databases built before #74.
 REVOKE UPDATE ON
   "auth_schema"."users",
@@ -1278,19 +1544,6 @@ GRANT UPDATE (
   "updated_at"
 ) ON "risk_schema"."trust_profiles" TO sigma_app;
 
--- SR-2.4: re-evaluating a cycle upserts its figures; the account, profile,
--- owner, and cycle key are fixed.
-GRANT UPDATE (
-  "probability_of_default",
-  "exposure_at_default",
-  "loss_given_default",
-  "expected_loss",
-  "gross_profit",
-  "net_risk_adjusted_profit",
-  "overdraft_suspended",
-  "evaluated_at"
-) ON "risk_schema"."el_nrp_snapshots" TO sigma_app;
-
 -- SR-3.x balance mutations, SR-2.4 L_max suspension, SR-4.4 freeze/unfreeze
 -- with reason code, optimistic version. Number, owner, type, currency, floor,
 -- and interest rate are fixed at opening.
@@ -1307,7 +1560,7 @@ GRANT UPDATE (
 GRANT UPDATE ("min_daily_balance", "closing_balance", "recorded_at")
   ON "accounts_schema"."account_daily_balances" TO sigma_app;
 
--- SR-3.5: PENDING_SETTLEMENT -> COMPLETED / FAILED / REVERSED and settlement time.
+-- SR-3.5 / ADR 0012: PENDING_SETTLEMENT -> COMPLETED / FAILED and COMPLETED -> REVERSED.
 GRANT UPDATE ("status", "settled_at") ON "ledger_schema"."ledger_transactions" TO sigma_app;
 
 -- SR-3.5: the hold settles or is released, recording the gateway reference.
@@ -1335,7 +1588,8 @@ REVOKE UPDATE, DELETE, TRUNCATE ON
   "audit_schema"."audit_logs",
   "audit_schema"."login_logs",
   "auth_schema"."password_history",
-  "risk_schema"."risk_evaluations"
+  "risk_schema"."risk_evaluations",
+  "risk_schema"."el_nrp_snapshots"
 FROM sigma_app, PUBLIC;
 
 REVOKE USAGE ON SCHEMA "accounts_schema" FROM sigma_reporting;
