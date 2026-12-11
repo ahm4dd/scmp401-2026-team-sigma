@@ -1,51 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { elNrpSnapshots, riskEvaluations, trustProfiles } from '@workspace/database/risk'
-import { and, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
+import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
+import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
+import type { DrizzleExecutor } from '@/app/database/drizzle-transaction.js'
 import type {
   ElNrpSnapshotRecord,
   RiskEvaluationRecord,
   RiskProfileRepositoryPort,
 } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
-import type { TrustProfileRow } from '@workspace/database/risk'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-
-const CONCURRENT_CONFLICT_SQLSTATES = new Set(['55P03', '40P01', '40001', '23505'])
-
-function extractSqlState(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined
-  }
-  const direct = (error as { code?: unknown }).code
-  if (typeof direct === 'string') {
-    return direct
-  }
-  const cause = (error as { cause?: unknown }).cause
-  if (typeof cause === 'object' && cause !== null) {
-    const causeCode = (cause as { code?: unknown }).code
-    if (typeof causeCode === 'string') {
-      return causeCode
-    }
-  }
-  return undefined
-}
-
-function mapDatabaseError(error: unknown): never {
-  if (error instanceof DomainError) {
-    throw error
-  }
-  const sqlState = extractSqlState(error)
-  if (sqlState !== undefined && CONCURRENT_CONFLICT_SQLSTATES.has(sqlState)) {
-    throw new DomainError(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
-  }
-  throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
-}
+import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
+import type { ElNrpSnapshotRow, TrustProfileRow } from '@workspace/database/risk'
 
 function toAggregate(row: TrustProfileRow): RiskProfileAggregate {
   const trustScore = TrustScore.calculate({
@@ -64,21 +37,44 @@ function toAggregate(row: TrustProfileRow): RiskProfileAggregate {
     version: row.version,
     evaluatedAt: row.evaluatedAt,
     updatedAt: row.updatedAt,
+    lastEvaluatedCycle:
+      row.lastEvaluatedCycle === null ? null : BillingCycle.parse(row.lastEvaluatedCycle),
   })
+}
+
+function toSnapshotRecord(row: ElNrpSnapshotRow): ElNrpSnapshotRecord {
+  return {
+    riskProfileId: row.riskProfileId,
+    userId: row.userId,
+    accountId: row.accountId,
+    billingCycle: row.billingCycle,
+    probabilityOfDefault: row.probabilityOfDefault,
+    exposureAtDefault: Money.fromDb(row.exposureAtDefault),
+    lossGivenDefault: row.lossGivenDefault,
+    expectedLoss: Money.fromDb(row.expectedLoss),
+    grossProfit: Money.fromDb(row.grossProfit),
+    netRiskAdjustedProfit: Money.fromDb(row.netRiskAdjustedProfit),
+    overdraftSuspended: row.overdraftSuspended,
+    evaluatedAt: row.evaluatedAt,
+  }
 }
 
 /**
  * Drizzle ORM persistence adapter for the risk bounded context (ADR 0003).
  * Imports exclusively from @workspace/database/risk to satisfy schema-ownership-risk.
+ * Methods given a TransactionContext run on the caller's open transaction.
  */
 @Injectable()
 export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
   constructor(
     @Inject(DB_TOKEN)
-    private readonly db: NodePgDatabase<Record<string, unknown>> | null,
+    private readonly db: DrizzleExecutor | null,
   ) {}
 
-  private requireDb(): NodePgDatabase<Record<string, unknown>> {
+  private executor(tx?: TransactionContext): DrizzleExecutor {
+    if (tx !== undefined) {
+      return drizzleExecutorOf(tx)
+    }
     if (!this.db) {
       throw new DomainError(ErrorCode.ERR_INTERNAL)
     }
@@ -86,7 +82,7 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
   }
 
   async findByUserId(userId: string): Promise<RiskProfileAggregate | null> {
-    const db = this.requireDb()
+    const db = this.executor()
     try {
       const [row] = await db
         .select()
@@ -96,12 +92,35 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
 
       return row ? toAggregate(row) : null
     } catch (error) {
-      mapDatabaseError(error)
+      throw toPersistenceError(error)
     }
   }
 
-  async save(profile: RiskProfileAggregate, expectedVersion?: number): Promise<void> {
-    const db = this.requireDb()
+  async findByUserIdForUpdate(
+    tx: TransactionContext,
+    userId: string,
+  ): Promise<RiskProfileAggregate | null> {
+    const db = this.executor(tx)
+    try {
+      const [row] = await db
+        .select()
+        .from(trustProfiles)
+        .where(eq(trustProfiles.userId, userId))
+        .limit(1)
+        .for('update')
+
+      return row ? toAggregate(row) : null
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async save(
+    profile: RiskProfileAggregate,
+    expectedVersion?: number,
+    tx?: TransactionContext,
+  ): Promise<void> {
+    const db = this.executor(tx)
     const payload = {
       trustScore: profile.trustScore.score,
       riskTier: profile.riskTier,
@@ -113,6 +132,7 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
       lossGivenDefault: profile.lossGivenDefault,
       consecutiveNegativeCycles: profile.consecutiveNegativeCycles,
       overdraftSuspended: profile.overdraftSuspended,
+      lastEvaluatedCycle: profile.lastEvaluatedCycle?.value ?? null,
       version: profile.version,
       evaluatedAt: profile.evaluatedAt,
       updatedAt: profile.updatedAt,
@@ -149,12 +169,12 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
           set: payload,
         })
     } catch (error) {
-      mapDatabaseError(error)
+      throw toPersistenceError(error)
     }
   }
 
   async recordEvaluation(record: RiskEvaluationRecord): Promise<void> {
-    const db = this.requireDb()
+    const db = this.executor()
     try {
       await db.insert(riskEvaluations).values({
         riskProfileId: record.riskProfileId,
@@ -171,39 +191,63 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
         evaluatedAt: record.evaluatedAt,
       })
     } catch (error) {
-      mapDatabaseError(error)
+      throw toPersistenceError(error)
     }
   }
 
-  async recordElNrpSnapshot(record: ElNrpSnapshotRecord): Promise<void> {
-    const db = this.requireDb()
-    const payload = {
-      probabilityOfDefault: record.probabilityOfDefault,
-      exposureAtDefault: record.exposureAtDefault.toDb(),
-      lossGivenDefault: record.lossGivenDefault,
-      expectedLoss: record.expectedLoss.toDb(),
-      grossProfit: record.grossProfit.toDb(),
-      netRiskAdjustedProfit: record.netRiskAdjustedProfit.toDb(),
-      overdraftSuspended: record.overdraftSuspended,
-      evaluatedAt: record.evaluatedAt,
+  async recordElNrpSnapshots(
+    tx: TransactionContext,
+    records: readonly ElNrpSnapshotRecord[],
+  ): Promise<void> {
+    if (records.length === 0) {
+      return
     }
-
+    const db = this.executor(tx)
     try {
-      await db
-        .insert(elNrpSnapshots)
-        .values({
+      // Plain INSERT (no upsert): the per-cycle no-op makes a second row for the same
+      // (account, cycle) a bug, and uq_el_nrp_snapshots_account_cycle must surface it.
+      await db.insert(elNrpSnapshots).values(
+        records.map((record) => ({
           riskProfileId: record.riskProfileId,
           userId: record.userId,
           accountId: record.accountId,
           billingCycle: record.billingCycle,
-          ...payload,
-        })
-        .onConflictDoUpdate({
-          target: [elNrpSnapshots.accountId, elNrpSnapshots.billingCycle],
-          set: payload,
-        })
+          probabilityOfDefault: record.probabilityOfDefault,
+          exposureAtDefault: record.exposureAtDefault.toDb(),
+          lossGivenDefault: record.lossGivenDefault,
+          expectedLoss: record.expectedLoss.toDb(),
+          grossProfit: record.grossProfit.toDb(),
+          netRiskAdjustedProfit: record.netRiskAdjustedProfit.toDb(),
+          overdraftSuspended: record.overdraftSuspended,
+          evaluatedAt: record.evaluatedAt,
+        })),
+      )
     } catch (error) {
-      mapDatabaseError(error)
+      throw toPersistenceError(error)
+    }
+  }
+
+  async findElNrpSnapshots(
+    tx: TransactionContext,
+    riskProfileId: string,
+    billingCycle: string,
+  ): Promise<readonly ElNrpSnapshotRecord[]> {
+    const db = this.executor(tx)
+    try {
+      const rows = await db
+        .select()
+        .from(elNrpSnapshots)
+        .where(
+          and(
+            eq(elNrpSnapshots.riskProfileId, riskProfileId),
+            eq(elNrpSnapshots.billingCycle, billingCycle),
+          ),
+        )
+        .orderBy(asc(elNrpSnapshots.accountId))
+
+      return rows.map((row) => toSnapshotRecord(row))
+    } catch (error) {
+      throw toPersistenceError(error)
     }
   }
 }

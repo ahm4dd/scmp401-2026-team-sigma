@@ -17,6 +17,7 @@ import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
+import type { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import type { TrustScoreComponentsInput } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
 
@@ -38,6 +39,8 @@ export interface ReconstituteRiskProfileProps {
   readonly version: number
   readonly evaluatedAt: Date
   readonly updatedAt: Date
+  /** Last billing cycle folded into the NRP streak; `null`/omitted = never evaluated. */
+  readonly lastEvaluatedCycle?: BillingCycle | null
 }
 
 export interface AccountEligibilityInput {
@@ -56,21 +59,45 @@ export interface AccountEligibilityOutcome {
   readonly overdraftSuspended: boolean
 }
 
-export interface BillingCycleEvaluationInput {
+/** One of the customer's accounts as it stood at the close of the billing cycle (SR-2.4). */
+export interface AccountExposureInput {
+  readonly accountId: string
   readonly balance: Money
   readonly pendingUnsettledDebits: Money
+  /** GP the account generated over the cycle (overdraft interest/fees, payment fees, spread). */
   readonly grossProfit: Money
-  readonly evaluatedAt: Date
-  readonly accountId?: string
-  readonly billingCycle?: string
 }
 
-export interface BillingCycleEvaluationOutcome {
+export interface BillingCycleEvaluationInput {
+  readonly billingCycle: BillingCycle
+  /** Every account the customer holds; EAD and GP are summed across them. Must be non-empty. */
+  readonly accounts: readonly AccountExposureInput[]
+  readonly evaluatedAt: Date
+}
+
+export interface AccountCycleMetrics {
+  readonly accountId: string
   readonly metrics: RiskMetrics
+}
+
+/** The cycle is not after the last evaluated one: nothing changed (idempotent no-op). */
+export interface BillingCycleAlreadyEvaluated {
+  readonly status: 'ALREADY_EVALUATED'
+  readonly lastEvaluatedCycle: BillingCycle
+}
+
+export interface BillingCycleEvaluated {
+  readonly status: 'EVALUATED'
+  /** Per-customer EL/NRP that drives the suspension decision. */
+  readonly customerMetrics: RiskMetrics
+  /** Per-account breakdown (same PD) persisted as EL/NRP snapshot rows. */
+  readonly accountMetrics: readonly AccountCycleMetrics[]
   readonly consecutiveNegativeCycles: number
   readonly overdraftSuspended: boolean
   readonly newlySuspended: boolean
 }
+
+export type BillingCycleEvaluationOutcome = BillingCycleAlreadyEvaluated | BillingCycleEvaluated
 
 export interface AmlThresholdCheckResult {
   readonly amlFlagged: boolean
@@ -80,6 +107,29 @@ export interface AmlThresholdCheckResult {
 function assertNonEmptyId(value: string, label: string): void {
   if (value.trim().length === 0) {
     throw new RangeError(`${label} must be a non-empty identifier.`)
+  }
+}
+
+/**
+ * Fails closed on an empty or duplicated account list: silently evaluating "no accounts" would
+ * yield NRP = 0 and reset a negative streak, and a duplicate would double-count exposure.
+ */
+function assertDistinctAccounts(accounts: readonly AccountExposureInput[]): void {
+  if (accounts.length === 0) {
+    throw new DomainError(
+      ErrorCode.ERR_VALIDATION_FAILED,
+      'Billing-cycle evaluation requires at least one customer account.',
+    )
+  }
+  const seen = new Set<string>()
+  for (const { accountId } of accounts) {
+    if (accountId.trim().length === 0 || seen.has(accountId)) {
+      throw new DomainError(
+        ErrorCode.ERR_VALIDATION_FAILED,
+        'Billing-cycle accounts must have distinct, non-empty account IDs.',
+      )
+    }
+    seen.add(accountId)
   }
 }
 
@@ -96,6 +146,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   #version: number
   #evaluatedAt: Date
   #updatedAt: Date
+  #lastEvaluatedCycle: BillingCycle | null
 
   private constructor(props: ReconstituteRiskProfileProps) {
     super()
@@ -116,6 +167,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     this.#version = props.version
     this.#evaluatedAt = props.evaluatedAt
     this.#updatedAt = props.updatedAt
+    this.#lastEvaluatedCycle = props.lastEvaluatedCycle ?? null
   }
 
   static create(props: CreateRiskProfileProps): RiskProfileAggregate {
@@ -201,6 +253,10 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     return this.#updatedAt
   }
 
+  get lastEvaluatedCycle(): BillingCycle | null {
+    return this.#lastEvaluatedCycle
+  }
+
   /**
    * Evaluates risk eligibility and assigns account limits for account opening (UC-02, SR-2.1..2.3, DR-3).
    */
@@ -249,24 +305,47 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   }
 
   /**
-   * Evaluates one UTC calendar-month billing cycle's EL and NRP (SR-2.4).
+   * Evaluates one customer for one UTC calendar-month billing cycle (SR-2.4, frozen policy #7).
    *
-   * Two consecutive negative-NRP cycles suspend overdraft privileges (L_max -> 0) and emit
-   * OverdraftSuspendedEvent. A subsequent non-negative cycle resets the negative streak to 0,
-   * while lifting overdraftSuspended requires explicit staff compliance review rather than
-   * silent automatic unsuspension.
+   * - EL/NRP are per customer: EAD and GP are summed across all of the customer's accounts.
+   * - Idempotent per cycle: a cycle that is not after `lastEvaluatedCycle` is a no-op
+   *   (`ALREADY_EVALUATED`); state, version and events are untouched.
+   * - Streak semantics for NRP < 0: if this cycle is exactly the month after the last evaluated
+   *   one, the streak grows by 1; otherwise (first evaluation ever, or a gap of one or more
+   *   unevaluated months) it restarts at 1, because the months are not consecutive.
+   *   NRP >= 0 resets the streak to 0.
+   * - A streak of 2 suspends overdraft privileges (L_max -> 0) once and emits
+   *   OverdraftSuspendedEvent. Lifting a suspension requires staff compliance review, never a
+   *   silent automatic unsuspension.
    */
   evaluateBillingCycle(input: BillingCycleEvaluationInput): BillingCycleEvaluationOutcome {
-    const metrics = RiskMetrics.calculate({
-      riskTier: this.#trustScore.tier,
-      balance: input.balance,
-      pendingUnsettledDebits: input.pendingUnsettledDebits,
-      grossProfit: input.grossProfit,
-    })
+    assertDistinctAccounts(input.accounts)
+
+    const previousCycle = this.#lastEvaluatedCycle
+    if (previousCycle !== null && !input.billingCycle.isAfter(previousCycle)) {
+      return { status: 'ALREADY_EVALUATED', lastEvaluatedCycle: previousCycle }
+    }
+
+    const riskTier = this.#trustScore.tier
+    const accountMetrics = input.accounts.map((account) => ({
+      accountId: account.accountId,
+      metrics: RiskMetrics.calculate({
+        riskTier,
+        balance: account.balance,
+        pendingUnsettledDebits: account.pendingUnsettledDebits,
+        grossProfit: account.grossProfit,
+      }),
+    }))
+    const customerMetrics = RiskMetrics.forCustomer(
+      riskTier,
+      accountMetrics.map((account) => account.metrics),
+    )
 
     let newlySuspended = false
-    if (metrics.isNegativeNrp()) {
-      this.#consecutiveNegativeCycles += 1
+    if (customerMetrics.isNegativeNrp()) {
+      const continuesStreak =
+        previousCycle !== null && input.billingCycle.isImmediatelyAfter(previousCycle)
+      this.#consecutiveNegativeCycles = continuesStreak ? this.#consecutiveNegativeCycles + 1 : 1
       if (
         this.#consecutiveNegativeCycles >= NEGATIVE_NRP_SUSPENSION_CYCLES &&
         !this.#overdraftSuspended
@@ -277,10 +356,9 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
           new OverdraftSuspendedEvent({
             riskProfileId: this.#id,
             userId: this.#userId,
-            accountId: input.accountId,
-            billingCycle: input.billingCycle,
+            billingCycle: input.billingCycle.value,
             consecutiveNegativeCycles: this.#consecutiveNegativeCycles,
-            netRiskAdjustedProfit: metrics.netRiskAdjustedProfit,
+            netRiskAdjustedProfit: customerMetrics.netRiskAdjustedProfit,
             evaluatedAt: input.evaluatedAt,
           }),
         )
@@ -289,6 +367,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
       this.#consecutiveNegativeCycles = 0
     }
 
+    this.#lastEvaluatedCycle = input.billingCycle
     this.#version += 1
     this.#evaluatedAt = input.evaluatedAt
     this.#updatedAt = input.evaluatedAt
@@ -305,7 +384,9 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
     )
 
     return {
-      metrics,
+      status: 'EVALUATED',
+      customerMetrics,
+      accountMetrics,
       consecutiveNegativeCycles: this.#consecutiveNegativeCycles,
       overdraftSuspended: this.#overdraftSuspended,
       newlySuspended,

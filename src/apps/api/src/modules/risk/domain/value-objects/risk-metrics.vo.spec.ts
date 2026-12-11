@@ -135,4 +135,87 @@ describe('risk metrics value object (SR-2.4, DR-1, ADR 0006)', () => {
       }),
     ).toThrowError(RangeError)
   })
+
+  describe('per-customer aggregation (SR-2.4: EL/NRP per customer, not per account)', () => {
+    it('sums EAD and GP across accounts without netting positive balances against overdrafts', () => {
+      // MEDIUM PD 0.10: current -300 (EAD 300, GP 4), savings +1000 (EAD 0, GP 2), pending 20
+      const current = RiskMetrics.calculate({
+        riskTier: RiskTier.MEDIUM,
+        balance: Money.fromDb('-300.0000'),
+        pendingUnsettledDebits: Money.zero(),
+        grossProfit: Money.fromDb('4.0000'),
+      })
+      const savings = RiskMetrics.calculate({
+        riskTier: RiskTier.MEDIUM,
+        balance: Money.fromDb('1000.0000'),
+        pendingUnsettledDebits: Money.zero(),
+        grossProfit: Money.fromDb('2.0000'),
+      })
+      const pending = RiskMetrics.calculate({
+        riskTier: RiskTier.MEDIUM,
+        balance: Money.fromDb('50.0000'),
+        pendingUnsettledDebits: Money.fromDb('20.0000'),
+        grossProfit: Money.zero(),
+      })
+
+      const customer = RiskMetrics.forCustomer(RiskTier.MEDIUM, [current, savings, pending])
+
+      // EAD = 300 + 0 + 20 = 320; EL = 0.10 * 320 * 0.75 = 24; GP = 6; NRP = -18
+      expect(customer.ead.toDb()).toBe('320.0000')
+      expect(customer.pd).toBe('0.1000')
+      expect(customer.lgd).toBe('0.7500')
+      expect(customer.expectedLoss.toDb()).toBe('24.0000')
+      expect(customer.grossProfit.toDb()).toBe('6.0000')
+      expect(customer.netRiskAdjustedProfit.toDb()).toBe('-18.0000')
+      expect(customer.isNegativeNrp()).toBe(true)
+    })
+
+    it('rounds customer EL once on the summed EAD (banker rounding, ADR 0006)', () => {
+      // LOW PD 0.02: two accounts with EAD 0.0100 each. Per-account EL 0.00015 -> 0.0002 each
+      // (sum 0.0004), but customer EL = 0.02 * 0.0200 * 0.75 = 0.0003 exactly.
+      const part = RiskMetrics.calculate({
+        riskTier: RiskTier.LOW,
+        balance: Money.fromDb('-0.0100'),
+        pendingUnsettledDebits: Money.zero(),
+        grossProfit: Money.zero(),
+      })
+      expect(part.expectedLoss.toDb()).toBe('0.0002')
+
+      const customer = RiskMetrics.forCustomer(RiskTier.LOW, [part, part])
+      expect(customer.expectedLoss.toDb()).toBe('0.0003')
+      expect(customer.netRiskAdjustedProfit.toDb()).toBe('-0.0003')
+    })
+
+    it('rebuilds identical customer metrics from stored per-account exposures', () => {
+      const original = RiskMetrics.forCustomer(RiskTier.HIGH, [
+        RiskMetrics.calculate({
+          riskTier: RiskTier.HIGH,
+          balance: Money.fromDb('-80.0000'),
+          pendingUnsettledDebits: Money.fromDb('20.0000'),
+          grossProfit: Money.fromDb('3.0000'),
+        }),
+      ])
+
+      const rebuilt = RiskMetrics.fromExposure({
+        probabilityOfDefault: '0.2500',
+        exposureAtDefault: Money.fromDb('100.0000'),
+        grossProfit: Money.fromDb('3.0000'),
+      })
+
+      expect(rebuilt.ead.toDb()).toBe(original.ead.toDb())
+      expect(rebuilt.expectedLoss.toDb()).toBe('18.7500')
+      expect(rebuilt.expectedLoss.toDb()).toBe(original.expectedLoss.toDb())
+      expect(rebuilt.netRiskAdjustedProfit.toDb()).toBe('-15.7500')
+    })
+
+    it('rejects a negative stored exposure', () => {
+      expect(() =>
+        RiskMetrics.fromExposure({
+          probabilityOfDefault: '0.0200',
+          exposureAtDefault: Money.fromDb('-1.0000'),
+          grossProfit: Money.zero(),
+        }),
+      ).toThrowError(RangeError)
+    })
+  })
 })

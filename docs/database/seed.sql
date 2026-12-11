@@ -222,7 +222,8 @@ INSERT INTO "risk_schema"."trust_profiles" (
   "consecutive_negative_cycles",
   "overdraft_suspended",
   "version",
-  "evaluated_at"
+  "evaluated_at",
+  "last_evaluated_cycle"
 )
 VALUES
   (
@@ -239,7 +240,8 @@ VALUES
     0,
     false,
     1,
-    '2026-12-01T00:00:00.000Z'
+    '2026-12-01T00:00:00.000Z',
+    '2026-12'
   ),
   (
     'b2222222-2222-4222-8222-222222222222',
@@ -255,7 +257,8 @@ VALUES
     0,
     false,
     1,
-    '2026-12-01T00:00:00.000Z'
+    '2026-12-01T00:00:00.000Z',
+    '2026-12'
   )
 ON CONFLICT ("risk_profile_id") DO NOTHING;
 

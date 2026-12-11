@@ -9,7 +9,7 @@
 --     0007 (Locking), 0012 (Double-Entry Ledger & GL Accounts)
 --   - Frozen Contract: docs/ui-ux/api_contract.md §6
 --   - Physical ERD: docs/database/erd-physical.drawio
---   - Drizzle Migrations: src/packages/database/drizzle/0000..0005
+--   - Drizzle Migrations: src/packages/database/drizzle/0000..0009
 --
 -- Design Properties:
 --   - Repeatable execution against an existing database (no CREATE DATABASE).
@@ -270,6 +270,7 @@ CREATE TABLE IF NOT EXISTS "risk_schema"."trust_profiles" (
   "version" integer DEFAULT 1 NOT NULL,
   "evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "last_evaluated_cycle" char(7),
   CONSTRAINT "uq_trust_profiles_user_id" UNIQUE ("user_id"),
   CONSTRAINT "chk_trust_profiles_trust_score_range" CHECK ("trust_score" BETWEEN 0 AND 100),
   CONSTRAINT "chk_trust_profiles_kyc_score_range" CHECK ("kyc_score" BETWEEN 0 AND 40),
@@ -279,7 +280,8 @@ CREATE TABLE IF NOT EXISTS "risk_schema"."trust_profiles" (
   CONSTRAINT "chk_trust_profiles_pd_valid" CHECK ("probability_of_default" IN (0.0200, 0.1000, 0.2500, 0.5000)),
   CONSTRAINT "chk_trust_profiles_lgd_fixed" CHECK ("loss_given_default" = 0.7500),
   CONSTRAINT "chk_trust_profiles_negative_cycles_non_negative" CHECK ("consecutive_negative_cycles" >= 0),
-  CONSTRAINT "chk_trust_profiles_version_positive" CHECK ("version" >= 1)
+  CONSTRAINT "chk_trust_profiles_version_positive" CHECK ("version" >= 1),
+  CONSTRAINT "chk_trust_profiles_last_evaluated_cycle_format" CHECK ("last_evaluated_cycle" IS NULL OR "last_evaluated_cycle" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
 );
 
 CREATE TABLE IF NOT EXISTS "risk_schema"."risk_evaluations" (
@@ -1244,6 +1246,7 @@ GRANT UPDATE (
   "loss_given_default",
   "consecutive_negative_cycles",
   "overdraft_suspended",
+  "last_evaluated_cycle",
   "version",
   "evaluated_at",
   "updated_at"
