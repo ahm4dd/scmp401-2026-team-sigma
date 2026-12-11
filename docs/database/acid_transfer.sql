@@ -19,6 +19,13 @@
 --   psql "postgres://sigma_app_login:local-dev-app-password@localhost:5432/sigma_bank" \
 --     -v ON_ERROR_STOP=1 -f docs/database/acid_transfer.sql
 --
+-- Persistence Note:
+--   Because `journal_entries` and `outbox_events` are append-only (ADR 0003),
+--   each execution permanently leaves 2 `SIGMA-D*` demo accounts under Alice
+--   and Bob plus 1 `PENDING` `outbox_events` row (visible to `/accounts/me`,
+--   reporting views, and the S3-23 outbox worker). Run against a disposable DB
+--   or reset and re-seed `sigma_bank` afterward.
+--
 -- Design Notes:
 --   - Section 1 documents the canonical parameterized SQL sequence executed by
 --     the Core Banking Backend (`UnitOfWork` in `accounts`).
@@ -40,15 +47,19 @@
 --   :amount                 = 150.0000::numeric(19, 4)
 --   :idempotency_key        = '<uuid-v4>'::uuid
 --   :request_hash           = '<sha256(method || "\n" || path || "\n" || rfc8785(body))>'
---   :step_up_mfa_verified   = false (must be true when amount > 2500.0000)
---   :reference_note         = 'Rent share'
---   :request_id             = 'req_01JFD...'
+--   :step_up_mfa_verified         = false (must be true when amount > 2500.0000)
+--   :recovery_cooldown_until      = NULL::timestamptz (supplied by `auth` port; ADR 0003 forbids reading auth_schema from `accounts`)
+--   :risk_profile_overdraft_limit = 500.0000::numeric(19, 4) (supplied by `risk` port; 0.0000 if overdraft_suspended per ADR 0005 #69)
+--   :reference_note               = 'Rent share'
+--   :request_id                   = 'req_01JFD...'
 --
 -- Step 0 (Pre-transaction application checks — ADR 0007, Rule 03):
 --   - Reject source_account_id = destination_account_id -> 422 ERR_SELF_TRANSFER_NOT_ALLOWED.
 --   - Validate amount > 0 with at most 2 decimal places   -> 422 ERR_INVALID_AMOUNT.
 --   - Validate X-Idempotency-Key UUID v4 & replay lookup -> 400 ERR_IDEMPOTENCY_KEY_INVALID
 --     or replay stored row / 409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH (ADR 0004).
+--   - Read `:recovery_cooldown_until` via `auth` port and `:risk_profile_overdraft_limit`
+--     via `risk` port before opening the `accounts` transaction (ADR 0003, ADR 0005 #69).
 --
 -- Step 1–10 (Single READ COMMITTED transaction owned by `accounts`):
 /*
@@ -56,6 +67,12 @@ BEGIN ISOLATION LEVEL READ COMMITTED;
 
 -- Fail fast on lock contention rather than hanging workers (SQLSTATE 55P03 -> 409 ERR_CONCURRENT_TX_CONFLICT)
 SET LOCAL lock_timeout = '2000ms';
+
+-- When SR-1.4 24 h MFA-recovery cooldown is active (:recovery_cooldown_until > now()),
+-- serialize concurrent outbound transfers/payments across ALL accounts owned by :actor_user_id
+-- BEFORE locking account rows. This enforces a strict lock hierarchy (advisory -> accounts ASC)
+-- and prevents READ COMMITTED multi-account write-skew exceeding $200.00/day:
+--   SELECT pg_advisory_xact_lock(hashtextextended('sr14_cooldown:' || :actor_user_id::text, 0));
 
 -- Deterministic ascending UUID lock acquisition prevents A->B / B->A deadlocks (SR-3.4, ADR 0007)
 SELECT
@@ -78,17 +95,22 @@ FOR UPDATE;
 --   3. Destination exists & a_dst.status = 'ACTIVE'            (else ROLLBACK -> 422 ERR_INVALID_DESTINATION_ACCOUNT)
 --   4. If :amount > 2500.0000 AND NOT :step_up_mfa_verified    (else ROLLBACK -> 403 ERR_STEP_UP_MFA_REQUIRED)
 --   5. Recovery cooldown check (SR-1.4, api_contract.md §8 #10): if
---      u.recovery_cooldown_until > now(), sum today's UTC completed/pending
+--      :recovery_cooldown_until IS NOT NULL AND :recovery_cooldown_until > now()
+--      (serialized by the per-user advisory lock above), sum today's UTC completed/pending
 --      outbound TRANSFER + PAYMENT across ALL accounts owned by :actor_user_id
 --      (JOIN accounts_schema.accounts) + :amount <= 200.0000
 --                                                              (else ROLLBACK -> 422 ERR_RECOVERY_COOLDOWN_LIMIT)
 --   6. Daily transfer cap check (SR-3.4, UTC calendar day):
 --      sum today's UTC completed TRANSFER debits from source + :amount <= 5000.0000
 --                                                              (else ROLLBACK -> 422 ERR_DAILY_LIMIT_EXCEEDED)
---   7. Effective available funds check (SR-2.2, SR-2.3, SR-3.5):
---      Subtract any active PENDING_SETTLEMENT payment_holds on source, then enforce:
---      new_effective_balance >= CASE WHEN a_src.account_type = 'SAVINGS' THEN a_src.min_balance_floor ELSE -a_src.overdraft_limit END
---                                                              (else ROLLBACK -> 422 ERR_INSUFFICIENT_FUNDS)
+--   7. Effective available funds check (SR-2.2, SR-2.3, SR-3.5, ADR 0005 #69):
+--      Cap Current overdraft by LEAST(a_src."overdraft_limit", :risk_profile_overdraft_limit)
+--      so overdraft suspension applies immediately even before async outbox consumption;
+--      subtract active PENDING_SETTLEMENT payment_holds on source, then enforce:
+--      new_effective_balance >= CASE
+--        WHEN a_src.account_type = 'SAVINGS' THEN a_src.min_balance_floor
+--        ELSE -LEAST(a_src.overdraft_limit, :risk_profile_overdraft_limit)
+--      END                                                     (else ROLLBACK -> 422 ERR_INSUFFICIENT_FUNDS)
 
 -- Update source and destination balances and bump optimistic lock versions
 UPDATE "accounts_schema"."accounts"
@@ -290,18 +312,27 @@ DECLARE
   v_row            record;
   v_src            record;
   v_dst            record;
-  v_src_found      boolean := false;
-  v_dst_found      boolean := false;
-  v_cooldown_until timestamptz;
-  v_pending_holds  numeric(19, 4);
-  v_daily_total    numeric(19, 4);
-  v_cooldown_total numeric(19, 4);
-  v_src_floor      numeric(19, 4);
-  v_src_after      numeric(19, 4);
-  v_dst_after      numeric(19, 4);
+  v_src_found          boolean := false;
+  v_dst_found          boolean := false;
+  -- Supplied by `auth` and `risk` ports prior to entering `accounts` UnitOfWork (ADR 0003, ADR 0005 #69)
+  v_cooldown_until     timestamptz := NULL;
+  v_risk_overdraft_cap numeric(19, 4) := 500.0000;
+  v_effective_overdraft numeric(19, 4);
+  v_pending_holds      numeric(19, 4);
+  v_daily_total        numeric(19, 4);
+  v_cooldown_total     numeric(19, 4);
+  v_src_floor          numeric(19, 4);
+  v_src_after          numeric(19, 4);
+  v_dst_after          numeric(19, 4);
 BEGIN
   IF v_src_id = v_dst_id THEN
     RAISE EXCEPTION 'ERR_SELF_TRANSFER_NOT_ALLOWED';
+  END IF;
+
+  -- Serialize multi-account SR-1.4 cooldown checks BEFORE locking account rows
+  -- (strict lock order: advisory(user) -> accounts ASC; prevents READ COMMITTED write skew)
+  IF v_cooldown_until IS NOT NULL AND v_cooldown_until > now() THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('sr14_cooldown:' || v_actor_id::text, 0));
   END IF;
 
   -- Lock accounts in deterministic ascending UUID order (SR-3.4, ADR 0007)
@@ -357,12 +388,9 @@ BEGIN
     RAISE EXCEPTION 'ERR_DAILY_LIMIT_EXCEEDED';
   END IF;
 
-  -- 24 h $200/day user-wide outbound cap after MFA recovery (SR-1.4, api_contract.md §8 #10)
-  SELECT u."recovery_cooldown_until"
-  INTO v_cooldown_until
-  FROM "auth_schema"."users" u
-  WHERE u."user_id" = v_actor_id;
-
+  -- 24 h $200/day user-wide outbound cap after MFA recovery (SR-1.4, api_contract.md §8 #10).
+  -- Uses v_cooldown_until passed from `auth` port (ADR 0003: `accounts` never queries auth_schema)
+  -- and is serialized across all user accounts by the per-user advisory lock acquired above.
   IF v_cooldown_until IS NOT NULL AND v_cooldown_until > now() THEN
     SELECT COALESCE(SUM(lt."amount" + lt."fee_amount"), 0.0000)
     INTO v_cooldown_total
@@ -379,15 +407,16 @@ BEGIN
     END IF;
   END IF;
 
-  -- Pending payment holds + overdraft/floor validation (SR-2.2, SR-2.3, SR-3.5)
+  -- Pending payment holds + effective overdraft/floor validation (SR-2.2, SR-2.3, SR-3.5, ADR 0005 #69)
   SELECT COALESCE(SUM(ph."amount" + ph."fee_amount"), 0.0000)
   INTO v_pending_holds
   FROM "ledger_schema"."payment_holds" ph
   WHERE ph."source_account_id" = v_src_id
     AND ph."status" = 'PENDING_SETTLEMENT';
 
+  v_effective_overdraft := LEAST(v_src."overdraft_limit", v_risk_overdraft_cap);
   v_src_floor := "accounts_schema"."fn_account_floor"(
-    v_src."account_type", v_src."status", v_src."overdraft_limit", v_src."min_balance_floor"
+    v_src."account_type", v_src."status", v_effective_overdraft, v_src."min_balance_floor"
   );
 
   IF (v_src."balance" - v_pending_holds - v_amount) < v_src_floor THEN
@@ -428,7 +457,8 @@ BEGIN
       convert_to(
         'POST' || E'\n' || '/api/v1/transfers' || E'\n' ||
         format(
-          '{"amount":"150.00","fromAccountId":"%s","referenceNote":"S3-12 happy-path transfer","toAccountId":"%s"}',
+          '{"amount":"%s","fromAccountId":"%s","referenceNote":"S3-12 happy-path transfer","toAccountId":"%s"}',
+          to_char(v_amount, 'FM999999999999990.00'),
           v_src_id,
           v_dst_id
         ),
@@ -479,7 +509,7 @@ BEGIN
         'action', 'transfer.completed',
         'resourceType', 'transfer',
         'resourceId', v_tx_id,
-        'amount', '150.0000',
+        'amount', v_amount::text,
         'outcome', 'SUCCESS',
         'reasonCode', NULL,
         'requestId', 'req_s3_12_happy_001',
@@ -489,7 +519,7 @@ BEGIN
         'transactionId', v_tx_id,
         'fromAccountId', v_src_id,
         'toAccountId', v_dst_id,
-        'amount', '150.0000'
+        'amount', v_amount::text
       )
     ),
     'PENDING',
@@ -548,6 +578,70 @@ FROM "ledger_schema"."ledger_transactions" lt
 JOIN "ledger_schema"."journal_entries" je ON je."transaction_id" = lt."transaction_id"
 WHERE lt."transaction_id" = current_setting('sigma.demo_tx_id')::uuid
 GROUP BY lt."transaction_id", lt."transaction_type", lt."status", lt."amount", lt."idempotency_key";
+
+-- Executable post-commit assertions for Scenario 1 (fails script on any drift)
+DO $$
+DECLARE
+  v_src_id         uuid := current_setting('sigma.demo_src_id')::uuid;
+  v_dst_id         uuid := current_setting('sigma.demo_dst_id')::uuid;
+  v_tx_id          uuid := current_setting('sigma.demo_tx_id')::uuid;
+  v_src_bal        numeric(19, 4);
+  v_src_ver        integer;
+  v_dst_bal        numeric(19, 4);
+  v_dst_ver        integer;
+  v_zero_sum_delta numeric(19, 4);
+  v_idem_count     integer;
+  v_outbox_count   integer;
+BEGIN
+  SELECT a."balance", a."version" INTO STRICT v_src_bal, v_src_ver
+  FROM "accounts_schema"."accounts" a WHERE a."account_id" = v_src_id;
+
+  SELECT a."balance", a."version" INTO STRICT v_dst_bal, v_dst_ver
+  FROM "accounts_schema"."accounts" a WHERE a."account_id" = v_dst_id;
+
+  IF v_src_bal <> 1100.0000 OR v_src_ver <> 3 THEN
+    RAISE EXCEPTION 'Post-commit assertion failed on src: balance=% version=% (expected 1100.0000, v3)', v_src_bal, v_src_ver;
+  END IF;
+  IF v_dst_bal <> 650.0000 OR v_dst_ver <> 3 THEN
+    RAISE EXCEPTION 'Post-commit assertion failed on dst: balance=% version=% (expected 650.0000, v3)', v_dst_bal, v_dst_ver;
+  END IF;
+
+  SELECT (SUM(je."amount") FILTER (WHERE je."side" = 'DEBIT')
+        - SUM(je."amount") FILTER (WHERE je."side" = 'CREDIT'))
+  INTO STRICT v_zero_sum_delta
+  FROM "ledger_schema"."journal_entries" je
+  WHERE je."transaction_id" = v_tx_id;
+
+  IF v_zero_sum_delta <> 0.0000 THEN
+    RAISE EXCEPTION 'DR-2 zero-sum assertion failed: delta=%', v_zero_sum_delta;
+  END IF;
+
+  SELECT COUNT(*) INTO v_idem_count
+  FROM "ledger_schema"."idempotency_keys" ik
+  WHERE ik."response_body"->>'fromAccountId' IN (v_src_id::text, v_dst_id::text);
+
+  IF v_idem_count <> 1 THEN
+    RAISE EXCEPTION 'Idempotency assertion failed: count=% (expected 1)', v_idem_count;
+  END IF;
+
+  SELECT COUNT(*) INTO v_outbox_count
+  FROM "audit_schema"."outbox_events" oe
+  WHERE (
+      oe."payload"->'audit'->>'accountId' IN (v_src_id::text, v_dst_id::text)
+      OR oe."aggregate_id" IN (v_src_id, v_dst_id, v_tx_id)
+    )
+    AND oe."status" = 'PENDING'
+    AND oe."payload"->>'schemaVersion' = '1'
+    AND oe."payload" ? 'audit'
+    AND oe."payload" ? 'data';
+
+  IF v_outbox_count <> 1 THEN
+    RAISE EXCEPTION 'Outbox assertion failed: count=% (expected 1 valid ADR 0005 row)', v_outbox_count;
+  END IF;
+
+  RAISE NOTICE 'PASS Post-Commit Assertions: src=1100.0000 (v3), dst=650.0000 (v3), zero_sum_delta=0.0000, idem=1, outbox=1';
+END
+$$;
 
 -- -----------------------------------------------------------------------------
 -- Scenario 2: Self-Transfer Rejection (ERR_SELF_TRANSFER_NOT_ALLOWED)
@@ -675,6 +769,9 @@ BEGIN
   IF (v_src_row."balance" - v_attempt) < v_floor THEN
     RAISE NOTICE 'App floor guard caught breach: balance=% - attempt=% = % < floor=% -> 422 ERR_INSUFFICIENT_FUNDS',
       v_src_row."balance", v_attempt, (v_src_row."balance" - v_attempt), v_floor;
+  ELSE
+    RAISE EXCEPTION 'Expected Current overdraft floor breach (balance=%, attempt=%, floor=%)',
+      v_src_row."balance", v_attempt, v_floor;
   END IF;
 
   -- Prove the PostgreSQL BEFORE UPDATE trigger backstop also blocks the debit
@@ -689,6 +786,10 @@ BEGIN
       GET STACKED DIAGNOSTICS
         v_sqlstate = RETURNED_SQLSTATE,
         v_constraint = CONSTRAINT_NAME;
+      IF v_constraint IS DISTINCT FROM 'trg_accounts_debit_within_floor' THEN
+        RAISE EXCEPTION 'Expected constraint trg_accounts_debit_within_floor, got % (SQLSTATE %)',
+          v_constraint, v_sqlstate;
+      END IF;
       RAISE NOTICE 'PASS Scenario 5: DB backstop triggered SQLSTATE=% CONSTRAINT=% (executing top-level ROLLBACK)',
         v_sqlstate, v_constraint;
   END;
@@ -767,6 +868,9 @@ BEGIN
   IF (v_sav_row."balance" - v_attempt) < v_floor THEN
     RAISE NOTICE 'App Savings floor guard caught breach: balance=% - attempt=% = % < B_min=% -> 422 ERR_INSUFFICIENT_FUNDS',
       v_sav_row."balance", v_attempt, (v_sav_row."balance" - v_attempt), v_floor;
+  ELSE
+    RAISE EXCEPTION 'Expected Savings B_min floor breach (balance=%, attempt=%, floor=%)',
+      v_sav_row."balance", v_attempt, v_floor;
   END IF;
 
   BEGIN
@@ -780,6 +884,10 @@ BEGIN
       GET STACKED DIAGNOSTICS
         v_sqlstate = RETURNED_SQLSTATE,
         v_constraint = CONSTRAINT_NAME;
+      IF v_constraint IS DISTINCT FROM 'trg_accounts_debit_within_floor' THEN
+        RAISE EXCEPTION 'Expected constraint trg_accounts_debit_within_floor, got % (SQLSTATE %)',
+          v_constraint, v_sqlstate;
+      END IF;
       RAISE NOTICE 'PASS Scenario 7: Savings DB backstop triggered SQLSTATE=% CONSTRAINT=% (executing top-level ROLLBACK)',
         v_sqlstate, v_constraint;
   END;
@@ -799,13 +907,80 @@ SELECT
   (SELECT COUNT(*) FROM "ledger_schema"."journal_entries" je
    WHERE je."account_id" = a."account_id") AS "journal_legs",
   (SELECT COUNT(*) FROM "audit_schema"."outbox_events" oe
-   WHERE oe."aggregate_id" = current_setting('sigma.demo_tx_id')::uuid) AS "outbox_count"
+   WHERE oe."payload"->'audit'->>'accountId' IN (
+     current_setting('sigma.demo_src_id'),
+     current_setting('sigma.demo_dst_id')
+   )
+   OR oe."aggregate_id" IN (
+     current_setting('sigma.demo_src_id')::uuid,
+     current_setting('sigma.demo_dst_id')::uuid,
+     current_setting('sigma.demo_tx_id')::uuid
+   )) AS "demo_outbox_count"
 FROM "accounts_schema"."accounts" a
 WHERE a."account_id" IN (
   current_setting('sigma.demo_src_id')::uuid,
   current_setting('sigma.demo_dst_id')::uuid
 )
 ORDER BY a."account_id" ASC;
+
+-- Executable post-rollback assertions (fails script if Scenarios 2–7 leaked any row or mutation)
+DO $$
+DECLARE
+  v_src_id       uuid := current_setting('sigma.demo_src_id')::uuid;
+  v_dst_id       uuid := current_setting('sigma.demo_dst_id')::uuid;
+  v_tx_id        uuid := current_setting('sigma.demo_tx_id')::uuid;
+  v_src_bal      numeric(19, 4);
+  v_src_ver      integer;
+  v_dst_bal      numeric(19, 4);
+  v_dst_ver      integer;
+  v_src_tx_cnt   integer;
+  v_dst_tx_cnt   integer;
+  v_src_leg_cnt  integer;
+  v_dst_leg_cnt  integer;
+  v_idem_cnt     integer;
+  v_outbox_cnt   integer;
+BEGIN
+  SELECT a."balance", a."version" INTO STRICT v_src_bal, v_src_ver
+  FROM "accounts_schema"."accounts" a WHERE a."account_id" = v_src_id;
+
+  SELECT a."balance", a."version" INTO STRICT v_dst_bal, v_dst_ver
+  FROM "accounts_schema"."accounts" a WHERE a."account_id" = v_dst_id;
+
+  SELECT COUNT(*) INTO v_src_tx_cnt FROM "ledger_schema"."ledger_transactions" lt
+  WHERE lt."source_account_id" = v_src_id OR lt."destination_account_id" = v_src_id;
+
+  SELECT COUNT(*) INTO v_dst_tx_cnt FROM "ledger_schema"."ledger_transactions" lt
+  WHERE lt."source_account_id" = v_dst_id OR lt."destination_account_id" = v_dst_id;
+
+  SELECT COUNT(*) INTO v_src_leg_cnt FROM "ledger_schema"."journal_entries" je
+  WHERE je."account_id" = v_src_id;
+
+  SELECT COUNT(*) INTO v_dst_leg_cnt FROM "ledger_schema"."journal_entries" je
+  WHERE je."account_id" = v_dst_id;
+
+  SELECT COUNT(*) INTO v_idem_cnt FROM "ledger_schema"."idempotency_keys" ik
+  WHERE ik."response_body"->>'fromAccountId' IN (v_src_id::text, v_dst_id::text);
+
+  SELECT COUNT(*) INTO v_outbox_cnt FROM "audit_schema"."outbox_events" oe
+  WHERE oe."payload"->'audit'->>'accountId' IN (v_src_id::text, v_dst_id::text)
+     OR oe."aggregate_id" IN (v_src_id, v_dst_id, v_tx_id);
+
+  IF v_src_bal <> 1100.0000 OR v_src_ver <> 3 OR v_dst_bal <> 650.0000 OR v_dst_ver <> 3 THEN
+    RAISE EXCEPTION 'Post-rollback balance/version drift: src=% (v%), dst=% (v%)',
+      v_src_bal, v_src_ver, v_dst_bal, v_dst_ver;
+  END IF;
+  IF v_src_tx_cnt <> 2 OR v_dst_tx_cnt <> 2 OR v_src_leg_cnt <> 2 OR v_dst_leg_cnt <> 2 THEN
+    RAISE EXCEPTION 'Post-rollback ledger leak: tx=(%,%), legs=(%,%)',
+      v_src_tx_cnt, v_dst_tx_cnt, v_src_leg_cnt, v_dst_leg_cnt;
+  END IF;
+  IF v_idem_cnt <> 1 OR v_outbox_cnt <> 1 THEN
+    RAISE EXCEPTION 'Post-rollback idempotency/outbox leak: idem=%, outbox=% (expected 1 each)',
+      v_idem_cnt, v_outbox_cnt;
+  END IF;
+
+  RAISE NOTICE 'PASS Post-Rollback Assertions: zero leaked mutations across balances, ledger, journal, idempotency, and outbox';
+END
+$$;
 
 -- =============================================================================
 -- SECTION 3: TWO-SESSION PSQL CONCURRENCY PROOFS & OBSERVED POSTGRESQL 18 OUTPUT
@@ -933,11 +1108,16 @@ balance = 200.0000 (via balanced CASH_CLEARING DEPOSIT), overdraft_limit = 500.0
   --      COALESCE(SUM(amount) WHERE transaction_type = 'WITHDRAWAL' AND status = 'COMPLETED'
   --        AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 0)
   --        + 400.0000 <= 2000.0000 (else ROLLBACK -> 422 ERR_DAILY_LIMIT_EXCEEDED).
-  -- 3. Validate debit floor: (balance - 400.0000) >= -500.0000:
+  -- 3. Subtract active PENDING_SETTLEMENT payment_holds (SR-3.5) and validate debit floor
+  --    using LEAST(overdraft_limit, :risk_profile_overdraft_limit) (ADR 0005 #69):
+  --      pending_holds := COALESCE(SUM(amount + fee_amount) FROM ledger_schema.payment_holds
+  --        WHERE source_account_id = account_id AND status = 'PENDING_SETTLEMENT', 0.0000)
+  --      effective_floor := -LEAST(overdraft_limit, :risk_profile_overdraft_limit) -- = -500.0000
+  --      Check (balance - pending_holds - 400.0000) >= effective_floor:
   --      Winner: updates balance to -200.0000, version + 1, inserts WITHDRAWAL +
   --              DEBIT customer / CREDIT CASH_CLEARING + idempotency + outbox, COMMITs.
   --      Loser:  wakes after winner COMMITs, sees balance = -200.0000 and daily_used = 400.0000,
-  --              evaluates (-200.0000 - 400.0000) = -600.0000 < -500.0000 ->
+  --              evaluates (-200.0000 - 0.0000 - 400.0000) = -600.0000 < -500.0000 ->
   --              ERR_INSUFFICIENT_FUNDS, ROLLBACKs.
 
 Observed PostgreSQL 18 Output (Proof 2 — note: psql writes NOTICE to stderr and
