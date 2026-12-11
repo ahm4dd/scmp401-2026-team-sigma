@@ -4,10 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AppModule } from '@/app/app.module.js'
 import { DB_POOL_TOKEN } from '@/app/database/database.tokens.js'
 
-import type { TestingModule } from '@nestjs/testing'
-import type { Pool, PoolClient } from 'pg'
+import {
+  INSUFFICIENT_PRIVILEGE,
+  sqlStateFor,
+  withRolledBackTransaction,
+} from './support/pg-probe.js'
 
-const INSUFFICIENT_PRIVILEGE = '42501'
+import type { TestingModule } from '@nestjs/testing'
+import type { Pool } from 'pg'
 
 /** Append-only tables and one column each to aim an UPDATE at. */
 const APPEND_ONLY_TABLES = [
@@ -17,30 +21,6 @@ const APPEND_ONLY_TABLES = [
   { table: 'auth_schema.password_history', column: 'password_hash' },
   { table: 'risk_schema.risk_evaluations', column: 'trust_score' },
 ] as const
-
-function sqlStateOf(error: unknown): string | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const { code } = error as { code: unknown }
-    return typeof code === 'string' ? code : undefined
-  }
-  return undefined
-}
-
-/**
- * Runs `sql` inside a savepoint and returns the SQLSTATE it failed with, or
- * `undefined` when it succeeded. The surrounding transaction stays usable.
- */
-async function sqlStateFor(client: PoolClient, sql: string): Promise<string | undefined> {
-  await client.query('SAVEPOINT privilege_probe')
-  try {
-    await client.query(sql)
-    await client.query('RELEASE SAVEPOINT privilege_probe')
-    return undefined
-  } catch (error) {
-    await client.query('ROLLBACK TO SAVEPOINT privilege_probe')
-    return sqlStateOf(error)
-  }
-}
 
 describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
   let moduleRef: TestingModule
@@ -62,20 +42,6 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
       await moduleRef.close()
     }
   })
-
-  /** Every probe runs in a transaction that is always rolled back. */
-  async function withRolledBackTransaction<T>(
-    work: (client: PoolClient) => Promise<T>,
-  ): Promise<T> {
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      return await work(client)
-    } finally {
-      await client.query('ROLLBACK')
-      client.release()
-    }
-  }
 
   it('connects as a non-superuser login role with no elevated attributes', async () => {
     const { rows } = await pool.query<{
@@ -121,7 +87,7 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
   it.each(APPEND_ONLY_TABLES)(
     'rejects UPDATE, DELETE, and TRUNCATE on $table with 42501',
     async ({ table, column }) => {
-      const states = await withRolledBackTransaction(async (client) => ({
+      const states = await withRolledBackTransaction(pool, async (client) => ({
         update: await sqlStateFor(client, `UPDATE ${table} SET ${column} = ${column}`),
         delete: await sqlStateFor(client, `DELETE FROM ${table}`),
         truncate: await sqlStateFor(client, `TRUNCATE ${table}`),
@@ -136,7 +102,7 @@ describe('database runtime role least privilege (ADR 0003, DR-2, DR-4)', () => {
   )
 
   it('cannot run DDL or disable the DR-2 zero-sum trigger', async () => {
-    const states = await withRolledBackTransaction(async (client) => ({
+    const states = await withRolledBackTransaction(pool, async (client) => ({
       createTable: await sqlStateFor(
         client,
         'CREATE TABLE ledger_schema.e2e_privilege_probe (probe_id integer)',

@@ -169,7 +169,7 @@ The idempotency record is written inside step 9's transaction; the interceptor o
 Database roles ([ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)):
 
 - `sigma_migrator` → owns schemas; runs migrations and seeds only
-- `sigma_app` → the API and outbox worker; `SELECT`/`INSERT` only on journal and audit tables (`UPDATE`, `DELETE`, `TRUNCATE` revoked)
+- `sigma_app` → the API and outbox worker; `SELECT`/`INSERT` only on journal and audit tables (`UPDATE`, `DELETE`, `TRUNCATE` revoked); elsewhere `UPDATE` only as column-level grants on the columns a state transition changes (never amounts, owners, identifiers, or payloads), backed by immutable-column triggers on `accounts`, `ledger_transactions`, `payment_holds`, and `outbox_events`
 - `sigma_reporting` → `SELECT` on reporting views through a separate read-only pool
 
 These are `NOLOGIN` group roles. Each process connects as a login role that inherits exactly one of them:

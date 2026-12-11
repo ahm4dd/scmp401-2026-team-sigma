@@ -27,6 +27,7 @@ Tables are defined only in `src/packages/database/src/schemas/<schema>/` using D
 - Default privileges give tables created by later migrations `SELECT` only for `sigma_app`. A migration that creates a table MUST grant any `INSERT`, column-level `UPDATE`, or `DELETE` it needs explicitly.
 - Tests run as `sigma_app_login` and MUST NOT delete rows the app role cannot delete; isolate test data with random IDs and `globalThis.e2ePrefix`.
 - Journal tables and audit tables: `sigma_app` has `SELECT, INSERT` only. `UPDATE`, `DELETE`, and `TRUNCATE` are revoked. Corrections are new compensating rows, never edits.
+- `sigma_app` never has table-wide `UPDATE`. It gets column-level `UPDATE` only on the columns a documented state transition changes (the matrix in ADR 0003). Identifiers, ownership, amounts, fees, and payloads are immutable; `BEFORE UPDATE` triggers also reject changes to them on `accounts`, `ledger_transactions`, `payment_holds`, and `outbox_events`. A migration that adds a mutable column grants its `UPDATE` explicitly; one that renames or drops a trigger-listed column updates the trigger.
 - Roles and grants are created by committed migrations, never by hand.
 
 ## Drizzle Conventions
