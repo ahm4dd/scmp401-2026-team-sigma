@@ -39,6 +39,12 @@ SR-2.2 and SR-3.1 state the overdraft and Savings floor as rules on a **debit** 
   - The settlement debit of a payment hold is a forced post: the gateway has already moved the money. The trigger lets a decrease through when a `PENDING_SETTLEMENT` hold on the same account totals exactly `amount + fee_amount` of the decrease. The settlement transaction MUST debit the balance **before** it marks the hold `COMPLETED`.
 - The trigger raises SQLSTATE `23514` (`check_violation`) with constraint name `trg_accounts_debit_within_floor`. The accounts infrastructure MUST map exactly that pair to `422 ERR_INSUFFICIENT_FUNDS`; every other `23514` maps to `ERR_TX_ROLLBACK`.
 
+### Amendment (2026-12-11, #68): non-ledger transactions and the transaction handle
+
+- A context that must commit several rows atomically without mutating balances (for example `risk`: trust profile + EL/NRP snapshot rows + outbox event for one billing cycle, SR-2.4) MUST use its **own** unit-of-work port (`RiskUnitOfWorkPort`), not the accounts `UnitOfWork`. It follows the same rules: `READ COMMITTED`, `lock_timeout` first, `SELECT ... FOR UPDATE` on the row it changes, the SQLSTATE mapping above, and no network calls.
+- The transaction crosses ports as an opaque `TransactionContext` (`shared-kernel/application/ports/transaction-context.ts`). Application code never sees a Drizzle type; only infrastructure creates or unwraps a handle (`app/database/drizzle-transaction.ts`), and a handle is rejected once its transaction has finished. No ambient (CLS) transaction is used: every port call that must be atomic receives the handle explicitly.
+- `23505` (unique violation) is **not** a concurrency conflict. It maps to the idempotency replay path where ADR 0004 applies and to `ERR_TX_ROLLBACK` everywhere else.
+
 ## Consequences
 
 - Positive: deterministic `422` for business-rule races; deadlock-free by construction; the timeout path is testable.

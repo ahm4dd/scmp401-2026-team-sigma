@@ -57,6 +57,20 @@
       "when": 1796999746147,
       "tag": "0007_ledger_double_entry_and_reconciliation_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797000051000,
+      "tag": "0008_risk_last_evaluated_cycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797000051393,
+      "tag": "0009_risk_backfill_last_evaluated_cycle",
+      "breakpoints": true
     }
   ]
 }

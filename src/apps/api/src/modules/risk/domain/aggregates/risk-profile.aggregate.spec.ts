@@ -4,15 +4,22 @@ import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-prof
 import { AmlThresholdFlaggedEvent } from '@/modules/risk/domain/events/aml-threshold-flagged.event.js'
 import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { RiskEvaluatedEvent } from '@/modules/risk/domain/events/risk-evaluated.event.js'
+import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { RiskTier } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
+import type {
+  BillingCycleEvaluated,
+  BillingCycleEvaluationOutcome,
+} from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+
 const PROFILE_ID = 'a1111111-1111-4111-8111-111111111111'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const ACCOUNT_ID = '550e8400-e29b-41d4-a716-446655440000'
+const SAVINGS_ACCOUNT_ID = '660e8400-e29b-41d4-a716-446655440001'
 const BASE_DATE = new Date('2026-12-01T00:00:00.000Z')
 
 function buildProfile(scoreInput: {
@@ -23,6 +30,7 @@ function buildProfile(scoreInput: {
   consecutiveNegativeCycles?: number
   overdraftSuspended?: boolean
   version?: number
+  lastEvaluatedCycle?: string
 }): RiskProfileAggregate {
   return RiskProfileAggregate.reconstitute({
     id: PROFILE_ID,
@@ -38,7 +46,44 @@ function buildProfile(scoreInput: {
     version: scoreInput.version ?? 1,
     evaluatedAt: BASE_DATE,
     updatedAt: BASE_DATE,
+    lastEvaluatedCycle:
+      scoreInput.lastEvaluatedCycle === undefined
+        ? null
+        : BillingCycle.parse(scoreInput.lastEvaluatedCycle),
   })
+}
+
+// MEDIUM tier (T = 65, PD 0.10): EAD 200 -> EL = 0.10 * 200 * 0.75 = 15.0000
+const mediumProfile = (overrides?: {
+  consecutiveNegativeCycles?: number
+  overdraftSuspended?: boolean
+  lastEvaluatedCycle?: string
+}): RiskProfileAggregate =>
+  buildProfile({ kycScore: 35, creditScore: 20, tenureScore: 10, ...overrides })
+
+const overdrawn = (grossProfit: string, accountId = ACCOUNT_ID) => ({
+  accountId,
+  balance: Money.fromDb('-200.0000'),
+  pendingUnsettledDebits: Money.zero(),
+  grossProfit: Money.fromDb(grossProfit),
+})
+
+const evaluate = (
+  profile: RiskProfileAggregate,
+  cycle: string,
+  accounts: ReturnType<typeof overdrawn>[],
+) =>
+  profile.evaluateBillingCycle({
+    billingCycle: BillingCycle.parse(cycle),
+    accounts,
+    evaluatedAt: new Date(`${cycle}-28T23:59:59.000Z`),
+  })
+
+const expectEvaluated = (outcome: BillingCycleEvaluationOutcome): BillingCycleEvaluated => {
+  if (outcome.status !== 'EVALUATED') {
+    throw new Error(`expected EVALUATED, got ${outcome.status}`)
+  }
+  return outcome
 }
 
 describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => {
@@ -268,39 +313,23 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
   })
 
   describe('billing cycle EL/NRP evaluation & two-cycle overdraft suspension (SR-2.4)', () => {
-    it('suspends overdraft on 2nd consecutive negative NRP cycle and emits OverdraftSuspendedEvent once', () => {
-      const profile = buildProfile({ kycScore: 35, creditScore: 20, tenureScore: 10 }) // T = 65 MEDIUM (PD 0.10)
-      const cycle1Date = new Date('2026-10-31T23:59:59.000Z')
-      const cycle2Date = new Date('2026-11-30T23:59:59.000Z')
-      const cycle3Date = new Date('2026-12-31T23:59:59.000Z')
+    it('suspends overdraft on the 2nd adjacent negative NRP cycle and emits OverdraftSuspendedEvent once', () => {
+      const profile = mediumProfile()
 
-      // Cycle 1: EAD = 200 -> EL = 15.0000, GP = 5.0000 -> NRP = -10.0000 (1 negative cycle, not yet suspended)
-      const first = profile.evaluateBillingCycle({
-        accountId: ACCOUNT_ID,
-        billingCycle: '2026-10',
-        balance: Money.fromDb('-200.0000'),
-        pendingUnsettledDebits: Money.zero(),
-        grossProfit: Money.fromDb('5.0000'),
-        evaluatedAt: cycle1Date,
-      })
-      expect(first.metrics.netRiskAdjustedProfit.toDb()).toBe('-10.0000')
+      // Cycle 1: GP 5 -> NRP = -10.0000; first evaluation ever starts the streak at 1
+      const first = expectEvaluated(evaluate(profile, '2026-10', [overdrawn('5.0000')]))
+      expect(first.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('-10.0000')
       expect(first.consecutiveNegativeCycles).toBe(1)
       expect(first.overdraftSuspended).toBe(false)
       expect(first.newlySuspended).toBe(false)
       expect(profile.version).toBe(2)
+      expect(profile.lastEvaluatedCycle?.value).toBe('2026-10')
       expect(profile.getDomainEvents().every((e) => e instanceof RiskEvaluatedEvent)).toBe(true)
       profile.clearDomainEvents()
 
-      // Cycle 2: second consecutive negative NRP -> suspends L_max to $0 and emits OverdraftSuspendedEvent
-      const second = profile.evaluateBillingCycle({
-        accountId: ACCOUNT_ID,
-        billingCycle: '2026-11',
-        balance: Money.fromDb('-200.0000'),
-        pendingUnsettledDebits: Money.zero(),
-        grossProfit: Money.fromDb('10.0000'),
-        evaluatedAt: cycle2Date,
-      })
-      expect(second.metrics.netRiskAdjustedProfit.toDb()).toBe('-5.0000')
+      // Cycle 2 (adjacent): GP 10 -> NRP = -5.0000 -> suspends L_max to $0
+      const second = expectEvaluated(evaluate(profile, '2026-11', [overdrawn('10.0000')]))
+      expect(second.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('-5.0000')
       expect(second.consecutiveNegativeCycles).toBe(2)
       expect(second.overdraftSuspended).toBe(true)
       expect(second.newlySuspended).toBe(true)
@@ -312,7 +341,6 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       const suspendedEvent = cycle2Events[0] as OverdraftSuspendedEvent
       expect(suspendedEvent.riskProfileId).toBe(PROFILE_ID)
       expect(suspendedEvent.userId).toBe(USER_ID)
-      expect(suspendedEvent.accountId).toBe(ACCOUNT_ID)
       expect(suspendedEvent.billingCycle).toBe('2026-11')
       expect(suspendedEvent.consecutiveNegativeCycles).toBe(2)
       expect(suspendedEvent.netRiskAdjustedProfit.toDb()).toBe('-5.0000')
@@ -327,14 +355,7 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       profile.clearDomainEvents()
 
       // Cycle 3: still negative, stays suspended, does NOT duplicate OverdraftSuspendedEvent
-      const third = profile.evaluateBillingCycle({
-        accountId: ACCOUNT_ID,
-        billingCycle: '2026-12',
-        balance: Money.fromDb('-100.0000'),
-        pendingUnsettledDebits: Money.zero(),
-        grossProfit: Money.fromDb('1.0000'),
-        evaluatedAt: cycle3Date,
-      })
+      const third = expectEvaluated(evaluate(profile, '2026-12', [overdrawn('1.0000')]))
       expect(third.consecutiveNegativeCycles).toBe(3)
       expect(third.overdraftSuspended).toBe(true)
       expect(third.newlySuspended).toBe(false)
@@ -342,38 +363,133 @@ describe('risk profile aggregate (SR-2.1, SR-2.2, SR-2.3, SR-2.4, DR-3)', () => 
       expect(profile.getDomainEvents()[0]).toBeInstanceOf(RiskEvaluatedEvent)
     })
 
-    it('resets consecutiveNegativeCycles on non-negative NRP without silently unsuspending overdraft', () => {
-      const profile = buildProfile({
-        kycScore: 38,
-        creditScore: 30,
-        tenureScore: 20,
-        consecutiveNegativeCycles: 1,
-        overdraftSuspended: false,
-      })
-      const recovered = profile.evaluateBillingCycle({
-        balance: Money.fromDb('500.0000'),
-        pendingUnsettledDebits: Money.zero(),
-        grossProfit: Money.zero(),
-        evaluatedAt: new Date('2026-12-31T00:00:00.000Z'),
-      })
-      expect(recovered.consecutiveNegativeCycles).toBe(0)
-      expect(recovered.overdraftSuspended).toBe(false)
+    it('treats re-evaluation of the same or an earlier cycle as a no-op (#68)', () => {
+      const profile = mediumProfile()
+      evaluate(profile, '2026-10', [overdrawn('5.0000')])
+      profile.clearDomainEvents()
 
-      const alreadySuspended = buildProfile({
-        kycScore: 38,
-        creditScore: 30,
-        tenureScore: 20,
+      const sameCycle = evaluate(profile, '2026-10', [overdrawn('5.0000')])
+      expect(sameCycle.status).toBe('ALREADY_EVALUATED')
+      expect(sameCycle).toMatchObject({ lastEvaluatedCycle: BillingCycle.parse('2026-10') })
+
+      const earlierCycle = evaluate(profile, '2026-09', [overdrawn('5.0000')])
+      expect(earlierCycle.status).toBe('ALREADY_EVALUATED')
+
+      expect(profile.consecutiveNegativeCycles).toBe(1)
+      expect(profile.overdraftSuspended).toBe(false)
+      expect(profile.version).toBe(2)
+      expect(profile.lastEvaluatedCycle?.value).toBe('2026-10')
+      expect(profile.getDomainEvents()).toHaveLength(0)
+    })
+
+    it('restarts the streak at 1 when negative cycles are not adjacent, so a gap never suspends', () => {
+      const profile = mediumProfile()
+
+      evaluate(profile, '2026-09', [overdrawn('5.0000')])
+      const afterGap = expectEvaluated(evaluate(profile, '2026-11', [overdrawn('5.0000')]))
+
+      expect(afterGap.consecutiveNegativeCycles).toBe(1)
+      expect(afterGap.overdraftSuspended).toBe(false)
+      expect(afterGap.newlySuspended).toBe(false)
+
+      // The month after the gap is adjacent again: 2026-11 -> 2026-12 suspends
+      const adjacent = expectEvaluated(evaluate(profile, '2026-12', [overdrawn('5.0000')]))
+      expect(adjacent.consecutiveNegativeCycles).toBe(2)
+      expect(adjacent.newlySuspended).toBe(true)
+    })
+
+    it('restarts a legacy streak at 1 when the profile has never recorded an evaluated cycle', () => {
+      const legacy = mediumProfile({ consecutiveNegativeCycles: 1 })
+
+      const outcome = expectEvaluated(evaluate(legacy, '2026-12', [overdrawn('5.0000')]))
+
+      expect(outcome.consecutiveNegativeCycles).toBe(1)
+      expect(outcome.overdraftSuspended).toBe(false)
+    })
+
+    it('continues a stored streak across the December to January boundary', () => {
+      const profile = mediumProfile({ consecutiveNegativeCycles: 1, lastEvaluatedCycle: '2026-12' })
+
+      const outcome = expectEvaluated(evaluate(profile, '2027-01', [overdrawn('5.0000')]))
+
+      expect(outcome.consecutiveNegativeCycles).toBe(2)
+      expect(outcome.newlySuspended).toBe(true)
+    })
+
+    it('resets the streak to 0 on non-negative NRP, including the $0.00 boundary', () => {
+      const profile = mediumProfile({ consecutiveNegativeCycles: 1, lastEvaluatedCycle: '2026-11' })
+
+      // GP 15 == EL 15 -> NRP = 0.0000 (not < 0)
+      const breakEven = expectEvaluated(evaluate(profile, '2026-12', [overdrawn('15.0000')]))
+      expect(breakEven.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('0.0000')
+      expect(breakEven.consecutiveNegativeCycles).toBe(0)
+
+      // The next negative month starts a fresh streak of 1, so no suspension
+      const next = expectEvaluated(evaluate(profile, '2027-01', [overdrawn('14.9900')]))
+      expect(next.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('-0.0100')
+      expect(next.consecutiveNegativeCycles).toBe(1)
+      expect(next.overdraftSuspended).toBe(false)
+    })
+
+    it('keeps an existing suspension when NRP recovers (staff review lifts it, not automation)', () => {
+      const alreadySuspended = mediumProfile({
         consecutiveNegativeCycles: 2,
         overdraftSuspended: true,
+        lastEvaluatedCycle: '2026-11',
       })
-      const postSuspensionRecovery = alreadySuspended.evaluateBillingCycle({
-        balance: Money.fromDb('1000.0000'),
-        pendingUnsettledDebits: Money.zero(),
-        grossProfit: Money.fromDb('25.0000'),
-        evaluatedAt: new Date('2026-12-31T00:00:00.000Z'),
-      })
-      expect(postSuspensionRecovery.consecutiveNegativeCycles).toBe(0)
-      expect(postSuspensionRecovery.overdraftSuspended).toBe(true)
+
+      const recovered = expectEvaluated(
+        evaluate(alreadySuspended, '2026-12', [overdrawn('25.0000')]),
+      )
+
+      expect(recovered.consecutiveNegativeCycles).toBe(0)
+      expect(recovered.overdraftSuspended).toBe(true)
+      expect(recovered.newlySuspended).toBe(false)
+    })
+
+    it('decides on per-customer NRP summed across accounts, not on any single account', () => {
+      const profile = mediumProfile({ consecutiveNegativeCycles: 1, lastEvaluatedCycle: '2026-11' })
+
+      // Current: EAD 200, EL 15, GP 5 -> account NRP -10; Savings: EAD 0, GP 12 -> account NRP 12
+      const outcome = expectEvaluated(
+        evaluate(profile, '2026-12', [
+          overdrawn('5.0000'),
+          {
+            accountId: SAVINGS_ACCOUNT_ID,
+            balance: Money.fromDb('900.0000'),
+            pendingUnsettledDebits: Money.zero(),
+            grossProfit: Money.fromDb('12.0000'),
+          },
+        ]),
+      )
+
+      expect(outcome.accountMetrics.map((a) => a.accountId)).toEqual([
+        ACCOUNT_ID,
+        SAVINGS_ACCOUNT_ID,
+      ])
+      expect(outcome.accountMetrics[0]?.metrics.netRiskAdjustedProfit.toDb()).toBe('-10.0000')
+      expect(outcome.accountMetrics[1]?.metrics.netRiskAdjustedProfit.toDb()).toBe('12.0000')
+      expect(outcome.customerMetrics.ead.toDb()).toBe('200.0000')
+      expect(outcome.customerMetrics.grossProfit.toDb()).toBe('17.0000')
+      expect(outcome.customerMetrics.netRiskAdjustedProfit.toDb()).toBe('2.0000')
+      expect(outcome.consecutiveNegativeCycles).toBe(0)
+      expect(outcome.overdraftSuspended).toBe(false)
+    })
+
+    it('rejects an empty or duplicated account list with ERR_VALIDATION_FAILED before any change', () => {
+      const profile = mediumProfile()
+
+      expect(() => evaluate(profile, '2026-12', [])).toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }),
+      )
+      expect(() =>
+        evaluate(profile, '2026-12', [overdrawn('1.0000'), overdrawn('2.0000')]),
+      ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+      expect(() => evaluate(profile, '2026-12', [overdrawn('1.0000', '  ')])).toThrowError(
+        DomainError,
+      )
+      expect(profile.version).toBe(1)
+      expect(profile.lastEvaluatedCycle).toBeNull()
     })
   })
 

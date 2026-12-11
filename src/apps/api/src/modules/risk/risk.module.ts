@@ -2,7 +2,9 @@ import { Global, Module } from '@nestjs/common'
 
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
+import { RISK_UNIT_OF_WORK_TOKEN } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
 import { RiskEvaluationService } from '@/modules/risk/application/services/risk-evaluation.service.js'
+import { DrizzleRiskUnitOfWork } from '@/modules/risk/infrastructure/adapters/drizzle-risk-unit-of-work.adapter.js'
 import { DrizzleRiskProfileRepository } from '@/modules/risk/infrastructure/repositories/drizzle-risk-profile.repository.js'
 
 /**
@@ -15,6 +17,10 @@ import { DrizzleRiskProfileRepository } from '@/modules/risk/infrastructure/repo
     {
       provide: RISK_PROFILE_REPOSITORY_TOKEN,
       useClass: DrizzleRiskProfileRepository,
+    },
+    {
+      provide: RISK_UNIT_OF_WORK_TOKEN,
+      useClass: DrizzleRiskUnitOfWork,
     },
     {
       provide: RISK_EVALUATION_PORT_TOKEN,

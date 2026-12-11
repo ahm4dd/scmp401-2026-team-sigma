@@ -1,9 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
+import { RISK_UNIT_OF_WORK_TOKEN } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
+import { RiskMetrics } from '@/modules/risk/domain/value-objects/risk-metrics.vo.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
+import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type {
   AccountEligibilityDecision,
@@ -13,26 +17,47 @@ import type {
   RiskEvaluationPort,
   RiskProfileSnapshot,
 } from '@/modules/risk/application/ports/risk-evaluation.port.js'
-import type { RiskProfileRepositoryPort } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
-import type { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
+import type {
+  ElNrpSnapshotRecord,
+  RiskProfileRepositoryPort,
+} from '@/modules/risk/application/ports/risk-profile.repository.port.js'
+import type { RiskUnitOfWorkPort } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
+import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
-const BILLING_CYCLE_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/u
 const DEFAULT_OPENING_TRIGGER_REASON = 'ACCOUNT_OPENING'
 
-function resolveUtcBillingCycle(evaluatedAt: Date, explicitCycle?: string): string {
-  if (explicitCycle !== undefined) {
-    if (!BILLING_CYCLE_REGEX.test(explicitCycle)) {
-      throw new DomainError(
-        ErrorCode.ERR_VALIDATION_FAILED,
-        'Billing cycle must be a valid UTC calendar month in YYYY-MM format.',
-      )
-    }
-    return explicitCycle
+function buildResult(
+  profile: RiskProfileAggregate,
+  billingCycle: BillingCycle,
+  customerMetrics: RiskMetrics,
+  snapshots: readonly ElNrpSnapshotRecord[],
+  flags: { newlySuspended: boolean; replayed: boolean; evaluatedAt: Date },
+): BillingCycleRiskResult {
+  return {
+    riskProfileId: profile.id,
+    userId: profile.userId,
+    billingCycle: billingCycle.value,
+    trustScore: profile.trustScore.score,
+    riskTier: profile.riskTier,
+    probabilityOfDefault: customerMetrics.pd,
+    exposureAtDefault: customerMetrics.ead,
+    lossGivenDefault: customerMetrics.lgd,
+    expectedLoss: customerMetrics.expectedLoss,
+    grossProfit: customerMetrics.grossProfit,
+    netRiskAdjustedProfit: customerMetrics.netRiskAdjustedProfit,
+    accounts: snapshots.map((snapshot) => ({
+      accountId: snapshot.accountId,
+      exposureAtDefault: snapshot.exposureAtDefault,
+      expectedLoss: snapshot.expectedLoss,
+      grossProfit: snapshot.grossProfit,
+      netRiskAdjustedProfit: snapshot.netRiskAdjustedProfit,
+    })),
+    consecutiveNegativeCycles: profile.consecutiveNegativeCycles,
+    overdraftSuspended: profile.overdraftSuspended,
+    newlySuspended: flags.newlySuspended,
+    replayed: flags.replayed,
+    evaluatedAt: flags.evaluatedAt,
   }
-
-  const year = evaluatedAt.getUTCFullYear()
-  const month = String(evaluatedAt.getUTCMonth() + 1).padStart(2, '0')
-  return `${year}-${month}`
 }
 
 @Injectable()
@@ -40,6 +65,8 @@ export class RiskEvaluationService implements RiskEvaluationPort {
   constructor(
     @Inject(RISK_PROFILE_REPOSITORY_TOKEN)
     private readonly repository: RiskProfileRepositoryPort,
+    @Inject(RISK_UNIT_OF_WORK_TOKEN)
+    private readonly unitOfWork: RiskUnitOfWorkPort,
   ) {}
 
   async evaluateAccountOpening(
@@ -76,63 +103,99 @@ export class RiskEvaluationService implements RiskEvaluationPort {
     return decision
   }
 
+  /**
+   * Evaluates one customer for one UTC calendar-month billing cycle (SR-2.4), atomically.
+   *
+   * load (row-locked) → profile.evaluateBillingCycle() → save (optimistic version) + snapshot
+   * rows, all inside one risk unit of work. Any failure rolls the whole cycle back, so the streak
+   * never advances without its snapshots and a retry is safe. Re-sending an already-evaluated
+   * cycle returns the stored result and writes nothing.
+   */
   async evaluateBillingCycle(
     command: EvaluateBillingCycleCommand,
   ): Promise<BillingCycleRiskResult> {
+    const billingCycle = BillingCycle.parse(command.billingCycle)
     const evaluatedAt = command.evaluatedAt ?? new Date()
-    const billingCycle = resolveUtcBillingCycle(evaluatedAt, command.billingCycle)
 
-    const profile = await this.repository.findByUserId(command.userId)
-    if (!profile) {
-      throw new DomainError(ErrorCode.ERR_NOT_FOUND)
+    return this.unitOfWork.run(async (tx) => {
+      const profile = await this.repository.findByUserIdForUpdate(tx, command.userId)
+      if (!profile) {
+        throw new DomainError(ErrorCode.ERR_NOT_FOUND)
+      }
+
+      const expectedVersion = profile.version
+      const outcome = profile.evaluateBillingCycle({
+        billingCycle,
+        accounts: command.accounts,
+        evaluatedAt,
+      })
+
+      if (outcome.status === 'ALREADY_EVALUATED') {
+        return this.#replayStoredCycle(tx, profile, billingCycle)
+      }
+
+      const snapshots = outcome.accountMetrics.map(
+        ({ accountId, metrics }): ElNrpSnapshotRecord => ({
+          riskProfileId: profile.id,
+          userId: profile.userId,
+          accountId,
+          billingCycle: billingCycle.value,
+          probabilityOfDefault: metrics.pd,
+          exposureAtDefault: metrics.ead,
+          lossGivenDefault: metrics.lgd,
+          expectedLoss: metrics.expectedLoss,
+          grossProfit: metrics.grossProfit,
+          netRiskAdjustedProfit: metrics.netRiskAdjustedProfit,
+          overdraftSuspended: outcome.overdraftSuspended,
+          evaluatedAt,
+        }),
+      )
+
+      await this.repository.save(profile, expectedVersion, tx)
+      await this.repository.recordElNrpSnapshots(tx, snapshots)
+
+      profile.clearDomainEvents()
+
+      return buildResult(profile, billingCycle, outcome.customerMetrics, snapshots, {
+        newlySuspended: outcome.newlySuspended,
+        replayed: false,
+        evaluatedAt,
+      })
+    })
+  }
+
+  async #replayStoredCycle(
+    tx: TransactionContext,
+    profile: RiskProfileAggregate,
+    billingCycle: BillingCycle,
+  ): Promise<BillingCycleRiskResult> {
+    const snapshots = await this.repository.findElNrpSnapshots(tx, profile.id, billingCycle.value)
+    const [first] = snapshots
+    if (first === undefined) {
+      // An earlier month that was skipped: it can no longer be evaluated out of order.
+      throw new DomainError(
+        ErrorCode.ERR_NOT_FOUND,
+        'No risk evaluation is recorded for this billing cycle.',
+      )
     }
 
-    const expectedVersion = profile.version
-    const outcome = profile.evaluateBillingCycle({
-      accountId: command.accountId,
-      billingCycle,
-      balance: command.balance,
-      pendingUnsettledDebits: command.pendingUnsettledDebits,
-      grossProfit: command.grossProfit,
-      evaluatedAt,
-    })
-
-    await this.repository.save(profile, expectedVersion)
-    await this.repository.recordElNrpSnapshot({
-      riskProfileId: profile.id,
-      userId: profile.userId,
-      accountId: command.accountId,
-      billingCycle,
-      probabilityOfDefault: outcome.metrics.pd,
-      exposureAtDefault: outcome.metrics.ead,
-      lossGivenDefault: outcome.metrics.lgd,
-      expectedLoss: outcome.metrics.expectedLoss,
-      grossProfit: outcome.metrics.grossProfit,
-      netRiskAdjustedProfit: outcome.metrics.netRiskAdjustedProfit,
-      overdraftSuspended: outcome.overdraftSuspended,
-      evaluatedAt,
-    })
-
-    profile.clearDomainEvents()
-
-    return {
-      riskProfileId: profile.id,
-      userId: profile.userId,
-      accountId: command.accountId,
-      billingCycle,
-      trustScore: profile.trustScore.score,
-      riskTier: profile.riskTier,
-      probabilityOfDefault: outcome.metrics.pd,
-      exposureAtDefault: outcome.metrics.ead,
-      lossGivenDefault: outcome.metrics.lgd,
-      expectedLoss: outcome.metrics.expectedLoss,
-      grossProfit: outcome.metrics.grossProfit,
-      netRiskAdjustedProfit: outcome.metrics.netRiskAdjustedProfit,
-      consecutiveNegativeCycles: outcome.consecutiveNegativeCycles,
-      overdraftSuspended: outcome.overdraftSuspended,
-      newlySuspended: outcome.newlySuspended,
-      evaluatedAt,
+    let exposureAtDefault = Money.zero()
+    let grossProfit = Money.zero()
+    for (const snapshot of snapshots) {
+      exposureAtDefault = exposureAtDefault.plus(snapshot.exposureAtDefault)
+      grossProfit = grossProfit.plus(snapshot.grossProfit)
     }
+    const customerMetrics = RiskMetrics.fromExposure({
+      probabilityOfDefault: first.probabilityOfDefault,
+      exposureAtDefault,
+      grossProfit,
+    })
+
+    return buildResult(profile, billingCycle, customerMetrics, snapshots, {
+      newlySuspended: false,
+      replayed: true,
+      evaluatedAt: first.evaluatedAt,
+    })
   }
 
   async getRiskProfileByUserId(userId: string): Promise<RiskProfileSnapshot | null> {
@@ -157,6 +220,7 @@ export class RiskEvaluationService implements RiskEvaluationPort {
       version: profile.version,
       evaluatedAt: profile.evaluatedAt,
       updatedAt: profile.updatedAt,
+      lastEvaluatedCycle: profile.lastEvaluatedCycle?.value ?? null,
     }
   }
 

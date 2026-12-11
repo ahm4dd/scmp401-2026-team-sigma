@@ -67,6 +67,7 @@ const EXPECTED_UPDATABLE_COLUMNS: Record<string, readonly string[]> = {
     'credit_score',
     'evaluated_at',
     'kyc_score',
+    'last_evaluated_cycle',
     'loss_given_default',
     'overdraft_suspended',
     'penalty_flags',

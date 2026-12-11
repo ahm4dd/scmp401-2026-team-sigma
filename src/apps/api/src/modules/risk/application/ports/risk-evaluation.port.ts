@@ -24,32 +24,70 @@ export interface AccountEligibilityDecision {
   readonly overdraftSuspended: boolean
 }
 
+/**
+ * One of the customer's accounts at the close of the billing cycle. Supplied by the caller
+ * because the risk context never reads `accounts_schema` or `ledger_schema` (ADR 0003).
+ */
+export interface BillingCycleAccountExposure {
+  readonly accountId: string
+  /** Ledger balance at cycle close (negative = utilized overdraft). */
+  readonly balance: Money
+  /** Sum of `PENDING_SETTLEMENT` holds on the account at cycle close (>= 0). */
+  readonly pendingUnsettledDebits: Money
+  /** GP the account generated over the cycle: overdraft interest/fees + payment fees + spread. */
+  readonly grossProfit: Money
+}
+
+/**
+ * Per-customer billing-cycle evaluation (SR-2.4). The caller (the month-end accounts/admin job,
+ * #35/#36) gathers every account of `userId` from its own schema and passes them here; the risk
+ * context sums EAD and GP across them.
+ */
 export interface EvaluateBillingCycleCommand {
   readonly userId: string
-  readonly accountId: string
-  readonly billingCycle?: string
-  readonly balance: Money
-  readonly pendingUnsettledDebits: Money
-  readonly grossProfit: Money
+  /**
+   * UTC calendar month being closed, `YYYY-MM` (frozen policy #7). Required: never derived from
+   * the wall clock. Re-sending a cycle that is not after the last evaluated one is a no-op.
+   */
+  readonly billingCycle: string
+  /** All of the customer's accounts, at least one, with distinct IDs. */
+  readonly accounts: readonly BillingCycleAccountExposure[]
   readonly evaluatedAt?: Date
+}
+
+export interface BillingCycleAccountResult {
+  readonly accountId: string
+  readonly exposureAtDefault: Money
+  readonly expectedLoss: Money
+  readonly grossProfit: Money
+  readonly netRiskAdjustedProfit: Money
 }
 
 export interface BillingCycleRiskResult {
   readonly riskProfileId: string
   readonly userId: string
-  readonly accountId: string
   readonly billingCycle: string
   readonly trustScore: number
   readonly riskTier: RiskTierValue
   readonly probabilityOfDefault: string
+  /** Per-customer totals (SR-2.4). */
   readonly exposureAtDefault: Money
   readonly lossGivenDefault: string
   readonly expectedLoss: Money
   readonly grossProfit: Money
   readonly netRiskAdjustedProfit: Money
+  /** Per-account breakdown, as persisted in `el_nrp_snapshots`. */
+  readonly accounts: readonly BillingCycleAccountResult[]
   readonly consecutiveNegativeCycles: number
   readonly overdraftSuspended: boolean
+  /** True only on the evaluation that activated the suspension (never on a replay). */
   readonly newlySuspended: boolean
+  /**
+   * True when the cycle had already been evaluated: nothing was written and the figures are
+   * rebuilt from the stored snapshot rows of that cycle, while streak and suspension reflect the
+   * profile's current state.
+   */
+  readonly replayed: boolean
   readonly evaluatedAt: Date
 }
 
@@ -69,6 +107,7 @@ export interface RiskProfileSnapshot {
   readonly version: number
   readonly evaluatedAt: Date
   readonly updatedAt: Date
+  readonly lastEvaluatedCycle: string | null
 }
 
 /**

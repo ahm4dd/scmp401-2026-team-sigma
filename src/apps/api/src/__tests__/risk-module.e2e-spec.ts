@@ -109,11 +109,15 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     // 3. Cycle 1 negative NRP: EAD = 200, PD = 0.10, LGD = 0.75 -> EL = 15.0000, GP = 5.0000 -> NRP = -10.0000
     const cycle1 = await riskPort.evaluateBillingCycle({
       userId: testUserId,
-      accountId: testAccountId,
       billingCycle: '2026-10',
-      balance: Money.fromDb('-200.0000'),
-      pendingUnsettledDebits: Money.zero(),
-      grossProfit: Money.fromDb('5.0000'),
+      accounts: [
+        {
+          accountId: testAccountId,
+          balance: Money.fromDb('-200.0000'),
+          pendingUnsettledDebits: Money.zero(),
+          grossProfit: Money.fromDb('5.0000'),
+        },
+      ],
       evaluatedAt: new Date('2026-10-31T23:59:59.000Z'),
     })
     expect(cycle1.expectedLoss.toDb()).toBe('15.0000')
@@ -124,11 +128,15 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
     // 4. Cycle 2 consecutive negative NRP -> suspends overdraft (L_max -> 0.0000)
     const cycle2 = await riskPort.evaluateBillingCycle({
       userId: testUserId,
-      accountId: testAccountId,
       billingCycle: '2026-11',
-      balance: Money.fromDb('-200.0000'),
-      pendingUnsettledDebits: Money.zero(),
-      grossProfit: Money.fromDb('10.0000'),
+      accounts: [
+        {
+          accountId: testAccountId,
+          balance: Money.fromDb('-200.0000'),
+          pendingUnsettledDebits: Money.zero(),
+          grossProfit: Money.fromDb('10.0000'),
+        },
+      ],
       evaluatedAt: new Date('2026-11-30T23:59:59.000Z'),
     })
     expect(cycle2.expectedLoss.toDb()).toBe('15.0000')

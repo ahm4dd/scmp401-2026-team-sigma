@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm'
-import { boolean, check, integer, numeric, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import {
+  boolean,
+  char,
+  check,
+  integer,
+  numeric,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 import { riskSchema, riskTierEnum } from './schema.js'
 
@@ -21,6 +30,9 @@ export const trustProfiles = riskSchema.table(
       .default('0.7500'),
     consecutiveNegativeCycles: integer('consecutive_negative_cycles').notNull().default(0),
     overdraftSuspended: boolean('overdraft_suspended').notNull().default(false),
+    // Last UTC calendar-month billing cycle (YYYY-MM) folded into the NRP streak (SR-2.4, #68).
+    // NULL until the first billing-cycle evaluation; makes re-evaluation of a cycle a no-op.
+    lastEvaluatedCycle: char('last_evaluated_cycle', { length: 7 }),
     version: integer('version').notNull().default(1),
     evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -42,6 +54,10 @@ export const trustProfiles = riskSchema.table(
       sql`${table.consecutiveNegativeCycles} >= 0`,
     ),
     check('chk_trust_profiles_version_positive', sql`${table.version} >= 1`),
+    check(
+      'chk_trust_profiles_last_evaluated_cycle_format',
+      sql`${table.lastEvaluatedCycle} IS NULL OR ${table.lastEvaluatedCycle} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
   ],
 )
 

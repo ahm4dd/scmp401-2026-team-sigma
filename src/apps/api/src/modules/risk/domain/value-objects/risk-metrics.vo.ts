@@ -4,6 +4,18 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 
+export interface RiskExposureInput {
+  readonly probabilityOfDefault: string
+  readonly exposureAtDefault: Money
+  readonly grossProfit: Money
+}
+
+/** The two additive per-account figures that roll up into a customer's EL/NRP (SR-2.4). */
+export interface AccountExposureFigures {
+  readonly ead: Money
+  readonly grossProfit: Money
+}
+
 export interface RiskMetricsInput {
   readonly riskTier: RiskTierValue
   readonly balance: Money
@@ -53,13 +65,56 @@ export class RiskMetrics {
       : Money.zero()
 
     const rawEad = utilizedOverdraft.plus(input.pendingUnsettledDebits)
+    return RiskMetrics.#compute(
+      probabilityOfDefaultForTier(input.riskTier),
+      rawEad,
+      input.grossProfit,
+    )
+  }
+
+  /**
+   * Builds EL/NRP from an already-known EAD (e.g. stored per-account snapshot rows).
+   */
+  static fromExposure(input: RiskExposureInput): RiskMetrics {
+    if (input.exposureAtDefault.isNegative()) {
+      throw new RangeError('exposureAtDefault must be non-negative.')
+    }
+    return RiskMetrics.#compute(
+      input.probabilityOfDefault,
+      input.exposureAtDefault,
+      input.grossProfit,
+    )
+  }
+
+  /**
+   * Per-customer EL/NRP (SR-2.4): EAD and GP are summed across the customer's accounts, then EL
+   * is rounded once on the total. Each account's EAD is its own utilized overdraft plus pending
+   * debits, so a positive balance on one account never nets off an overdraft on another.
+   */
+  static forCustomer(
+    riskTier: RiskTierValue,
+    accounts: readonly AccountExposureFigures[],
+  ): RiskMetrics {
+    let exposureAtDefault = Money.zero()
+    let grossProfit = Money.zero()
+    for (const account of accounts) {
+      exposureAtDefault = exposureAtDefault.plus(account.ead)
+      grossProfit = grossProfit.plus(account.grossProfit)
+    }
+    return RiskMetrics.fromExposure({
+      probabilityOfDefault: probabilityOfDefaultForTier(riskTier),
+      exposureAtDefault,
+      grossProfit,
+    })
+  }
+
+  static #compute(pd: string, rawEad: Money, rawGrossProfit: Money): RiskMetrics {
     const ead = rawEad.roundToStorage()
-    const pd = probabilityOfDefaultForTier(input.riskTier)
     const lgd = LOSS_GIVEN_DEFAULT
 
     // Keep full 34-digit precision across PD * EAD * LGD; round once at output (ADR 0006).
     const expectedLoss = rawEad.times(pd).times(lgd).roundToStorage()
-    const grossProfit = input.grossProfit.roundToStorage()
+    const grossProfit = rawGrossProfit.roundToStorage()
     const netRiskAdjustedProfit = grossProfit.minus(expectedLoss).roundToStorage()
 
     return new RiskMetrics(ead, pd, lgd, expectedLoss, grossProfit, netRiskAdjustedProfit)
