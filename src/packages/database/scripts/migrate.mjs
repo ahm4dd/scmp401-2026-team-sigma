@@ -13,7 +13,9 @@ if (!existsSync(journalPath)) {
   process.exit(0)
 }
 
-execFileSync('pnpm', ['exec', 'drizzle-kit', 'migrate'], {
+const drizzleKitBin = resolve(packageDir, 'node_modules', 'drizzle-kit', 'bin.cjs')
+
+execFileSync(process.execPath, [drizzleKitBin, 'migrate'], {
   cwd: packageDir,
   stdio: 'inherit',
 })
