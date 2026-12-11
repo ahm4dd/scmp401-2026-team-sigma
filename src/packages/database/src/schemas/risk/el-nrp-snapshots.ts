@@ -1,5 +1,15 @@
 import { desc, sql } from 'drizzle-orm'
-import { boolean, char, check, index, numeric, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import {
+  boolean,
+  char,
+  check,
+  foreignKey,
+  index,
+  numeric,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 import { riskSchema } from './schema.js'
 import { trustProfiles } from './trust-profiles.js'
@@ -8,9 +18,7 @@ export const elNrpSnapshots = riskSchema.table(
   'el_nrp_snapshots',
   {
     snapshotId: uuid('snapshot_id').primaryKey().defaultRandom(),
-    riskProfileId: uuid('risk_profile_id')
-      .notNull()
-      .references(() => trustProfiles.riskProfileId, { onDelete: 'restrict' }),
+    riskProfileId: uuid('risk_profile_id').notNull(),
     // Logical cross-schema references to auth_schema.users & accounts_schema.accounts (ADR 0003)
     userId: uuid('user_id').notNull(),
     accountId: uuid('account_id').notNull(),
@@ -29,6 +37,12 @@ export const elNrpSnapshots = riskSchema.table(
   },
   (table) => [
     unique('uq_el_nrp_snapshots_account_cycle').on(table.accountId, table.billingCycle),
+    // Explicit name <= 63 bytes to avoid PostgreSQL identifier truncation (F25).
+    foreignKey({
+      name: 'fk_el_nrp_snapshots_risk_profile_id',
+      columns: [table.riskProfileId],
+      foreignColumns: [trustProfiles.riskProfileId],
+    }).onDelete('restrict'),
     check(
       'chk_el_nrp_snapshots_billing_cycle_format',
       sql`${table.billingCycle} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,

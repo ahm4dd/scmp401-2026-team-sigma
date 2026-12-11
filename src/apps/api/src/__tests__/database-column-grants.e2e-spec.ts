@@ -40,6 +40,7 @@ const EXPECTED_UPDATABLE_COLUMNS: Record<string, readonly string[]> = {
   'auth_schema.users': [
     'auth_status',
     'failed_login_count',
+    'failed_recovery_count',
     'first_failed_login_at',
     'kyc_id_encrypted',
     'kyc_verified',
@@ -89,6 +90,7 @@ const APPLICATION_SCHEMAS = [
 ]
 
 interface Fixture {
+  readonly userId: string
   readonly accountId: string
   readonly transactionId: string
   readonly paymentId: string
@@ -99,12 +101,24 @@ interface Fixture {
 async function insertFixture(client: PoolClient): Promise<Fixture> {
   const suffix = globalThis.crypto.randomUUID().slice(0, 8)
   const {
+    rows: [user],
+  } = await client.query<{ userId: string }>(
+    `INSERT INTO auth_schema.users
+       (email, full_name, phone_number, password_hash, role)
+     VALUES ($1, 'E2E User', $2, '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2', 'CUSTOMER')
+     RETURNING user_id AS "userId"`,
+    [
+      `e2e-${suffix}@sigma.local`,
+      'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
+    ],
+  )
+  const {
     rows: [account],
   } = await client.query<{ accountId: string }>(
     `INSERT INTO accounts_schema.accounts (account_number, user_id, account_type, overdraft_limit)
      VALUES ($1, $2, 'CURRENT', '500.0000')
      RETURNING account_id AS "accountId"`,
-    [`E2E-${suffix}`, globalThis.crypto.randomUUID()],
+    [`E2E-${suffix}`, user?.userId],
   )
   const {
     rows: [merchant],
@@ -145,10 +159,11 @@ async function insertFixture(client: PoolClient): Promise<Fixture> {
     ],
   )
 
-  if (!account || !transaction || !hold || !outbox) {
+  if (!user || !account || !transaction || !hold || !outbox) {
     throw new Error('Fixture insert returned no row.')
   }
   return {
+    userId: user.userId,
     accountId: account.accountId,
     transactionId: transaction.transactionId,
     paymentId: hold.paymentId,
@@ -356,6 +371,13 @@ describe('sigma_app column-level update grants and immutable columns (ADR 0003, 
           WHERE outbox_id = $1 AND status = 'PENDING'`,
         [fixture.outboxId],
       )
+      // UC-08 (F26): per-user failed recovery counter increments cleanly via column-level grant.
+      const recoveryCounter = await client.query(
+        `UPDATE auth_schema.users
+            SET failed_recovery_count = failed_recovery_count + 1, updated_at = now()
+          WHERE user_id = $1`,
+        [fixture.userId],
+      )
       const {
         rows: [account],
       } = await client.query<{ balance: string; status: string; version: number }>(
@@ -364,13 +386,15 @@ describe('sigma_app column-level update grants and immutable columns (ADR 0003, 
       )
 
       return {
-        rowCounts: [hold, transaction, credit, freeze, retry, processed].map((r) => r.rowCount),
+        rowCounts: [hold, transaction, credit, freeze, retry, processed, recoveryCounter].map(
+          (r) => r.rowCount,
+        ),
         account,
       }
     })
 
     expect(result).toEqual({
-      rowCounts: [1, 1, 1, 1, 1, 1],
+      rowCounts: [1, 1, 1, 1, 1, 1, 1],
       account: { balance: '75.0000', status: 'FROZEN', version: 3 },
     })
   })

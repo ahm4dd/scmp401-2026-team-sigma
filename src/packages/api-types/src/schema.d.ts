@@ -961,6 +961,7 @@ export interface components {
       email: string
       /**
        * Format: password
+       * @description User account password verified against BCrypt cost-12 hash (capped at 72 UTF-8 bytes to prevent silent BCrypt truncation, SR-1.1).
        * @example CorrectHorseBatteryStaple!9
        */
       password: string
@@ -1073,6 +1074,7 @@ export interface components {
       resetToken: string
       /**
        * Format: password
+       * @description New password capped at 72 UTF-8 bytes to prevent silent BCrypt truncation (must not match any of the last 5 passwords, SR-1.3).
        * @example NewSecureBankingPass!2026
        */
       newPassword: string

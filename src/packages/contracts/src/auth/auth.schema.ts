@@ -10,6 +10,11 @@ import {
 
 export const TOTP_CODE_REGEX = /^\d{6}$/u
 export const BACKUP_CODE_REGEX = /^[A-Z0-9]{10}$/u
+export const MAX_PASSWORD_UTF8_BYTES = 72
+
+const utf8Encoder = new TextEncoder()
+const withinBcryptByteLimit = (value: string): boolean =>
+  utf8Encoder.encode(value).length <= MAX_PASSWORD_UTF8_BYTES
 
 export const totpCodeSchema = z
   .string()
@@ -109,9 +114,13 @@ export const loginRequestSchema = z
     password: z
       .string()
       .min(1)
-      .max(128)
+      .max(MAX_PASSWORD_UTF8_BYTES)
+      .refine(withinBcryptByteLimit, {
+        message: 'Password must not exceed 72 UTF-8 bytes.',
+      })
       .meta({
-        description: 'User account password verified against BCrypt cost-12 hash (SR-1.1).',
+        description:
+          'User account password verified against BCrypt cost-12 hash (max 72 UTF-8 bytes to prevent silent BCrypt truncation, SR-1.1).',
         examples: ['CorrectHorseBatteryStaple!9'],
       }),
     totpCode: totpCodeSchema.optional().meta({
@@ -303,9 +312,13 @@ export const passwordRecoveryConfirmRequestSchema = z
     newPassword: z
       .string()
       .min(12)
-      .max(128)
+      .max(MAX_PASSWORD_UTF8_BYTES)
+      .refine(withinBcryptByteLimit, {
+        message: 'Password must not exceed 72 UTF-8 bytes.',
+      })
       .meta({
-        description: 'New password (must not match any of the last 5 passwords, SR-1.3).',
+        description:
+          'New password (max 72 UTF-8 bytes to prevent silent BCrypt truncation; must not match any of the last 5 passwords, SR-1.3).',
         examples: ['NewSecureBankingPass!2026'],
       }),
     totpCode: totpCodeSchema.optional(),

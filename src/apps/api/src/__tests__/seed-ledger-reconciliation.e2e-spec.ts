@@ -17,13 +17,16 @@ describe('seeded balances reconcile with the journal (DR-2, UR-3, SR-3.3)', () =
 
   beforeAll(async () => {
     // Seeds run as sigma_migrator_login (ADR 0003); assertions read as sigma_app_login.
+    // Serialize concurrent seed runs across parallel E2E workers on an unseeded CI DB.
     const migrator = await connectTestDatabase('MIGRATOR_DATABASE_URL')
     try {
+      await migrator.query('SELECT pg_advisory_lock(401001)')
       const seedSql = readFileSync(fileURLToPath(SEED_SQL_URL), 'utf8')
       // Twice: the seed is idempotent and must not post opening deposits again.
       await migrator.query(seedSql)
       await migrator.query(seedSql)
     } finally {
+      await migrator.query('SELECT pg_advisory_unlock(401001)').catch(() => {})
       await migrator.end()
     }
     client = await connectTestDatabase()
