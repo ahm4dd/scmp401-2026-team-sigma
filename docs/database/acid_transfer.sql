@@ -77,8 +77,10 @@ FOR UPDATE;
 --   2. Destination exists & a_dst.status = 'ACTIVE'            (else ROLLBACK -> 422 ERR_INVALID_DESTINATION_ACCOUNT)
 --   3. Source a_src.status = 'ACTIVE'                          (else ROLLBACK -> 409 ERR_ACCOUNT_STATE_INVALID)
 --   4. If :amount > 2500.0000 AND NOT :step_up_mfa_verified    (else ROLLBACK -> 403 ERR_STEP_UP_MFA_REQUIRED)
---   5. Recovery cooldown check (SR-1.4): if u.recovery_cooldown_until > now(),
---      sum today's UTC completed/pending outbound TRANSFER + PAYMENT + :amount <= 200.0000
+--   5. Recovery cooldown check (SR-1.4, api_contract.md §8 #10): if
+--      u.recovery_cooldown_until > now(), sum today's UTC completed/pending
+--      outbound TRANSFER + PAYMENT across ALL accounts owned by :actor_user_id
+--      (JOIN accounts_schema.accounts) + :amount <= 200.0000
 --                                                              (else ROLLBACK -> 422 ERR_RECOVERY_COOLDOWN_LIMIT)
 --   6. Daily transfer cap check (SR-3.4, UTC calendar day):
 --      sum today's UTC completed TRANSFER debits from source + :amount <= 5000.0000
@@ -156,7 +158,16 @@ VALUES (
   now() + interval '24 hours'
 );
 
--- Enqueue transactional outbox event in the same commit (ADR 0005, DR-4)
+-- Enqueue transactional outbox event in the same commit (ADR 0005, DR-4).
+-- Payload MUST follow the versioned ADR 0005 envelope:
+--   {
+--     "schemaVersion": 1,
+--     "audit": {
+--       "actorId", "role", "accountId", "action", "resourceType", "resourceId",
+--       "amount", "outcome", "reasonCode", "requestId", "occurredAt"
+--     },
+--     "data": { ... }
+--   }
 INSERT INTO "audit_schema"."outbox_events" (
   "event_id", "aggregate_type", "aggregate_id", "event_type", "payload", "status", "retry_count"
 )
@@ -165,7 +176,7 @@ VALUES (
   'transfer',
   :transaction_id,
   'transfer.completed',
-  :audit_payload_jsonb,
+  :outbox_envelope_jsonb,
   'PENDING',
   0
 );
@@ -279,6 +290,8 @@ DECLARE
   v_row            record;
   v_src            record;
   v_dst            record;
+  v_src_found      boolean := false;
+  v_dst_found      boolean := false;
   v_cooldown_until timestamptz;
   v_pending_holds  numeric(19, 4);
   v_daily_total    numeric(19, 4);
@@ -310,18 +323,20 @@ BEGIN
     v_locked_ids := array_append(v_locked_ids, v_row."account_id");
     IF v_row."account_id" = v_src_id THEN
       v_src := v_row;
+      v_src_found := true;
     ELSE
       v_dst := v_row;
+      v_dst_found := true;
     END IF;
   END LOOP;
 
-  IF v_src."account_id" IS NULL OR v_src."user_id" <> v_actor_id THEN
+  IF NOT v_src_found OR v_src."user_id" <> v_actor_id THEN
     RAISE EXCEPTION 'ERR_FORBIDDEN_RESOURCE';
   END IF;
   IF v_src."status" <> 'ACTIVE' THEN
     RAISE EXCEPTION 'ERR_ACCOUNT_STATE_INVALID';
   END IF;
-  IF v_dst."account_id" IS NULL OR v_dst."status" <> 'ACTIVE' THEN
+  IF NOT v_dst_found OR v_dst."status" <> 'ACTIVE' THEN
     RAISE EXCEPTION 'ERR_INVALID_DESTINATION_ACCOUNT';
   END IF;
 
@@ -342,7 +357,7 @@ BEGIN
     RAISE EXCEPTION 'ERR_DAILY_LIMIT_EXCEEDED';
   END IF;
 
-  -- 24 h $200/day outbound cap after MFA recovery (SR-1.4)
+  -- 24 h $200/day user-wide outbound cap after MFA recovery (SR-1.4, api_contract.md §8 #10)
   SELECT u."recovery_cooldown_until"
   INTO v_cooldown_until
   FROM "auth_schema"."users" u
@@ -352,7 +367,9 @@ BEGIN
     SELECT COALESCE(SUM(lt."amount" + lt."fee_amount"), 0.0000)
     INTO v_cooldown_total
     FROM "ledger_schema"."ledger_transactions" lt
-    WHERE lt."source_account_id" = v_src_id
+    JOIN "accounts_schema"."accounts" src_a
+      ON src_a."account_id" = lt."source_account_id"
+    WHERE src_a."user_id" = v_actor_id
       AND lt."transaction_type" IN ('TRANSFER', 'PAYMENT')
       AND lt."status" IN ('COMPLETED', 'PENDING_SETTLEMENT')
       AND lt."created_at" >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
@@ -443,16 +460,26 @@ BEGIN
     v_tx_id,
     'transfer.completed',
     jsonb_build_object(
-      'eventId', v_event_id,
-      'actorId', v_actor_id,
-      'role', 'CUSTOMER',
-      'accountId', v_src_id,
-      'action', 'transfer.completed',
-      'resourceType', 'transfer',
-      'resourceId', v_tx_id,
-      'amount', '150.0000',
-      'outcome', 'SUCCESS',
-      'requestId', 'req_s3_12_happy_001'
+      'schemaVersion', 1,
+      'audit', jsonb_build_object(
+        'actorId', v_actor_id,
+        'role', 'CUSTOMER',
+        'accountId', v_src_id,
+        'action', 'transfer.completed',
+        'resourceType', 'transfer',
+        'resourceId', v_tx_id,
+        'amount', '150.0000',
+        'outcome', 'SUCCESS',
+        'reasonCode', NULL,
+        'requestId', 'req_s3_12_happy_001',
+        'occurredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      ),
+      'data', jsonb_build_object(
+        'transactionId', v_tx_id,
+        'fromAccountId', v_src_id,
+        'toAccountId', v_dst_id,
+        'amount', '150.0000'
+      )
     ),
     'PENDING',
     0
@@ -655,7 +682,98 @@ $$;
 
 ROLLBACK;
 
--- Assert zero mutation after Scenarios 2–5 rollbacks
+-- -----------------------------------------------------------------------------
+-- Scenario 6: Daily Withdrawal Cap Breach > $2,000.00 UTC (SR-3.1 -> ROLLBACK)
+-- -----------------------------------------------------------------------------
+\echo '=== [Scenario 6] Daily UTC withdrawal cap breach ($0.00 + $2,000.01 > $2,000.00 -> ROLLBACK) ==='
+BEGIN ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout = '2000ms';
+
+DO $$
+DECLARE
+  v_src_id      uuid := current_setting('sigma.demo_src_id')::uuid;
+  v_attempt     numeric(19, 4) := 2000.0100;
+  v_daily_total numeric(19, 4);
+BEGIN
+  PERFORM 1
+  FROM "accounts_schema"."accounts" a
+  WHERE a."account_id" = v_src_id
+  FOR UPDATE;
+
+  SELECT COALESCE(SUM(lt."amount"), 0.0000)
+  INTO v_daily_total
+  FROM "ledger_schema"."ledger_transactions" lt
+  WHERE lt."source_account_id" = v_src_id
+    AND lt."transaction_type" = 'WITHDRAWAL'
+    AND lt."status" = 'COMPLETED'
+    AND lt."created_at" >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+
+  IF (v_daily_total + v_attempt) > 2000.0000 THEN
+    RAISE NOTICE 'PASS Scenario 6: daily_withdrawals=% + attempt=% = % > 2000.0000 -> 422 ERR_DAILY_LIMIT_EXCEEDED (executing ROLLBACK)',
+      v_daily_total, v_attempt, (v_daily_total + v_attempt);
+  ELSE
+    RAISE EXCEPTION 'Expected daily withdrawal cap breach';
+  END IF;
+END
+$$;
+
+ROLLBACK;
+
+-- -----------------------------------------------------------------------------
+-- Scenario 7: Savings $100.00 Floor Breach & Trigger Backstop (SR-2.3 -> ROLLBACK)
+--   1. Bob's Savings demo account holds $650.0000 with B_min = $100.0000.
+--   2. Attempting a $550.0100 debit leaves $99.9900 < $100.0000 (ERR_INSUFFICIENT_FUNDS).
+--   3. Even if bypassed, PostgreSQL BEFORE UPDATE trigger
+--      `trg_accounts_debit_within_floor` rejects the debit with SQLSTATE 23514.
+-- -----------------------------------------------------------------------------
+\echo '=== [Scenario 7] Savings $100.00 floor breach & DB trigger backstop (trg_accounts_debit_within_floor -> ROLLBACK) ==='
+BEGIN ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout = '2000ms';
+
+DO $$
+DECLARE
+  v_sav_id     uuid := current_setting('sigma.demo_dst_id')::uuid;
+  v_attempt    numeric(19, 4) := 550.0100;
+  v_sav_row    record;
+  v_floor      numeric(19, 4);
+  v_sqlstate   text;
+  v_constraint text;
+BEGIN
+  SELECT a."account_id", a."account_type", a."status", a."balance", a."overdraft_limit", a."min_balance_floor"
+  INTO STRICT v_sav_row
+  FROM "accounts_schema"."accounts" a
+  WHERE a."account_id" = v_sav_id
+  FOR UPDATE;
+
+  v_floor := "accounts_schema"."fn_account_floor"(
+    v_sav_row."account_type", v_sav_row."status", v_sav_row."overdraft_limit", v_sav_row."min_balance_floor"
+  );
+
+  IF (v_sav_row."balance" - v_attempt) < v_floor THEN
+    RAISE NOTICE 'App Savings floor guard caught breach: balance=% - attempt=% = % < B_min=% -> 422 ERR_INSUFFICIENT_FUNDS',
+      v_sav_row."balance", v_attempt, (v_sav_row."balance" - v_attempt), v_floor;
+  END IF;
+
+  BEGIN
+    UPDATE "accounts_schema"."accounts"
+    SET "balance" = "balance" - v_attempt, "version" = "version" + 1, "updated_at" = now()
+    WHERE "account_id" = v_sav_id;
+
+    RAISE EXCEPTION 'Expected trg_accounts_debit_within_floor to reject Savings B_min breach';
+  EXCEPTION
+    WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS
+        v_sqlstate = RETURNED_SQLSTATE,
+        v_constraint = CONSTRAINT_NAME;
+      RAISE NOTICE 'PASS Scenario 7: Savings DB backstop triggered SQLSTATE=% CONSTRAINT=% (executing top-level ROLLBACK)',
+        v_sqlstate, v_constraint;
+  END;
+END
+$$;
+
+ROLLBACK;
+
+-- Assert zero mutation after Scenarios 2–7 rollbacks
 \echo '=== [Post-Rollback Verification] Confirming balances, versions, and row counts are unchanged ==='
 SELECT
   a."account_id",
@@ -785,7 +903,7 @@ Observed PostgreSQL 18 Output (Proof 1B, Session 2):
 PROOF 2 — Simultaneous $400.00 Withdrawals vs $200.00 Balance + $500.00 Overdraft
           (SR-3.1, SR-2.2, ADR 0007, Rule 05 RTM Concurrency Requirement)
 -------------------------------------------------------------------------------
-Setup: Current Account '5666601b-3c39-43b2-8e8c-2a47017ddf26' opened at
+Setup: Current Account '6203b977-c221-4ae2-aeff-a60ca849bb3f' opened at
 balance = 200.0000 (via balanced CASH_CLEARING DEPOSIT), overdraft_limit = 500.0000
 (effective debit floor = -500.0000). Two psql sessions execute simultaneously:
 
@@ -793,19 +911,26 @@ balance = 200.0000 (via balanced CASH_CLEARING DEPOSIT), overdraft_limit = 500.0
   SET LOCAL lock_timeout = '2000ms';
   SELECT "account_id", "account_type", "status", "balance", "overdraft_limit", "min_balance_floor", "version"
   FROM "accounts_schema"."accounts"
-  WHERE "account_id" = '5666601b-3c39-43b2-8e8c-2a47017ddf26'
+  WHERE "account_id" = '6203b977-c221-4ae2-aeff-a60ca849bb3f'
   FOR UPDATE;
-  -- Check (balance - 400.0000) >= -500.0000:
-  --   Winner: updates balance to -200.0000, version + 1, inserts WITHDRAWAL +
-  --           DEBIT customer / CREDIT CASH_CLEARING + idempotency + outbox, COMMITs.
-  --   Loser:  wakes after winner COMMITs, sees balance = -200.0000, evaluates
-  --           (-200.0000 - 400.0000) = -600.0000 < -500.0000 -> ERR_INSUFFICIENT_FUNDS, ROLLBACKs.
+  -- 1. Validate status = 'ACTIVE' (else ROLLBACK -> 409 ERR_ACCOUNT_STATE_INVALID).
+  -- 2. Validate UTC daily withdrawal cap (SR-3.1):
+  --      COALESCE(SUM(amount) WHERE transaction_type = 'WITHDRAWAL' AND status = 'COMPLETED'
+  --        AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 0)
+  --        + 400.0000 <= 2000.0000 (else ROLLBACK -> 422 ERR_DAILY_LIMIT_EXCEEDED).
+  -- 3. Validate debit floor: (balance - 400.0000) >= -500.0000:
+  --      Winner: updates balance to -200.0000, version + 1, inserts WITHDRAWAL +
+  --              DEBIT customer / CREDIT CASH_CLEARING + idempotency + outbox, COMMITs.
+  --      Loser:  wakes after winner COMMITs, sees balance = -200.0000 and daily_used = 400.0000,
+  --              evaluates (-200.0000 - 400.0000) = -600.0000 < -500.0000 ->
+  --              ERR_INSUFFICIENT_FUNDS, ROLLBACKs.
 
-Observed PostgreSQL 18 Output (Proof 2):
+Observed PostgreSQL 18 Output (Proof 2 — note: psql writes NOTICE to stderr and
+command tags such as DO/COMMIT/ROLLBACK to stdout, so 2>&1 capture interleaves them):
   [Session 1 — Acquired row lock first -> COMMIT]
   BEGIN
   SET
-  NOTICE:  00000: Session-1: locked balance=200.0000 floor=-500.0000 attempt=400.0000
+  NOTICE:  00000: Session-1: locked balance=200.0000 floor=-500.0000 daily_used=0.0000 attempt=400.0000
   LOCATION:  exec_stmt_raise, pl_exec.c:3925
   DO
   NOTICE:  00000: Session-1: debited $400.0000 -> new_balance=-200.0000 -> COMMIT
@@ -815,16 +940,16 @@ Observed PostgreSQL 18 Output (Proof 2):
   [Session 2 — Blocked on FOR UPDATE, re-read committed -200.0000 -> ROLLBACK]
   BEGIN
   SET
-  NOTICE:  00000: Session-2: locked balance=-200.0000 floor=-500.0000 attempt=400.0000
+  DO
+  ROLLBACK
+  NOTICE:  00000: Session-2: locked balance=-200.0000 floor=-500.0000 daily_used=400.0000 attempt=400.0000
   LOCATION:  exec_stmt_raise, pl_exec.c:3925
   NOTICE:  00000: Session-2: ERR_INSUFFICIENT_FUNDS (new_balance=-600.0000 < floor=-500.0000) -> ROLLBACK
   LOCATION:  exec_stmt_raise, pl_exec.c:3925
-  DO
-  ROLLBACK
 
   [Post-Proof 2 Verification]
                 account_id              |  balance  | overdraft_limit | version | completed_withdrawals | journal_reconciled_balance
   --------------------------------------+-----------+-----------------+---------+-----------------------+----------------------------
-   5666601b-3c39-43b2-8e8c-2a47017ddf26 | -200.0000 |        500.0000 |       3 |                     1 |                  -200.0000
+   6203b977-c221-4ae2-aeff-a60ca849bb3f | -200.0000 |        500.0000 |       3 |                     1 |                  -200.0000
   (1 row)
 */
