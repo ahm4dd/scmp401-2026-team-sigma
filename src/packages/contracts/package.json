@@ -55,6 +55,7 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "typescript7": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "catalog:"
   }
 }

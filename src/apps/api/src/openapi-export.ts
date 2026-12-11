@@ -1,11 +1,16 @@
 import 'reflect-metadata'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+
+import { parse as parseYaml } from 'yaml'
 
 import { buildOpenApiDocument, serializeOpenApiYaml } from '@/app/config/openapi.config.js'
 
 import { createApp } from './create-app.js'
+import { BUSINESS_API_PREFIX, hasBusinessRoutes, mergeOpenApiDocuments } from './openapi-merge.js'
+
+import type { OpenAPIObject } from '@nestjs/swagger'
 
 interface ExportOptions {
   readonly outputPath: string
@@ -35,26 +40,29 @@ async function exportOpenApi(): Promise<void> {
   const app = await createApp()
 
   try {
-    const document = buildOpenApiDocument(app)
-    const yaml = serializeOpenApiYaml(document)
-    const hasBusinessRoutes = Object.keys(document.paths ?? {}).some((path) =>
-      path.startsWith('/api/v1/'),
-    )
+    const generatedDocument = buildOpenApiDocument(app)
+    const baselineExists = existsSync(options.outputPath)
+    const hasBusiness = hasBusinessRoutes(generatedDocument, BUSINESS_API_PREFIX)
 
-    // ADR 0009 hand-off: preserve the hand-authored S3-13 contract until /api/v1
-    // business controllers are registered in NestJS (unless --force or --out is passed).
-    if (
-      !options.force &&
-      !options.isCustomOutput &&
-      !hasBusinessRoutes &&
-      existsSync(options.outputPath)
-    ) {
+    // ADR 0009 / F15: preserve the committed baseline contract with zero diff while no
+    // /api/v1 business controllers exist yet (unless --force or --out is explicitly passed).
+    if (!options.force && !options.isCustomOutput && !hasBusiness && baselineExists) {
       console.log(
-        `[openapi:export] Verified zero-infra Swagger export (${Object.keys(document.paths ?? {}).length} operational route(s)); preserving hand-authored ${options.outputPath} until /api/v1 controllers exist.`,
+        `[openapi:export] Verified zero-infra Swagger export (${Object.keys(generatedDocument.paths ?? {}).length} operational route(s)); preserving baseline ${options.outputPath} until /api/v1 controllers exist.`,
       )
       return
     }
 
+    let documentToWrite: OpenAPIObject = generatedDocument
+    if (!options.force && !options.isCustomOutput && baselineExists) {
+      const baselineRaw = await readFile(options.outputPath, 'utf8')
+      const baselineDocument = parseYaml(baselineRaw) as OpenAPIObject
+      documentToWrite = mergeOpenApiDocuments(baselineDocument, generatedDocument, {
+        pathPrefix: BUSINESS_API_PREFIX,
+      })
+    }
+
+    const yaml = serializeOpenApiYaml(documentToWrite)
     await mkdir(dirname(options.outputPath), { recursive: true })
     await writeFile(options.outputPath, yaml, 'utf8')
     console.log(`[openapi:export] Wrote OpenAPI document to ${options.outputPath}`)

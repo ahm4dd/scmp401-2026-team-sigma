@@ -140,6 +140,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # F15 / ADR 0009: enforce structural parity between @workspace/contracts Zod schemas
+      # and docs/ui-ux/openapi.yaml before exporting and regenerating api-types.
+      - name: Verify Zod ↔ OpenAPI schema parity
+        run: pnpm --filter @workspace/contracts test
+
       # ADR 0009: the document is exported from the Zod route schemas without
       # PostgreSQL/Redis, then api:gen reads the committed docs/ui-ux/openapi.yaml.
       - name: Export OpenAPI document
