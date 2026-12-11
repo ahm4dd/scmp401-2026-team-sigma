@@ -1,0 +1,57 @@
+/**
+ * Domain constants for Customer Trust Score, Tiered Overdraft, Savings Floor,
+ * EL/NRP Modeling, and AML Thresholds (SRS SR-2.1 to SR-2.4, DR-1, DR-3, ADR 0006).
+ *
+ * All monetary amounts and rates are exact decimal strings; never JS number arithmetic.
+ */
+export const KYC_SCORE_MIN = 0
+export const KYC_SCORE_MAX = 40
+
+export const CREDIT_SCORE_MIN = 0
+export const CREDIT_SCORE_MAX = 35
+
+export const TENURE_SCORE_MIN = 0
+export const TENURE_SCORE_MAX = 25
+
+export const TRUST_SCORE_MIN = 0
+export const TRUST_SCORE_MAX = 100
+
+/** Penalty deductions subtracted via F_flags (SR-2.1, Rule 06). */
+export const DEFAULT_OR_CHARGEBACK_PENALTY = 15
+export const SUSPICIOUS_LOCKOUT_PENALTY = 10
+
+/** Inclusive lower bounds for Trust Score risk tiers (SR-2.1). */
+export const LOW_MIN = 75
+export const MEDIUM_MIN = 50
+export const HIGH_MIN = 30
+
+/** Probability of Default PD(T) decimal strings by Risk Tier (SR-2.4, ADR 0006). */
+export const RISK_TIER_PD = {
+  LOW: '0.0200',
+  MEDIUM: '0.1000',
+  HIGH: '0.2500',
+  CRITICAL: '0.5000',
+} as const
+
+/** Loss Given Default LGD for unsecured overdraft exposure (SR-2.4, ADR 0006). */
+export const LOSS_GIVEN_DEFAULT = '0.7500'
+
+/** Tiered Current Account overdraft limits L_max as exact decimal strings (SR-2.1, SR-2.2). */
+export const CURRENT_OVERDRAFT_LIMIT_BY_TIER = {
+  LOW: '500.0000',
+  MEDIUM: '200.0000',
+  HIGH: '0.0000',
+  CRITICAL: '0.0000',
+} as const
+
+/** Savings & Current account policy constants (SR-2.3). */
+export const SAVINGS_MIN_BALANCE_FLOOR = '100.0000'
+export const SAVINGS_ANNUAL_INTEREST_RATE = '0.0250'
+export const CURRENT_MIN_BALANCE_FLOOR = '0.0000'
+export const CURRENT_ANNUAL_INTEREST_RATE = '0.0000'
+
+/** Single-transaction Anti-Money Laundering reporting threshold (DR-3). */
+export const AML_REPORTING_THRESHOLD = '10000.0000'
+
+/** Consecutive billing cycles with NRP < 0 that trigger automatic overdraft suspension (SR-2.4). */
+export const NEGATIVE_NRP_SUSPENSION_CYCLES = 2

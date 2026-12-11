@@ -11,6 +11,7 @@ import { HealthModule } from '@/app/health/health.module.js'
 import { createLoggerParams } from '@/app/logger/logger.config.js'
 import { RequestIdMiddleware } from '@/app/middleware/request-id.middleware.js'
 import { RedisModule } from '@/app/redis/redis.module.js'
+import { RiskModule } from '@/modules/risk/risk.module.js'
 
 import type { Env } from '@/app/config/env.schema.js'
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common'
@@ -46,6 +47,7 @@ import type { Request } from 'express'
     DatabaseModule,
     RedisModule,
     HealthModule,
+    RiskModule,
   ],
   providers: [
     {
