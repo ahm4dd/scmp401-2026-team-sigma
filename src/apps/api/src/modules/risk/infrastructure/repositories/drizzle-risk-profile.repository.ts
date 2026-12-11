@@ -63,6 +63,14 @@ function toSnapshotRecord(row: ElNrpSnapshotRow): ElNrpSnapshotRecord {
  * Drizzle ORM persistence adapter for the risk bounded context (ADR 0003).
  * Imports exclusively from @workspace/database/risk to satisfy schema-ownership-risk.
  * Methods given a TransactionContext run on the caller's open transaction.
+ *
+ * SQLSTATE mapping (ADR 0007, delegated to {@link toPersistenceError}):
+ * - `55P03` (lock_not_available), `40P01` (deadlock_detected), `40001` (serialization_failure)
+ *   → `ERR_CONCURRENT_TX_CONFLICT` (`409`).
+ * - `23505` (unique_violation, e.g. `uq_trust_profiles_user_id`, `trust_profiles_pkey`,
+ *   `uq_el_nrp_snapshots_account_cycle`) → `ERR_TX_ROLLBACK` (`500`). ADR 0004/0007 reserve
+ *   `23505` for the idempotency replay path only, never concurrency conflicts.
+ * - Any other driver error → `ERR_TX_ROLLBACK` (`500`).
  */
 @Injectable()
 export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
@@ -157,24 +165,20 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
         return
       }
 
-      await db
-        .insert(trustProfiles)
-        .values({
-          riskProfileId: profile.id,
-          userId: profile.userId,
-          ...payload,
-        })
-        .onConflictDoUpdate({
-          target: trustProfiles.riskProfileId,
-          set: payload,
-        })
+      // Plain INSERT (no upsert): duplicate user_id (`uq_trust_profiles_user_id`) or duplicate
+      // risk_profile_id (`trust_profiles_pkey`) raises SQLSTATE 23505 -> ERR_TX_ROLLBACK.
+      await db.insert(trustProfiles).values({
+        riskProfileId: profile.id,
+        userId: profile.userId,
+        ...payload,
+      })
     } catch (error) {
       throw toPersistenceError(error)
     }
   }
 
-  async recordEvaluation(record: RiskEvaluationRecord): Promise<void> {
-    const db = this.executor()
+  async recordEvaluation(record: RiskEvaluationRecord, tx?: TransactionContext): Promise<void> {
+    const db = this.executor(tx)
     try {
       await db.insert(riskEvaluations).values({
         riskProfileId: record.riskProfileId,

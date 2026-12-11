@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { resolveInvalidAmountErrorCode } from '@/common/amount-error-code.js'
+
 import {
   accountIdParamSchema,
   accountResponseSchema,
@@ -16,10 +18,17 @@ const VALID_USER_ID = '11111111-1111-4111-8111-111111111111'
 
 describe('accounts contract schemas', () => {
   describe('createAccountRequestSchema', () => {
-    it('accepts CURRENT and SAVINGS creation payloads', () => {
+    it('accepts CURRENT (with or without openingDeposit) and SAVINGS with openingDeposit', () => {
       expect(
         createAccountRequestSchema.safeParse({
           accountType: 'CURRENT',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        createAccountRequestSchema.safeParse({
+          accountType: 'CURRENT',
+          openingDeposit: '50.00',
         }).success,
       ).toBe(true)
 
@@ -30,6 +39,27 @@ describe('accounts contract schemas', () => {
           ownerUserId: VALID_USER_ID,
         }).success,
       ).toBe(true)
+    })
+
+    it('requires openingDeposit when accountType is SAVINGS (UC-02 4a, SR-2.3)', () => {
+      const result = createAccountRequestSchema.safeParse({
+        accountType: 'SAVINGS',
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues).toEqual([
+          expect.objectContaining({
+            path: ['openingDeposit'],
+            message: 'Opening deposit is required when opening a SAVINGS account.',
+          }),
+        ])
+      }
+    })
+
+    it('preserves the ERR_INVALID_DEPOSIT_AMOUNT marker on openingDeposit after superRefine', () => {
+      expect(resolveInvalidAmountErrorCode(createAccountRequestSchema, ['openingDeposit'])).toBe(
+        'ERR_INVALID_DEPOSIT_AMOUNT',
+      )
     })
 
     it('rejects unknown keys, invalid account types, and numeric openingDeposit', () => {
