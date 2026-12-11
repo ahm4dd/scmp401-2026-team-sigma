@@ -1,4 +1,4 @@
-// Five-schema namespaces per ADR 0003. Business tables are deferred to S3-11 (#29).
+// Five-schema namespaces and tables per ADR 0003 and S3-11 (#29).
 export * from './accounts/index.js'
 export * from './audit/index.js'
 export * from './auth/index.js'
