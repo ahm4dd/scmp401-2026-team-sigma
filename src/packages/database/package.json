@@ -40,6 +40,7 @@
     "format": "oxfmt --write src scripts drizzle.config.ts tsdown.config.ts",
     "format:check": "oxfmt --check src scripts drizzle.config.ts tsdown.config.ts",
     "typecheck": "tsc --noEmit",
+    "db:bootstrap": "node scripts/bootstrap-roles.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:push": "drizzle-kit push",

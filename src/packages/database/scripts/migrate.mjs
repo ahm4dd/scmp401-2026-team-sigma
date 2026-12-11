@@ -13,6 +13,14 @@ if (!existsSync(journalPath)) {
   process.exit(0)
 }
 
+// Migrations run as sigma_migrator_login (ADR 0003); drizzle.config.ts reads this URL.
+if (!process.env['MIGRATOR_DATABASE_URL']) {
+  console.error(
+    '[database] MIGRATOR_DATABASE_URL is required to run db:migrate (run db:bootstrap first on a new database).',
+  )
+  process.exit(1)
+}
+
 const drizzleKitBin = resolve(packageDir, 'node_modules', 'drizzle-kit', 'bin.cjs')
 
 execFileSync(process.execPath, [drizzleKitBin, 'migrate'], {

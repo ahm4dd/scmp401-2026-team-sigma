@@ -78,7 +78,10 @@ cp .env.example .env
 # 4. Install root/workspace dependencies
 pnpm install
 
-# 5. After S3-19: migrate and seed
+# 5. Provision the database login roles (once per database; idempotent),
+#    then migrate and seed as the migrator role. Export the .env values first.
+set -a && . ./.env && set +a
+pnpm --filter @workspace/database db:bootstrap
 pnpm db:migrate
 pnpm db:seed
 
@@ -88,14 +91,14 @@ pnpm dev
 
 Expected local endpoints after `S3-19`:
 
-| Service          | URL                                                 |
-| :--------------- | :-------------------------------------------------- |
-| API              | `http://localhost:3000/api/v1`                      |
-| API reference    | `http://localhost:3000/docs` (Scalar, dev only)     |
-| OpenAPI document | `/openapi.json`, `/openapi.yaml`                    |
-| Web SPA          | `http://localhost:8080`                             |
-| PostgreSQL       | `localhost:5432` (`sigma` / `sigma` / `sigma_bank`) |
-| Redis            | `localhost:6379`                                    |
+| Service          | URL                                                           |
+| :--------------- | :------------------------------------------------------------ |
+| API              | `http://localhost:3000/api/v1`                                |
+| API reference    | `http://localhost:3000/docs` (Scalar, dev only)               |
+| OpenAPI document | `/openapi.json`, `/openapi.yaml`                              |
+| Web SPA          | `http://localhost:8080`                                       |
+| PostgreSQL       | `localhost:5432` / `sigma_bank` (login roles: `.env.example`) |
+| Redis            | `localhost:6379`                                              |
 
 **Never commit `.env`.** It is ignored. Use `.env.example` as the documented template.
 
@@ -159,6 +162,7 @@ pnpm test:e2e
 pnpm deps
 
 # Database
+pnpm --filter @workspace/database db:bootstrap   # login roles; superuser DATABASE_ADMIN_URL
 pnpm db:generate
 pnpm db:migrate
 pnpm db:push       # throwaway local databases only; CI and shared DBs use db:migrate
@@ -196,7 +200,7 @@ Controllers must stay thin: guards, decorators, one use-case call, response mapp
 
 1. Update the Drizzle schema in `src/packages/database/src/schemas/`.
 2. Run `pnpm db:generate`; review the generated SQL.
-3. Run `pnpm db:migrate` against local PostgreSQL.
+3. Run `pnpm db:migrate` against local PostgreSQL (it connects as `sigma_migrator_login`). Grant any `INSERT`, column-level `UPDATE`, or `DELETE` a new table needs in the same change: new tables get only `SELECT` for `sigma_app` by default.
 4. Update seeds if needed.
 5. Export the human-readable DDL to `docs/database/schema.sql` when the issue requires it.
 6. Add or update repository E2E tests.
@@ -263,7 +267,7 @@ No ad-hoc strings in controllers or services.
 | SRS RTM / concurrency     | `/tests/<SuiteName>.spec.ts`               | Vitest + real PostgreSQL/Redis       | Names map 1:1 to SRS §8                         |
 | Web integration/unit      | Colocated `*.test.ts(x)`                   | Vitest + Testing Library + MSW       | See Rule 08                                     |
 
-`src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL (`DATABASE_URL`) and Redis (`REDIS_URL`); keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
+`src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL reached as the app login role (`DATABASE_URL`, never the superuser or migrator; [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)) and Redis (`REDIS_URL`). E2E data is isolated with random IDs and `globalThis.e2ePrefix`, never deleted as the app; keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
 
 ### 7.2 Mandatory RTM suites
 
@@ -318,7 +322,7 @@ CI runs the same commands, plus checks that do not need a local run:
 | `conventions` | Branch name, PR title, every commit subject, `Closes #<issue>` in the PR body, linked issue assigned to the PR author |
 | `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds                               |
 | `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed                             |
-| `e2e`         | `db:migrate` against PostgreSQL 18, then `test:e2e` including the RTM suites                                          |
+| `e2e`         | `db:bootstrap` and `db:migrate` (migrator role), then `test:e2e` including the RTM suites as the app login role       |
 | CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                                      |
 
 A red pipeline blocks merge.
@@ -421,6 +425,8 @@ Boundary enforcement is mechanical:
 | Install fails: build script not allowed                   | Add the package to `allowBuilds` in `pnpm-workspace.yaml` (`true` only if it truly needs to build)       |
 | `docker compose up` port conflict                         | Stop the local PostgreSQL/Redis using ports 5432/6379, or change the host port mapping                   |
 | `ECONNREFUSED 5432`                                       | `docker compose ps`; wait for the PostgreSQL health check                                                |
+| API refuses to start: session `violates ADR 0003`         | `DATABASE_URL` must use `sigma_app_login`; run `db:bootstrap`, then migrate as `MIGRATOR_DATABASE_URL`   |
+| `password authentication failed for user "sigma_*_login"` | Rerun `pnpm --filter @workspace/database db:bootstrap` with the same `.env` (it resets the passwords)    |
 | `428 ERR_PRECONDITION_REQUIRED`                           | Send `If-Match` from the latest `GET`                                                                    |
 | `412 ERR_PRECONDITION_FAILED`                             | Refresh the resource; the version is stale                                                               |
 | `409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`                    | Use a new `X-Idempotency-Key` for a different payload                                                    |

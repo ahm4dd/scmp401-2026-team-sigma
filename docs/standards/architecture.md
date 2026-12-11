@@ -172,6 +172,16 @@ Database roles ([ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)):
 - `sigma_app` → the API and outbox worker; `SELECT`/`INSERT` only on journal and audit tables (`UPDATE`, `DELETE`, `TRUNCATE` revoked)
 - `sigma_reporting` → `SELECT` on reporting views through a separate read-only pool
 
+These are `NOLOGIN` group roles. Each process connects as a login role that inherits exactly one of them:
+
+| Login role              | Connection string        | Used by                                |
+| :---------------------- | :----------------------- | :------------------------------------- |
+| `sigma_app_login`       | `DATABASE_URL`           | the API and outbox worker, E2E suites  |
+| `sigma_migrator_login`  | `MIGRATOR_DATABASE_URL`  | `db:migrate`, `db:seed`, `drizzle-kit` |
+| `sigma_reporting_login` | `REPORTING_DATABASE_URL` | the `admin` reporting read-only pool   |
+
+Login roles and their passwords never appear in migrations: `pnpm --filter @workspace/database db:bootstrap` provisions them from the connection strings, using a superuser `DATABASE_ADMIN_URL` that only that script receives. The API refuses to start on a superuser, elevated, or migrator session. Default privileges give tables created by later migrations `SELECT` only for `sigma_app`; the creating migration grants any write privileges explicitly. Tests run as the app role and never delete rows it cannot delete; they isolate data with random IDs and `globalThis.e2ePrefix`.
+
 A single transaction cannot switch between per-module login roles, so module ownership is enforced in code: `@workspace/database` exposes one subpath per schema, and dependency-cruiser allows only the owning module's `infrastructure/` to import it. The architecture specification's `role_*` names describe this logical ownership.
 
 No module may query another module's schema directly. Cross-context access goes through a port or an event.

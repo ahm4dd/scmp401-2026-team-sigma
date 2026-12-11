@@ -3,9 +3,10 @@ import { ConfigService } from '@nestjs/config'
 import { createDatabaseClient } from '@workspace/database'
 
 import { DB_POOL_TOKEN, DB_TOKEN } from './database.tokens.js'
+import { assertRuntimeDatabaseRole } from './runtime-role.js'
 
 import type { Env } from '@/app/config/env.schema.js'
-import type { OnModuleDestroy } from '@nestjs/common'
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import type { DatabaseClient, DatabaseConnection } from '@workspace/database'
 import type { Pool } from 'pg'
 
@@ -42,11 +43,17 @@ const DB_CONNECTION_TOKEN = Symbol('DB_CONNECTION_TOKEN')
   ],
   exports: [DB_TOKEN, DB_POOL_TOKEN],
 })
-export class DatabaseModule implements OnModuleDestroy {
+export class DatabaseModule implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(DB_POOL_TOKEN)
     private readonly pool: Pool | null,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (this.pool) {
+      await assertRuntimeDatabaseRole(this.pool)
+    }
+  }
 
   async onModuleDestroy(): Promise<void> {
     if (this.pool) {

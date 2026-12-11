@@ -15,6 +15,13 @@
       "when": 1796983850392,
       "tag": "0001_roles_grants_triggers_views",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796993745576,
+      "tag": "0002_migrator_default_privileges",
+      "breakpoints": true
     }
   ]
 }

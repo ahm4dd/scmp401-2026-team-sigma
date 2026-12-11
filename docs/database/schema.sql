@@ -8,7 +8,7 @@
 --     0005 (Outbox & Audit Hash Chain), 0006 (Money Precision), 0007 (Locking)
 --   - Frozen Contract: docs/ui-ux/api_contract.md §6
 --   - Physical ERD: docs/database/erd-physical.drawio
---   - Drizzle Migrations: src/packages/database/drizzle/0000..0001
+--   - Drizzle Migrations: src/packages/database/drizzle/0000..0002
 --
 -- Design Properties:
 --   - Repeatable execution against an existing database (no CREATE DATABASE).
@@ -16,6 +16,15 @@
 --   - Zero cross-schema physical FOREIGN KEY constraints (logical UUID REFs).
 --   - All monetary amounts are numeric(19,4); rates/PD/LGD are numeric(6,4).
 --   - Append-only enforcement on journal_entries, audit_logs, and login_logs.
+--
+-- Login Roles (ADR 0003):
+--   Roles are cluster-wide and carry passwords, so they are provisioned by
+--   `pnpm --filter @workspace/database db:bootstrap` (superuser, idempotent),
+--   not by this file or by migrations:
+--     sigma_migrator_login  -> sigma_migrator   (MIGRATOR_DATABASE_URL; session role sigma_migrator)
+--     sigma_app_login       -> sigma_app        (DATABASE_URL; the API)
+--     sigma_reporting_login -> sigma_reporting  (REPORTING_DATABASE_URL)
+--   Run db:bootstrap before this file; run this file as a superuser.
 -- =============================================================================
 
 BEGIN;
@@ -789,5 +798,21 @@ GRANT SELECT ON
   "audit_schema"."v_security_audit",
   "risk_schema"."v_risk_exposure"
 TO sigma_reporting;
+
+-- -----------------------------------------------------------------------------
+-- 11. Default Privileges for Objects Created by Later Migrations (ADR 0003)
+-- -----------------------------------------------------------------------------
+-- Only read access is defaulted; INSERT, column-level UPDATE, and DELETE MUST be
+-- granted explicitly by the migration that creates a table (a default INSERT
+-- would make new simple views auto-updatable by sigma_app).
+ALTER DEFAULT PRIVILEGES FOR ROLE sigma_migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE sigma_migrator
+  IN SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema"
+  GRANT SELECT ON TABLES TO sigma_app;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE sigma_migrator
+  IN SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema"
+  GRANT USAGE, SELECT ON SEQUENCES TO sigma_app;
 
 COMMIT;

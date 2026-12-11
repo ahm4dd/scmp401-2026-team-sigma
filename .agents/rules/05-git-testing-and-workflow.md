@@ -59,7 +59,7 @@ The project board's Status field tracks every issue:
 - Services are built with `new Service(...mocks)`. Use `Test.createTestingModule` only when a Nest-provided dependency is unavoidable.
 - Shared test infrastructure: `src/apps/api/src/__tests__/unit/factories/mock-factory.ts` (port mocks), `domain-fixtures.ts` (aggregates via factories or `reconstitute`, never via DTOs or the DB), `src/__tests__/setup.ts` (env validation, `globalThis.e2ePrefix`).
 - Import `describe`, `it`, `expect`, `vi` explicitly from `vitest`; globals are disabled.
-- E2E data is namespaced with `globalThis.e2ePrefix`.
+- E2E data is namespaced with `globalThis.e2ePrefix`. E2E suites connect as `sigma_app_login` (Rule 03) and never delete rows the app role cannot delete.
 - Arrange → Act → Assert. No `test.skip`/`it.only`, no sleeps. Poll deterministically or call the worker method directly (`processBatch()`).
 - Boundary cases are mandatory for every limit: `$500.00` vs `$500.01`, `$100.00` vs `$99.99`, `$2,500.00` vs `$2,500.01`, `$10,000.00` vs `$9,999.99`, and Trust Score tier edges (`T = 75` vs `74`, `50` vs `49`, `30` vs `29`).
 
@@ -95,7 +95,7 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 | `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body, linked issue assigned to the PR author; PRs into `main` only from `develop` |
 | `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds (once the workspace exists)                                    |
 | `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                                         |
-| `e2e`         | `db:migrate` (never `db:push`) then `test:e2e`, including RTM suites                                                                       |
+| `e2e`         | `db:bootstrap` (login roles), `db:migrate` as the migrator (never `db:push`), then `test:e2e`, including RTM suites, as the app login role |
 
 CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.
 

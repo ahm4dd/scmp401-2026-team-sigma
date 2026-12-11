@@ -9,9 +9,10 @@ if (process.env['NODE_ENV'] === 'production') {
   process.exit(1)
 }
 
-const databaseUrl = process.env['DATABASE_URL']
+// Seeds write as the schema owner (sigma_migrator), never as the API role (ADR 0003).
+const databaseUrl = process.env['MIGRATOR_DATABASE_URL']
 if (!databaseUrl) {
-  console.error('[database] DATABASE_URL environment variable is required to run db:seed.')
+  console.error('[database] MIGRATOR_DATABASE_URL environment variable is required to run db:seed.')
   process.exit(1)
 }
 
