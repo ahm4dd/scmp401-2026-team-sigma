@@ -1,14 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common'
 
+import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import { RISK_UNIT_OF_WORK_TOKEN } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
-import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import { toRiskOutboxMessages } from '@/modules/risk/application/services/risk-outbox.mapper.js'
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { RiskMetrics } from '@/modules/risk/domain/value-objects/risk-metrics.vo.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
+import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import type {
   AccountEligibilityDecision,
   BillingCycleRiskResult,
@@ -22,9 +24,20 @@ import type {
   RiskProfileRepositoryPort,
 } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import type { RiskUnitOfWorkPort } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
+import type { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
 const DEFAULT_OPENING_TRIGGER_REASON = 'ACCOUNT_OPENING'
+const MAX_REQUEST_ID_LENGTH = 64
+
+function assertRequestId(requestId: string): void {
+  if (requestId.trim().length === 0 || requestId.length > MAX_REQUEST_ID_LENGTH) {
+    throw new DomainError(
+      ErrorCode.ERR_VALIDATION_FAILED,
+      'requestId must be 1 to 64 characters for the audit trail.',
+    )
+  }
+}
 
 function buildResult(
   profile: RiskProfileAggregate,
@@ -67,6 +80,8 @@ export class RiskEvaluationService implements RiskEvaluationPort {
     private readonly repository: RiskProfileRepositoryPort,
     @Inject(RISK_UNIT_OF_WORK_TOKEN)
     private readonly unitOfWork: RiskUnitOfWorkPort,
+    @Inject(OUTBOX_WRITER_PORT_TOKEN)
+    private readonly outbox: OutboxWriterPort,
   ) {}
 
   async evaluateAccountOpening(
@@ -107,14 +122,16 @@ export class RiskEvaluationService implements RiskEvaluationPort {
    * Evaluates one customer for one UTC calendar-month billing cycle (SR-2.4), atomically.
    *
    * load (row-locked) → profile.evaluateBillingCycle() → save (optimistic version) + snapshot
-   * rows, all inside one risk unit of work. Any failure rolls the whole cycle back, so the streak
-   * never advances without its snapshots and a retry is safe. Re-sending an already-evaluated
-   * cycle returns the stored result and writes nothing.
+   * rows + outbox events for the aggregate's domain events, all inside one risk unit of work.
+   * Any failure rolls the whole cycle back, so the streak never advances without its snapshots
+   * and its audit event, and a retry is safe. Re-sending an already-evaluated cycle returns the
+   * stored result and writes nothing.
    */
   async evaluateBillingCycle(
     command: EvaluateBillingCycleCommand,
   ): Promise<BillingCycleRiskResult> {
     const billingCycle = BillingCycle.parse(command.billingCycle)
+    assertRequestId(command.requestId)
     const evaluatedAt = command.evaluatedAt ?? new Date()
 
     return this.unitOfWork.run(async (tx) => {
@@ -154,6 +171,11 @@ export class RiskEvaluationService implements RiskEvaluationPort {
       await this.repository.save(profile, expectedVersion, tx)
       await this.repository.recordElNrpSnapshots(tx, snapshots)
 
+      // Publish before clearing: the events commit with the state change or not at all.
+      await this.outbox.append(
+        tx,
+        toRiskOutboxMessages(profile.getDomainEvents(), command.requestId),
+      )
       profile.clearDomainEvents()
 
       return buildResult(profile, billingCycle, outcome.customerMetrics, snapshots, {
@@ -217,14 +239,11 @@ export class RiskEvaluationService implements RiskEvaluationPort {
       lossGivenDefault: profile.lossGivenDefault,
       consecutiveNegativeCycles: profile.consecutiveNegativeCycles,
       overdraftSuspended: profile.overdraftSuspended,
+      currentOverdraftLimit: profile.currentOverdraftLimit,
       version: profile.version,
       evaluatedAt: profile.evaluatedAt,
       updatedAt: profile.updatedAt,
       lastEvaluatedCycle: profile.lastEvaluatedCycle?.value ?? null,
     }
-  }
-
-  checkAmlThreshold(amount: Money): boolean {
-    return RiskProfileAggregate.evaluateAmlThreshold(amount).amlFlagged
   }
 }

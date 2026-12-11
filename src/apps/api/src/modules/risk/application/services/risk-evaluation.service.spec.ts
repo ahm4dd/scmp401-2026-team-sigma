@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RiskEvaluationService } from '@/modules/risk/application/services/risk-evaluation.service.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import { RiskTier } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
@@ -11,6 +12,7 @@ import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
+import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import type {
   ElNrpSnapshotRecord,
   RiskProfileRepositoryPort,
@@ -26,6 +28,7 @@ const SAVINGS_ACCOUNT_ID = '660e8400-e29b-41d4-a716-446655440001'
 /** Opaque stand-in for the unit of work's transaction handle. */
 const TX = Object.freeze({}) as TransactionContext
 const BASE_DATE = new Date('2026-12-01T00:00:00.000Z')
+const REQUEST_ID = 'job_risk_billing_2026-12'
 
 function makeProfile(overrides?: {
   kycScore?: number
@@ -61,6 +64,7 @@ function makeProfile(overrides?: {
 describe('risk evaluation service (application layer)', () => {
   let repository: DeepMocked<RiskProfileRepositoryPort>
   let unitOfWork: DeepMocked<RiskUnitOfWorkPort>
+  let outbox: DeepMocked<OutboxWriterPort>
   let service: RiskEvaluationService
 
   beforeEach(() => {
@@ -70,7 +74,9 @@ describe('risk evaluation service (application layer)', () => {
     repository.recordElNrpSnapshots.mockResolvedValue(undefined)
     unitOfWork = createMock<RiskUnitOfWorkPort>()
     unitOfWork.run.mockImplementation(async (work) => work(TX))
-    service = new RiskEvaluationService(repository, unitOfWork)
+    outbox = createMock<OutboxWriterPort>()
+    outbox.append.mockResolvedValue(undefined)
+    service = new RiskEvaluationService(repository, unitOfWork, outbox)
   })
 
   afterEach(() => {
@@ -195,6 +201,7 @@ describe('risk evaluation service (application layer)', () => {
       await expect(
         service.evaluateBillingCycle({
           userId: USER_ID,
+          requestId: REQUEST_ID,
           billingCycle: '2026-13',
           accounts: [overdrawnCurrent],
         }),
@@ -208,6 +215,7 @@ describe('risk evaluation service (application layer)', () => {
       await expect(
         service.evaluateBillingCycle({
           userId: USER_ID,
+          requestId: REQUEST_ID,
           billingCycle: '2026-12',
           accounts: [overdrawnCurrent],
         }),
@@ -229,6 +237,7 @@ describe('risk evaluation service (application layer)', () => {
 
       const result = await service.evaluateBillingCycle({
         userId: USER_ID,
+        requestId: REQUEST_ID,
         billingCycle: '2026-12',
         accounts: [overdrawnCurrent],
         evaluatedAt: DECEMBER_CLOSE,
@@ -257,6 +266,108 @@ describe('risk evaluation service (application layer)', () => {
       expect(repository.recordElNrpSnapshots).toHaveBeenCalledWith(TX, [storedSnapshot()])
     })
 
+    it('publishes OverdraftSuspendedEvent to the outbox in the same transaction, then clears it (#69)', async () => {
+      const profile = makeProfile({
+        kycScore: 35,
+        creditScore: 20,
+        tenureScore: 10,
+        consecutiveNegativeCycles: 1,
+        lastEvaluatedCycle: '2026-11',
+      })
+      repository.findByUserIdForUpdate.mockResolvedValue(profile)
+      const callOrder: string[] = []
+      repository.save.mockImplementation(async () => {
+        callOrder.push('save')
+      })
+      repository.recordElNrpSnapshots.mockImplementation(async () => {
+        callOrder.push('snapshots')
+      })
+      let pendingAtPublish: readonly unknown[] = []
+      outbox.append.mockImplementation(async () => {
+        callOrder.push('outbox')
+        pendingAtPublish = profile.getDomainEvents()
+      })
+
+      await service.evaluateBillingCycle({
+        userId: USER_ID,
+        requestId: REQUEST_ID,
+        billingCycle: '2026-12',
+        accounts: [overdrawnCurrent],
+        evaluatedAt: DECEMBER_CLOSE,
+      })
+
+      expect(outbox.append).toHaveBeenCalledTimes(1)
+      expect(outbox.append).toHaveBeenCalledWith(TX, [
+        expect.objectContaining({
+          eventType: 'risk.overdraft_suspended',
+          aggregateType: 'risk_profile',
+          aggregateId: PROFILE_ID,
+          audit: expect.objectContaining({ requestId: REQUEST_ID, outcome: 'SUCCESS' }),
+          data: expect.objectContaining({
+            userId: USER_ID,
+            billingCycle: '2026-12',
+            overdraftLimit: '0.0000',
+            netRiskAdjustedProfit: '-5.0000',
+          }),
+        }),
+      ])
+      // Published while still pending, cleared only afterwards
+      expect(pendingAtPublish).toHaveLength(1)
+      expect(pendingAtPublish[0]).toBeInstanceOf(OverdraftSuspendedEvent)
+      expect(profile.getDomainEvents()).toHaveLength(0)
+      expect(callOrder).toEqual(['save', 'snapshots', 'outbox'])
+    })
+
+    it('appends no outbox message for an evaluation that does not suspend', async () => {
+      repository.findByUserIdForUpdate.mockResolvedValue(makeProfile())
+
+      await service.evaluateBillingCycle({
+        userId: USER_ID,
+        requestId: REQUEST_ID,
+        billingCycle: '2026-12',
+        accounts: [overdrawnCurrent],
+      })
+
+      expect(outbox.append).toHaveBeenCalledWith(TX, [])
+    })
+
+    it('keeps the event pending and fails the transaction when the outbox write fails', async () => {
+      const profile = makeProfile({
+        kycScore: 35,
+        creditScore: 20,
+        tenureScore: 10,
+        consecutiveNegativeCycles: 1,
+        lastEvaluatedCycle: '2026-11',
+      })
+      repository.findByUserIdForUpdate.mockResolvedValue(profile)
+      outbox.append.mockRejectedValue(new DomainError(ErrorCode.ERR_TX_ROLLBACK))
+
+      await expect(
+        service.evaluateBillingCycle({
+          userId: USER_ID,
+          requestId: REQUEST_ID,
+          billingCycle: '2026-12',
+          accounts: [overdrawnCurrent],
+        }),
+      ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
+      expect(profile.getDomainEvents()).toHaveLength(1)
+    })
+
+    it.each(['', '   ', 'x'.repeat(65)])(
+      'rejects requestId %j with ERR_VALIDATION_FAILED before opening a transaction',
+      async (requestId) => {
+        await expect(
+          service.evaluateBillingCycle({
+            userId: USER_ID,
+            requestId,
+            billingCycle: '2026-12',
+            accounts: [overdrawnCurrent],
+          }),
+        ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+        expect(unitOfWork.run).not.toHaveBeenCalled()
+      },
+    )
+
     it('evaluates per customer: one snapshot row per account and customer-level totals', async () => {
       repository.findByUserIdForUpdate.mockResolvedValue(
         makeProfile({ kycScore: 35, creditScore: 20, tenureScore: 10 }),
@@ -264,6 +375,7 @@ describe('risk evaluation service (application layer)', () => {
 
       const result = await service.evaluateBillingCycle({
         userId: USER_ID,
+        requestId: REQUEST_ID,
         billingCycle: '2026-12',
         accounts: [
           overdrawnCurrent,
@@ -316,6 +428,7 @@ describe('risk evaluation service (application layer)', () => {
 
       const result = await service.evaluateBillingCycle({
         userId: USER_ID,
+        requestId: REQUEST_ID,
         billingCycle: '2026-12',
         accounts: [overdrawnCurrent],
         evaluatedAt: new Date('2027-01-01T00:05:00.000Z'),
@@ -324,6 +437,7 @@ describe('risk evaluation service (application layer)', () => {
       expect(repository.findElNrpSnapshots).toHaveBeenCalledWith(TX, PROFILE_ID, '2026-12')
       expect(repository.save).not.toHaveBeenCalled()
       expect(repository.recordElNrpSnapshots).not.toHaveBeenCalled()
+      expect(outbox.append).not.toHaveBeenCalled()
       expect(profile.version).toBe(5)
       expect(result).toMatchObject({
         billingCycle: '2026-12',
@@ -349,6 +463,7 @@ describe('risk evaluation service (application layer)', () => {
       await expect(
         service.evaluateBillingCycle({
           userId: USER_ID,
+          requestId: REQUEST_ID,
           billingCycle: '2026-10',
           accounts: [overdrawnCurrent],
         }),
@@ -363,6 +478,7 @@ describe('risk evaluation service (application layer)', () => {
       await expect(
         service.evaluateBillingCycle({
           userId: USER_ID,
+          requestId: REQUEST_ID,
           billingCycle: '2026-12',
           accounts: [overdrawnCurrent],
         }),
@@ -371,7 +487,7 @@ describe('risk evaluation service (application layer)', () => {
     })
   })
 
-  describe('getRiskProfileByUserId and checkAmlThreshold', () => {
+  describe('getRiskProfileByUserId', () => {
     it('exports a dedicated Symbol token for cross-context DI', () => {
       expect(typeof RISK_EVALUATION_PORT_TOKEN).toBe('symbol')
     })
@@ -395,18 +511,12 @@ describe('risk evaluation service (application layer)', () => {
         lossGivenDefault: '0.7500',
         consecutiveNegativeCycles: 0,
         overdraftSuspended: false,
+        currentOverdraftLimit: Money.fromDb('500.0000'),
         version: 1,
         evaluatedAt: BASE_DATE,
         updatedAt: BASE_DATE,
         lastEvaluatedCycle: null,
       })
-    })
-
-    it('evaluates DR-3 AML reporting threshold at $10,000.00 without hitting persistence', () => {
-      expect(service.checkAmlThreshold(Money.fromDb('9999.9900'))).toBe(false)
-      expect(service.checkAmlThreshold(Money.fromDb('10000.0000'))).toBe(true)
-      expect(service.checkAmlThreshold(Money.fromDb('10000.0100'))).toBe(true)
-      expect(repository.findByUserId).not.toHaveBeenCalled()
     })
   })
 })

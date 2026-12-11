@@ -52,6 +52,11 @@ export interface EvaluateBillingCycleCommand {
   readonly billingCycle: string
   /** All of the customer's accounts, at least one, with distinct IDs. */
   readonly accounts: readonly BillingCycleAccountExposure[]
+  /**
+   * Correlation ID written to the audit trail with any outbox event (`X-Request-Id` of the
+   * triggering request, or the job run ID); 1..64 characters (`audit_logs.request_id`).
+   */
+  readonly requestId: string
   readonly evaluatedAt?: Date
 }
 
@@ -104,6 +109,13 @@ export interface RiskProfileSnapshot {
   readonly lossGivenDefault: string
   readonly consecutiveNegativeCycles: number
   readonly overdraftSuspended: boolean
+  /**
+   * Effective Current Account L_max for this customer: the tier limit, or $0.00 while the
+   * overdraft is suspended (SR-2.1, SR-2.4). `accounts` (#35) SHOULD enforce
+   * min(account.overdraft_limit, currentOverdraftLimit) on debits until it has applied the
+   * `risk.overdraft_suspended` outbox event to its own rows.
+   */
+  readonly currentOverdraftLimit: Money
   readonly version: number
   readonly evaluatedAt: Date
   readonly updatedAt: Date
@@ -119,5 +131,4 @@ export interface RiskEvaluationPort {
   ): Promise<AccountEligibilityDecision>
   evaluateBillingCycle(command: EvaluateBillingCycleCommand): Promise<BillingCycleRiskResult>
   getRiskProfileByUserId(userId: string): Promise<RiskProfileSnapshot | null>
-  checkAmlThreshold(amount: Money): boolean
 }
