@@ -124,7 +124,9 @@ const [first] = await tx.select().from(accounts).where(eq(accounts.id, firstId))
 const [second] = await tx.select().from(accounts).where(eq(accounts.id, secondId)).for('update')
 ```
 
-Infrastructure maps SQLSTATE to domain errors: `55P03`, `40P01`, `40001` → `ERR_CONCURRENT_TX_CONFLICT`; `23505` on the idempotency key → replay path (ADR 0004); anything else → `ERR_TX_ROLLBACK`.
+Infrastructure maps SQLSTATE to domain errors: `55P03`, `40P01`, `40001` → `ERR_CONCURRENT_TX_CONFLICT`; `23505` on the idempotency key → replay path (ADR 0004); `23514` with constraint `trg_accounts_debit_within_floor` → `ERR_INSUFFICIENT_FUNDS`; anything else → `ERR_TX_ROLLBACK`.
+
+Overdraft (`-L_max`) and Savings floor (`B_min`) limits gate **debits only** (SR-2.2, SR-3.1). Never add a static `CHECK` on `balance`: lowering `L_max` on an overdrawn account (SR-2.4) MUST succeed. The aggregate enforces the limit; the trigger `trg_accounts_debit_within_floor` is the database backstop. A payment settlement debits the balance before it marks its hold `COMPLETED` (ADR 0007).
 
 Payments: commit the `PENDING_SETTLEMENT` hold → call the gateway outside any transaction (5 s timeout, circuit breaker after 5 failures) → commit the finalize or the compensating release.
 

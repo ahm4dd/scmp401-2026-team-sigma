@@ -29,6 +29,20 @@
       "when": 1796994229226,
       "tag": "0003_column_level_update_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796999345629,
+      "tag": "0004_accounts_drop_static_balance_floor_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796999346004,
+      "tag": "0005_accounts_debit_floor_trigger",
+      "breakpoints": true
     }
   ]
 }

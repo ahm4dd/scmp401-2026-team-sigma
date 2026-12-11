@@ -36,13 +36,13 @@ export const accounts = accountsSchema.table(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
+  // The overdraft (SR-2.2) and Savings floor (SR-2.3) limits gate debits only, so
+  // they are not static CHECKs: the trigger trg_accounts_debit_within_floor
+  // (custom migration, ADR 0007) rejects a balance decrease that ends below the
+  // floor, and lowering L_max on an overdrawn account still succeeds (SR-2.4).
   (table) => [
     unique('uq_accounts_account_number').on(table.accountNumber),
     index('idx_accounts_user_id').on(table.userId),
-    check(
-      'chk_accounts_balance_within_overdraft',
-      sql`${table.balance} + ${table.overdraftLimit} >= 0`,
-    ),
     check('chk_accounts_overdraft_non_negative', sql`${table.overdraftLimit} >= 0`),
     check('chk_accounts_min_balance_floor_non_negative', sql`${table.minBalanceFloor} >= 0`),
     check('chk_accounts_interest_rate_non_negative', sql`${table.interestRate} >= 0`),
@@ -55,10 +55,6 @@ export const accounts = accountsSchema.table(
     check(
       'chk_accounts_savings_min_floor',
       sql`${table.accountType} <> 'SAVINGS' OR ${table.minBalanceFloor} >= 100.0000`,
-    ),
-    check(
-      'chk_accounts_savings_balance_floor',
-      sql`${table.accountType} <> 'SAVINGS' OR ${table.status} = 'CLOSED' OR ${table.balance} >= ${table.minBalanceFloor}`,
     ),
   ],
 )
