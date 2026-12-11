@@ -1,5 +1,6 @@
 import { relations } from 'drizzle-orm'
 
+import { glAccounts } from './gl-accounts.js'
 import { journalEntries } from './journal-entries.js'
 import { ledgerTransactions } from './ledger-transactions.js'
 import { merchants } from './merchants.js'
@@ -27,6 +28,14 @@ export const journalEntriesRelations = relations(journalEntries, ({ one }) => ({
     fields: [journalEntries.transactionId],
     references: [ledgerTransactions.transactionId],
   }),
+  glAccount: one(glAccounts, {
+    fields: [journalEntries.glAccountId],
+    references: [glAccounts.glAccountId],
+  }),
+}))
+
+export const glAccountsRelations = relations(glAccounts, ({ many }) => ({
+  journalEntries: many(journalEntries),
 }))
 
 export const paymentHoldsRelations = relations(paymentHolds, ({ one }) => ({

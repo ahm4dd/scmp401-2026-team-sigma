@@ -43,6 +43,20 @@
       "when": 1796999346004,
       "tag": "0005_accounts_debit_floor_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796999745789,
+      "tag": "0006_ledger_gl_accounts_and_journal_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796999746147,
+      "tag": "0007_ledger_double_entry_and_reconciliation_triggers",
+      "breakpoints": true
     }
   ]
 }
