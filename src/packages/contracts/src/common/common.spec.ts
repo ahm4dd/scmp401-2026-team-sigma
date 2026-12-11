@@ -7,6 +7,7 @@ import {
   moneyAmountOutputSchema,
   problemDetailsSchema,
   rateDecimalOutputSchema,
+  readinessResponseSchema,
   uuidV4Schema,
 } from './index.js'
 
@@ -96,7 +97,7 @@ describe('common contract schemas', () => {
     })
   })
 
-  describe('healthResponseSchema', () => {
+  describe('healthResponseSchema and readinessResponseSchema', () => {
     it('validates operational health payload', () => {
       const result = healthResponseSchema.safeParse({
         status: 'ok',
@@ -108,6 +109,54 @@ describe('common contract schemas', () => {
       })
 
       expect(result.success).toBe(true)
+    })
+
+    it('validates 200 ok and 503 error @nestjs/terminus readiness payloads', () => {
+      expect(
+        readinessResponseSchema.safeParse({
+          status: 'ok',
+          info: {
+            database: { status: 'up' },
+            redis: { status: 'up' },
+          },
+          error: {},
+          details: {
+            database: { status: 'up' },
+            redis: { status: 'up' },
+          },
+        }).success,
+      ).toBe(true)
+
+      expect(
+        readinessResponseSchema.safeParse({
+          status: 'error',
+          info: {
+            redis: { status: 'up' },
+          },
+          error: {
+            database: { status: 'down', reason: 'unreachable' },
+          },
+          details: {
+            database: { status: 'down', reason: 'unreachable' },
+            redis: { status: 'up' },
+          },
+        }).success,
+      ).toBe(true)
+
+      expect(
+        readinessResponseSchema.safeParse({
+          status: 'error',
+          info: {},
+          error: {
+            database: { status: 'down', reason: 'unconfigured' },
+            redis: { status: 'down', reason: 'unexpected_response' },
+          },
+          details: {
+            database: { status: 'down', reason: 'unconfigured' },
+            redis: { status: 'down', reason: 'unexpected_response' },
+          },
+        }).success,
+      ).toBe(true)
     })
   })
 })

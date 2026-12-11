@@ -88,6 +88,54 @@ describe('admin contract schemas', () => {
       expect(riskExposureReportQuerySchema.safeParse({ tier: 'ULTRA' }).success).toBe(false)
       expect(riskExposureReportQuerySchema.safeParse({ unexpected: true }).success).toBe(false)
     })
+
+    it('parses amlOnly and negativeNrpOnly query boolean strings strictly without Boolean("false") coercion bug', () => {
+      const dateRange = {
+        from: '2026-12-01T00:00:00.000Z',
+        to: '2026-12-10T23:59:59.999Z',
+      }
+
+      expect(securityAuditReportQuerySchema.parse({ ...dateRange, amlOnly: 'false' }).amlOnly).toBe(
+        false,
+      )
+      expect(securityAuditReportQuerySchema.parse({ ...dateRange, amlOnly: 'FALSE' }).amlOnly).toBe(
+        false,
+      )
+      expect(securityAuditReportQuerySchema.parse({ ...dateRange, amlOnly: 'true' }).amlOnly).toBe(
+        true,
+      )
+      expect(securityAuditReportQuerySchema.parse({ ...dateRange, amlOnly: false }).amlOnly).toBe(
+        false,
+      )
+      expect(
+        securityAuditReportQuerySchema.parse({ ...dateRange, amlOnly: undefined }).amlOnly,
+      ).toBe(false)
+
+      expect(
+        riskExposureReportQuerySchema.parse({ negativeNrpOnly: 'false' }).negativeNrpOnly,
+      ).toBe(false)
+      expect(
+        riskExposureReportQuerySchema.parse({ negativeNrpOnly: 'FALSE' }).negativeNrpOnly,
+      ).toBe(false)
+      expect(riskExposureReportQuerySchema.parse({ negativeNrpOnly: 'true' }).negativeNrpOnly).toBe(
+        true,
+      )
+      expect(riskExposureReportQuerySchema.parse({ negativeNrpOnly: false }).negativeNrpOnly).toBe(
+        false,
+      )
+      expect(
+        riskExposureReportQuerySchema.parse({ negativeNrpOnly: undefined }).negativeNrpOnly,
+      ).toBe(false)
+
+      for (const invalid of ['yes', '0', 'abc', '']) {
+        expect(
+          securityAuditReportQuerySchema.safeParse({ ...dateRange, amlOnly: invalid }).success,
+        ).toBe(false)
+        expect(riskExposureReportQuerySchema.safeParse({ negativeNrpOnly: invalid }).success).toBe(
+          false,
+        )
+      }
+    })
   })
 
   describe('report response schemas', () => {

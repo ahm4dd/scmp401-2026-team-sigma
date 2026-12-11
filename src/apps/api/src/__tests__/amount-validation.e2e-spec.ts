@@ -67,7 +67,7 @@ class AmountProbeController {
   @Post('step-up')
   @HttpCode(200)
   stepUp(@Body({ schema: stepUpMfaRequestSchema }) body: StepUpMfaRequest) {
-    return { accepted: body.amount }
+    return { accepted: body.action === 'TRANSFER' ? body.amount : null }
   }
 }
 

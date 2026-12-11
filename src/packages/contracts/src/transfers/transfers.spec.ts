@@ -79,6 +79,23 @@ describe('transfers contract schemas', () => {
           createdAt: '2026-12-10T18:30:00.000Z',
         }).success,
       ).toBe(true)
+
+      expect(
+        transferResponseSchema.safeParse({
+          transferId: TRANSFER_ID,
+          transactionId: TRANSFER_ID,
+          fromAccountId: ACCOUNT_A,
+          toAccountId: ACCOUNT_B,
+          transactionType: 'TRANSFER',
+          status: 'COMPLETED',
+          amount: '250.0000',
+          currency: 'USD',
+          balanceAfter: null,
+          amlFlagged: false,
+          referenceNote: null,
+          createdAt: '2026-12-10T18:30:00.000Z',
+        }).success,
+      ).toBe(true)
     })
   })
 })

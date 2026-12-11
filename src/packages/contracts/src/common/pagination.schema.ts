@@ -51,6 +51,17 @@ export const cursorPaginationQuerySchema = z
     description: 'Cursor pagination query parameters for append-only ledgers and audit logs.',
   })
 
+export function createQueryBooleanSchema(defaultValue: boolean) {
+  return z.preprocess((value: unknown) => {
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase()
+      if (normalized === 'true') return true
+      if (normalized === 'false') return false
+    }
+    return value
+  }, z.boolean().default(defaultValue))
+}
+
 export function createOffsetListResponseSchema<TItem extends z.ZodType>(itemSchema: TItem) {
   return z.object({
     object: z.literal('list'),

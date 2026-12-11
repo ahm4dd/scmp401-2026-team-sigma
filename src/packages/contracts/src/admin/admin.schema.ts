@@ -15,6 +15,7 @@ import {
 } from '@/common/money.schema.js'
 import {
   createCursorListResponseSchema,
+  createQueryBooleanSchema,
   cursorPaginationQuerySchema,
 } from '@/common/pagination.schema.js'
 
@@ -218,13 +219,10 @@ export const securityAuditReportQuerySchema = cursorPaginationQuerySchema
         examples: ['auth.lockout'],
       }),
     outcome: auditOutcomeSchema.optional(),
-    amlOnly: z.coerce
-      .boolean()
-      .default(false)
-      .meta({
-        description: 'When true, return only AML-flagged (>= $10,000.00) compliance events.',
-        examples: [false],
-      }),
+    amlOnly: createQueryBooleanSchema(false).meta({
+      description: 'When true, return only AML-flagged (>= $10,000.00) compliance events.',
+      examples: [false],
+    }),
     format: reportFormatSchema.default('json'),
   })
   .meta({
@@ -300,13 +298,10 @@ export const riskExposureReportQuerySchema = z
       description: 'Optional Trust Tier filter (LOW, MEDIUM, HIGH, CRITICAL).',
       examples: ['HIGH'],
     }),
-    negativeNrpOnly: z.coerce
-      .boolean()
-      .default(false)
-      .meta({
-        description: 'When true, include only accounts/profiles exhibiting negative NRP.',
-        examples: [false],
-      }),
+    negativeNrpOnly: createQueryBooleanSchema(false).meta({
+      description: 'When true, include only accounts/profiles exhibiting negative NRP.',
+      examples: [false],
+    }),
     format: reportFormatSchema.default('json'),
   })
   .meta({

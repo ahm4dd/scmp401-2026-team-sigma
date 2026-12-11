@@ -65,8 +65,9 @@ export const transferResponseSchema = z
     status: transactionStatusSchema,
     amount: moneyAmountOutputSchema,
     currency: currencySchema,
-    balanceAfter: moneyAmountOutputSchema.meta({
-      description: 'Post-commit balance snapshot of the caller participating account.',
+    balanceAfter: moneyAmountOutputSchema.nullable().meta({
+      description:
+        'Post-commit balance snapshot of the caller participating account (null for non-participant BANK_STAFF/ADMIN_AUDITOR reads or zero-leg non-completed transfers).',
       examples: ['1000.0000'],
     }),
     amlFlagged: z.boolean().meta({

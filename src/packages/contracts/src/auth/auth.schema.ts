@@ -199,15 +199,19 @@ export const verifyMfaRequestSchema = z
     description: 'Second-step MFA verification request payload (SR-1.1, UC-01).',
   })
 
-export const stepUpActionSchema = z.enum(['TRANSFER']).meta({
-  description: 'High-value operation category protected by step-up MFA (SR-3.4).',
+export const stepUpActionSchema = z.enum(['TRANSFER', 'ACCOUNT_FREEZE', 'ACCOUNT_UNLOCK']).meta({
+  description:
+    'High-value or privileged operation category protected by step-up MFA (SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
   examples: ['TRANSFER'],
 })
 
-export const stepUpMfaRequestSchema = z
+export const transferStepUpMfaRequestSchema = z
   .strictObject({
+    action: z.literal('TRANSFER').meta({
+      description: 'Step-up MFA action for high-value transfers (> $2,500.00, SR-3.4).',
+      examples: ['TRANSFER'],
+    }),
     totpCode: totpCodeSchema,
-    action: stepUpActionSchema,
     fromAccountId: uuidV4Schema.meta({
       description: 'Source account UUID bound into the single-use step-up proof.',
       examples: ['550e8400-e29b-41d4-a716-446655440000'],
@@ -223,7 +227,70 @@ export const stepUpMfaRequestSchema = z
   })
   .meta({
     description:
-      'Request payload to obtain a single-use 5-minute step-up MFA token (SR-3.4, UC-06).',
+      'Step-up MFA request payload bound to a high-value transfer > $2,500.00 (SR-3.4, UC-06).',
+  })
+
+export const accountFreezeStepUpMfaRequestSchema = z
+  .strictObject({
+    action: z.literal('ACCOUNT_FREEZE').meta({
+      description: 'Step-up MFA action for administrative account freeze (SR-4.4, ADR 0013).',
+      examples: ['ACCOUNT_FREEZE'],
+    }),
+    totpCode: totpCodeSchema,
+    accountId: uuidV4Schema.meta({
+      description: 'Target bank account UUID bound into the single-use step-up proof.',
+      examples: ['550e8400-e29b-41d4-a716-446655440000'],
+    }),
+    reasonCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(64)
+      .meta({
+        description: 'Mandatory standardized compliance/fraud reason code bound into the proof.',
+        examples: ['FRAUD_SUSPECTED'],
+      }),
+  })
+  .meta({
+    description:
+      'Step-up MFA request payload bound to an administrative account freeze (SR-4.4, UC-10, ADR 0013).',
+  })
+
+export const accountUnlockStepUpMfaRequestSchema = z
+  .strictObject({
+    action: z.literal('ACCOUNT_UNLOCK').meta({
+      description: 'Step-up MFA action for administrative user unlock (SR-1.5, ADR 0013).',
+      examples: ['ACCOUNT_UNLOCK'],
+    }),
+    totpCode: totpCodeSchema,
+    userId: uuidV4Schema.meta({
+      description: 'Target user UUID bound into the single-use step-up proof.',
+      examples: ['22222222-2222-4222-8222-222222222222'],
+    }),
+    reasonCode: z
+      .string()
+      .trim()
+      .min(3)
+      .max(64)
+      .meta({
+        description: 'Mandatory standardized unlock reason code bound into the proof.',
+        examples: ['CUSTOMER_KYC_VERIFIED_UNLOCK'],
+      }),
+  })
+  .meta({
+    description:
+      'Step-up MFA request payload bound to a staff-verified user account unlock (SR-1.5, UC-08, ADR 0013).',
+  })
+
+export const stepUpMfaRequestSchema = z
+  .discriminatedUnion('action', [
+    transferStepUpMfaRequestSchema,
+    accountFreezeStepUpMfaRequestSchema,
+    accountUnlockStepUpMfaRequestSchema,
+  ])
+  .meta({
+    description:
+      'Request payload to obtain a single-use 5-minute step-up MFA token for high-value transfers or privileged freeze/unlock actions (SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
   })
 
 export const stepUpMfaResponseSchema = z
@@ -488,6 +555,9 @@ export type AuthSessionResponse = z.infer<typeof authSessionResponseSchema>
 export type LoginResponse = z.infer<typeof loginResponseSchema>
 export type VerifyMfaRequest = z.infer<typeof verifyMfaRequestSchema>
 export type StepUpAction = z.infer<typeof stepUpActionSchema>
+export type TransferStepUpMfaRequest = z.infer<typeof transferStepUpMfaRequestSchema>
+export type AccountFreezeStepUpMfaRequest = z.infer<typeof accountFreezeStepUpMfaRequestSchema>
+export type AccountUnlockStepUpMfaRequest = z.infer<typeof accountUnlockStepUpMfaRequestSchema>
 export type StepUpMfaRequest = z.infer<typeof stepUpMfaRequestSchema>
 export type StepUpMfaResponse = z.infer<typeof stepUpMfaResponseSchema>
 export type CurrentUserResponse = z.infer<typeof currentUserResponseSchema>

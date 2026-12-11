@@ -24,5 +24,63 @@ export const healthResponseSchema = z
     description: 'Operational health check response payload.',
   })
 
+export const readinessIndicatorSchema = z
+  .object({
+    status: z.enum(['up', 'down']).meta({
+      description: 'Readiness probe status of an individual backing dependency.',
+      examples: ['up'],
+    }),
+    reason: z
+      .enum(['unconfigured', 'unreachable', 'unexpected_response'])
+      .optional()
+      .meta({
+        description:
+          'Sanitized machine-readable failure category when status is down (never leaks credentials or internal errors).',
+        examples: ['unreachable'],
+      }),
+  })
+  .meta({
+    description: 'Individual @nestjs/terminus dependency indicator status.',
+  })
+
+export const readinessResponseSchema = z
+  .object({
+    status: z.enum(['ok', 'error', 'degraded', 'shutting_down']).meta({
+      description: 'Aggregate @nestjs/terminus readiness check status.',
+      examples: ['ok'],
+    }),
+    info: z
+      .object({
+        database: readinessIndicatorSchema.optional(),
+        redis: readinessIndicatorSchema.optional(),
+      })
+      .optional()
+      .meta({
+        description: 'Map of backing dependencies currently reporting healthy (up) status.',
+      }),
+    error: z
+      .object({
+        database: readinessIndicatorSchema.optional(),
+        redis: readinessIndicatorSchema.optional(),
+      })
+      .optional()
+      .meta({
+        description: 'Map of backing dependencies currently reporting unhealthy (down) status.',
+      }),
+    details: z
+      .object({
+        database: readinessIndicatorSchema,
+        redis: readinessIndicatorSchema,
+      })
+      .meta({
+        description: 'Complete readiness indicator results for PostgreSQL and Redis.',
+      }),
+  })
+  .meta({
+    description: 'Operational readiness probe response payload.',
+  })
+
 export type DependencyHealthStatus = z.infer<typeof dependencyHealthStatusSchema>
 export type HealthResponse = z.infer<typeof healthResponseSchema>
+export type ReadinessIndicator = z.infer<typeof readinessIndicatorSchema>
+export type ReadinessResponse = z.infer<typeof readinessResponseSchema>

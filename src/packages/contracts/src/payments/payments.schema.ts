@@ -9,6 +9,7 @@ import {
 } from '@/common/money.schema.js'
 import {
   createOffsetListResponseSchema,
+  createQueryBooleanSchema,
   offsetPaginationQuerySchema,
 } from '@/common/pagination.schema.js'
 
@@ -25,13 +26,10 @@ export const paymentIdParamSchema = z
 
 export const listMerchantsQuerySchema = offsetPaginationQuerySchema
   .extend({
-    activeOnly: z.coerce
-      .boolean()
-      .default(true)
-      .meta({
-        description: 'When true, return only active registered billers/merchants.',
-        examples: [true],
-      }),
+    activeOnly: createQueryBooleanSchema(true).meta({
+      description: 'When true, return only active registered billers/merchants.',
+      examples: [true],
+    }),
     category: z
       .string()
       .trim()
@@ -159,7 +157,11 @@ export const paymentResponseSchema = z
       examples: ['145.7500'],
     }),
     currency: currencySchema,
-    balanceAfter: moneyAmountOutputSchema,
+    balanceAfter: moneyAmountOutputSchema.nullable().meta({
+      description:
+        'Post-commit balance snapshot of the source account (null when status is PENDING_SETTLEMENT or FAILED with zero posted journal legs).',
+      examples: ['1104.2500'],
+    }),
     amlFlagged: z.boolean(),
     createdAt: z.iso.datetime(),
     settledAt: z.iso.datetime().nullable(),

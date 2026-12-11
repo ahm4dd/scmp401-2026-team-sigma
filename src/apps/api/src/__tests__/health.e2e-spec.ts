@@ -135,6 +135,17 @@ describe('api scaffold smoke, readiness probes & adr 0009 verification', () => {
     const serialized = JSON.stringify(healthSchema)
     expect(serialized).toContain('Operational health check response payload.')
     expect(serialized).toContain('2026-12-10T18:30:00.000Z')
+
+    const ready200Schema =
+      res.body.paths['/health/ready'].get.responses['200'].content['application/json'].schema
+    const ready503Schema =
+      res.body.paths['/health/ready'].get.responses['503'].content['application/json'].schema
+    expect(JSON.stringify(ready200Schema)).toContain(
+      'Operational readiness probe response payload.',
+    )
+    expect(JSON.stringify(ready503Schema)).toContain(
+      'Operational readiness probe response payload.',
+    )
   })
 })
 

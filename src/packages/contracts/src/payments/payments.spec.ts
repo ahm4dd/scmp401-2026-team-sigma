@@ -106,6 +106,39 @@ describe('payments contract schemas', () => {
           settledAt: '2026-12-10T18:30:02.120Z',
         }).success,
       ).toBe(true)
+
+      expect(
+        paymentResponseSchema.safeParse({
+          paymentId: PAYMENT_ID,
+          transactionId: TX_ID,
+          fromAccountId: ACCOUNT_A,
+          merchantId: MERCHANT_ID,
+          merchantName: 'Metro Electric Utility',
+          invoiceReference: 'INV-2026-12-88412',
+          transactionType: 'PAYMENT',
+          status: 'PENDING_SETTLEMENT',
+          amount: '145.7500',
+          feeAmount: '0.0000',
+          totalAmount: '145.7500',
+          currency: 'USD',
+          balanceAfter: null,
+          amlFlagged: false,
+          createdAt: '2026-12-10T18:30:00.000Z',
+          settledAt: null,
+        }).success,
+      ).toBe(true)
+    })
+
+    it('parses activeOnly query boolean strings strictly without Boolean("false") coercion bug', () => {
+      expect(listMerchantsQuerySchema.parse({ activeOnly: 'false' }).activeOnly).toBe(false)
+      expect(listMerchantsQuerySchema.parse({ activeOnly: 'FALSE' }).activeOnly).toBe(false)
+      expect(listMerchantsQuerySchema.parse({ activeOnly: 'true' }).activeOnly).toBe(true)
+      expect(listMerchantsQuerySchema.parse({ activeOnly: false }).activeOnly).toBe(false)
+      expect(listMerchantsQuerySchema.parse({ activeOnly: undefined }).activeOnly).toBe(true)
+
+      for (const invalid of ['yes', '0', 'abc', '']) {
+        expect(listMerchantsQuerySchema.safeParse({ activeOnly: invalid }).success).toBe(false)
+      }
     })
   })
 })

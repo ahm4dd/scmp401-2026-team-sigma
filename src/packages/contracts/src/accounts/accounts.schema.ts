@@ -225,8 +225,9 @@ export const transactionHistoryItemSchema = z
       description: 'True when a single transaction is >= $10,000.00 (DR-3).',
       examples: [false],
     }),
-    balanceAfter: moneyAmountOutputSchema.meta({
-      description: 'Post-commit balance snapshot for the caller account.',
+    balanceAfter: moneyAmountOutputSchema.nullable().meta({
+      description:
+        'Post-commit balance snapshot for the caller account (null on PENDING_SETTLEMENT/FAILED zero-leg transactions or non-participant staff reads).',
       examples: ['1000.0000'],
     }),
     createdAt: z.iso.datetime(),
