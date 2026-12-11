@@ -27,7 +27,7 @@ When documents disagree, [Rule 00](../../.agents/rules/00-constitution.md) appli
 ### 2.1 Versioning & Media Types
 
 - Every business endpoint lives under **`/api/v1/...`**.
-- Operational endpoints (`/health`, `/docs`, `/openapi.json`, `/openapi.yaml`, `/.well-known/*`) are excluded from `/api/v1`.
+- Operational endpoints (`/health`, `/health/ready`, `/docs`, `/openapi.json`, `/openapi.yaml`, `/.well-known/*`) are excluded from `/api/v1`.
 - Documentation endpoints (`/docs`, `/openapi.json`, `/openapi.yaml`) MUST only be mounted when `NODE_ENV !== 'production'` ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
 - Content types:
   - Success JSON: `application/json; charset=utf-8`
@@ -58,26 +58,26 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 - **Server-enforced idle session (`SR-1.1`):** Redis session keyed by token `jti` with a **15-minute sliding idle TTL** refreshed on every authenticated request, plus an **8-hour absolute maximum lifetime** (OWASP ASVS 4.0 Level 2 default for `S3-14`).
 - **Immediate revocation:** Logout, password reset (`SR-1.3`), MFA recovery (`SR-1.4`), and account freeze/unfreeze (`SR-4.4`) immediately delete/revoke active `jti` entries in Redis.
 - **CSRF protection:** Double-submit cookie (`sigma_csrf=<random>; Secure; SameSite=Strict; Path=/`, readable by the SPA) echoed in `X-CSRF-Token` on every unsafe (`POST`, `PATCH`, `PUT`, `DELETE`) cookie-authenticated route. Mismatch or missing header → `403 ERR_CSRF_INVALID`.
-- **Step-up MFA (`SR-3.4`, `SR-1.3`):** Transfers `> $2,500.00` require a short-lived (5-minute, single-use), server-verified step-up token obtained via `POST /api/v1/auth/mfa/step-up`, bound in Redis to `(userId, action, payloadHash)`, and sent in `X-Step-Up-Token`. Missing or invalid proof → `403 ERR_STEP_UP_MFA_REQUIRED`.
+- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, `SR-1.3`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers `> $2,500.00` (`TRANSFER`), administrative account freezes (`ACCOUNT_FREEZE`), and staff-verified user unlocks (`ACCOUNT_UNLOCK`) require a short-lived (5-minute, single-use), server-verified step-up token obtained via `POST /api/v1/auth/mfa/step-up`, bound in Redis to `(userId, action, payloadHash)`, and sent in `X-Step-Up-Token`. Missing or invalid proof → `403 ERR_STEP_UP_MFA_REQUIRED`.
 - **Default-deny RBAC (`SR-4.1`):** Every `/api/v1/*` route requires authentication unless explicitly decorated with `@Public()`. Roles are `CUSTOMER`, `BANK_STAFF`, and `ADMIN_AUDITOR`.
 
 > **Milestone 3 brief alignment note:** The course assignment brief illustrates `Authorization: Bearer JWT` as a generic REST example. Team SIGMA intentionally supersedes Bearer transport with `HttpOnly; Secure; SameSite=Strict` cookies + `X-CSRF-Token` + Redis JTI revocation per OWASP ASVS Level 2, SRS `SR-1.1`/`SR-1.3`/`SR-4.4`, and `AGENTS.md` §4.
 
 ### 3.2 Request & Response Headers
 
-| Header                | Direction | Required On                                   | Format / Semantics                                                                    |
-| :-------------------- | :-------- | :-------------------------------------------- | :------------------------------------------------------------------------------------ |
-| `X-Request-Id`        | Both      | All requests (generated if absent); all resp  | Correlation ID propagated in `AsyncLocalStorage`, logs, outbound calls, and RFC 9457  |
-| `X-Idempotency-Key`   | Request   | All `@Idempotent()` financial mutations       | UUID v4; 24 h window; unique on `(user_id, method, path, idempotency_key)` (ADR 0004) |
-| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes            | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                               |
-| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`)            | Single-use 5-min proof from `/auth/mfa/step-up` (`403 ERR_STEP_UP_MFA_REQUIRED`)      |
-| `If-Match`            | Request   | Non-ledger state mutations (freeze/unfreeze)  | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                         |
-| `If-None-Match`       | Request   | Optional on `GET` of versioned resources      | Strong ETag `"v<version>"`; returns `304 Not Modified` when unchanged                 |
-| `ETag`                | Response  | `GET` & mutations on versioned resources      | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                  |
-| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` requests             | Literal `"true"` when returning a stored committed response                           |
-| `Cache-Control`       | Response  | Error responses & sensitive financial reads   | `no-store`                                                                            |
-| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout         | Seconds until retry is permitted                                                      |
-| `X-Content-SHA256`    | Response  | CSV / PDF report exports (`SR-4.2`, `SR-4.3`) | Hex-encoded SHA-256 integrity checksum of the exported payload                        |
+| Header                | Direction | Required On                                                                      | Format / Semantics                                                                    |
+| :-------------------- | :-------- | :------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
+| `X-Request-Id`        | Both      | All requests (generated if absent); all resp                                     | Correlation ID propagated in `AsyncLocalStorage`, logs, outbound calls, and RFC 9457  |
+| `X-Idempotency-Key`   | Request   | All `@Idempotent()` financial mutations                                          | UUID v4; 24 h window; unique on `(user_id, method, path, idempotency_key)` (ADR 0004) |
+| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes                                               | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                               |
+| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`), account freeze (`SR-4.4`), unlock (`SR-1.5`) | Single-use 5-min proof from `/auth/mfa/step-up` (`403 ERR_STEP_UP_MFA_REQUIRED`)      |
+| `If-Match`            | Request   | Non-ledger state mutations (freeze/unfreeze)                                     | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                         |
+| `If-None-Match`       | Request   | Optional on `GET` of versioned resources                                         | Strong ETag `"v<version>"`; returns `304 Not Modified` when unchanged                 |
+| `ETag`                | Response  | `GET` & mutations on versioned resources                                         | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                  |
+| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` requests                                                | Literal `"true"` when returning a stored committed response                           |
+| `Cache-Control`       | Response  | Error responses & sensitive financial reads                                      | `no-store`                                                                            |
+| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout                                            | Seconds until retry is permitted                                                      |
+| `X-Content-SHA256`    | Response  | CSV / PDF report exports (`SR-4.2`, `SR-4.3`)                                    | Hex-encoded SHA-256 integrity checksum of the exported payload                        |
 
 An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64}$` (it is stored in `request_id varchar(64)`); otherwise the server replaces it with a generated `req_<uuid v4>`. The response header, the problem `requestId`, and the logs always carry the value the server kept.
 
@@ -169,20 +169,20 @@ An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64
 
 ### 6.2 Identity & Authentication Fields (`auth_schema`)
 
-| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format           | Notes                                       |
-| :----------------------- | :------------------------------- | :---------------------- | :------------------------------------------ |
-| `userId`                 | `user_id`                        | `uuid`                  | Primary key                                 |
-| `email`                  | `email`                          | `varchar(255)`          | Unique, lowercased                          |
-| `fullName`               | `full_name`                      | `varchar(120)`          | Display name                                |
-| `phoneNumber`            | `phone_number`                   | `varchar(32)`           | Verified secondary contact (encrypted/PII)  |
-| `role`                   | `role`                           | `Role` enum             | `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`   |
-| `authStatus`             | `auth_status`                    | `UserAuthStatus` enum   | `ACTIVE`, `LOCKED`, `FROZEN`                |
-| `mfaEnabled`             | `mfa_enabled`                    | `boolean`               | Mandatory for customer login (`SR-1.1`)     |
-| `kycVerified`            | `kyc_verified`                   | `boolean`               | Required before overdraft activation (DR-3) |
-| `lockedUntil`            | `locked_until`                   | `timestamptz` / `null`  | 15-min lockout expiry (`SR-1.2`)            |
-| `recoveryCooldownUntil`  | `recovery_cooldown_until`        | `timestamptz` / `null`  | 24 h `$200/day` cap expiry (`SR-1.4`)       |
-| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC) | Immutable creation time                     |
-| `updatedAt`              | `updated_at`                     | `timestamptz` (ISO UTC) | Last update time                            |
+| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format                                              | Notes                                                                          |
+| :----------------------- | :------------------------------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| `userId`                 | `user_id`                        | `uuid`                                                     | Primary key                                                                    |
+| `email`                  | `email`                          | `varchar(255)`                                             | Unique, lowercased                                                             |
+| `fullName`               | `full_name`                      | `varchar(120)`                                             | Display name                                                                   |
+| `phoneNumber`            | `phone_number`                   | `text` (AES-256-GCM ciphertext; API plaintext <= 32 chars) | Verified secondary contact (encrypted at rest as `v1:<iv>:<tag>:<ciphertext>`) |
+| `role`                   | `role`                           | `Role` enum                                                | `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`                                      |
+| `authStatus`             | `auth_status`                    | `UserAuthStatus` enum                                      | `ACTIVE`, `LOCKED`, `FROZEN`                                                   |
+| `mfaEnabled`             | `mfa_enabled`                    | `boolean`                                                  | Mandatory for customer login (`SR-1.1`)                                        |
+| `kycVerified`            | `kyc_verified`                   | `boolean`                                                  | Required before overdraft activation (DR-3)                                    |
+| `lockedUntil`            | `locked_until`                   | `timestamptz` / `null`                                     | 15-min lockout expiry (`SR-1.2`)                                               |
+| `recoveryCooldownUntil`  | `recovery_cooldown_until`        | `timestamptz` / `null`                                     | 24 h `$200/day` cap expiry (`SR-1.4`)                                          |
+| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)                                    | Immutable creation time                                                        |
+| `updatedAt`              | `updated_at`                     | `timestamptz` (ISO UTC)                                    | Last update time                                                               |
 
 > Internal secrets (`password_hash`, `mfa_secret_encrypted`, `kyc_id_encrypted`, `reset_token_hash`, `backup_code_hash`) MUST NEVER appear in any API response or log line.
 
@@ -229,26 +229,26 @@ An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64
 
 ### 6.5 Ledger, Transfer & Payment Fields (`ledger_schema`)
 
-| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format            | Notes                                                      |
-| :----------------------- | :------------------------------- | :----------------------- | :--------------------------------------------------------- |
-| `transactionId`          | `transaction_id`                 | `uuid`                   | Primary key on `ledger_transactions`                       |
-| `transferId`             | `transaction_id` (transfer view) | `uuid`                   | Exposed on `/transfers` receipts (aliases ledger tx)       |
-| `paymentId`              | `payment_id`                     | `uuid`                   | Primary key on `payments` / hold record                    |
-| `fromAccountId`          | `source_account_id`              | `uuid` / `null`          | Debited account (`null` on external deposit)               |
-| `toAccountId`            | `destination_account_id`         | `uuid` / `null`          | Credited account (`null` on cash withdrawal/payment)       |
-| `merchantId`             | `merchant_id`                    | `uuid` / `null`          | Registered biller/merchant (`SR-3.5`)                      |
-| `invoiceReference`       | `invoice_reference`              | `varchar(64)` / `null`   | Customer bill/invoice reference                            |
-| `amount`                 | `amount`                         | `numeric(19,4)` → string | Principal transaction amount                               |
-| `feeAmount`              | `fee_amount`                     | `numeric(19,4)` → string | Merchant/payment fee (`"0.0000"` default)                  |
-| `totalAmount`            | (computed)                       | decimal string (`4 dp`)  | `amount + feeAmount` (`P + Fee`)                           |
-| `currency`               | `currency`                       | `char(3)`                | `"USD"`                                                    |
-| `transactionType`        | `transaction_type`               | `TransactionType` enum   | `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `PAYMENT`, `INTEREST` |
-| `status`                 | `status`                         | `TransactionStatus` enum | `PENDING_SETTLEMENT`, `COMPLETED`, `FAILED`, `REVERSED`    |
-| `referenceNote`          | `reference_note`                 | `varchar(140)` / `null`  | Optional transfer memo                                     |
-| `amlFlagged`             | `aml_flagged`                    | `boolean`                | `true` when single tx `>= $10,000.00` (`DR-3`)             |
-| `balanceAfter`           | `balance_after`                  | `numeric(19,4)` → string | Post-commit balance snapshot for caller's account          |
-| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)  | Transaction commit timestamp                               |
-| `settledAt`              | `settled_at`                     | `timestamptz` / `null`   | Final settlement timestamp (payments)                      |
+| JSON Field (`camelCase`) | PostgreSQL Column (`snake_case`) | Type / Format                     | Notes                                                                                                                                                    |
+| :----------------------- | :------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transactionId`          | `transaction_id`                 | `uuid`                            | Primary key on `ledger_transactions`                                                                                                                     |
+| `transferId`             | `transaction_id` (transfer view) | `uuid`                            | Exposed on `/transfers` receipts (aliases ledger tx)                                                                                                     |
+| `paymentId`              | `payment_id`                     | `uuid`                            | Primary key on `payments` / hold record                                                                                                                  |
+| `fromAccountId`          | `source_account_id`              | `uuid` / `null`                   | Debited account (`null` on external deposit)                                                                                                             |
+| `toAccountId`            | `destination_account_id`         | `uuid` / `null`                   | Credited account (`null` on cash withdrawal/payment)                                                                                                     |
+| `merchantId`             | `merchant_id`                    | `uuid` / `null`                   | Registered biller/merchant (`SR-3.5`)                                                                                                                    |
+| `invoiceReference`       | `invoice_reference`              | `varchar(64)` / `null`            | Customer bill/invoice reference                                                                                                                          |
+| `amount`                 | `amount`                         | `numeric(19,4)` → string          | Principal transaction amount                                                                                                                             |
+| `feeAmount`              | `fee_amount`                     | `numeric(19,4)` → string          | Merchant/payment fee (`"0.0000"` default)                                                                                                                |
+| `totalAmount`            | (computed)                       | decimal string (`4 dp`)           | `amount + feeAmount` (`P + Fee`)                                                                                                                         |
+| `currency`               | `currency`                       | `char(3)`                         | `"USD"`                                                                                                                                                  |
+| `transactionType`        | `transaction_type`               | `TransactionType` enum            | `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `PAYMENT`, `INTEREST`                                                                                               |
+| `status`                 | `status`                         | `TransactionStatus` enum          | `PENDING_SETTLEMENT`, `COMPLETED`, `FAILED`, `REVERSED`                                                                                                  |
+| `referenceNote`          | `reference_note`                 | `varchar(140)` / `null`           | Optional transfer memo                                                                                                                                   |
+| `amlFlagged`             | `aml_flagged`                    | `boolean`                         | `true` when single tx `>= $10,000.00` (`DR-3`)                                                                                                           |
+| `balanceAfter`           | `balance_after`                  | `numeric(19,4)` → string / `null` | Post-commit balance snapshot for caller's account (`null` on `PENDING_SETTLEMENT`/`FAILED` zero-leg transactions or non-participant staff/auditor reads) |
+| `createdAt`              | `created_at`                     | `timestamptz` (ISO UTC)           | Transaction commit timestamp                                                                                                                             |
+| `settledAt`              | `settled_at`                     | `timestamptz` / `null`            | Final settlement timestamp (payments)                                                                                                                    |
 
 ### 6.6 Audit Log Fields (`audit_schema`)
 
@@ -277,26 +277,27 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.1 Operational (Outside `/api/v1`)
 
-| Method | Path            | Auth      | Purpose                             | Success |
-| :----- | :-------------- | :-------- | :---------------------------------- | :------ |
-| `GET`  | `/health`       | `@Public` | Liveness & DB/Redis readiness check | `200`   |
-| `GET`  | `/docs`         | Dev only  | Scalar API reference (ADR 0009)     | `200`   |
-| `GET`  | `/openapi.json` | Dev only  | Raw generated OpenAPI JSON          | `200`   |
-| `GET`  | `/openapi.yaml` | Dev only  | Raw generated OpenAPI YAML          | `200`   |
+| Method | Path            | Auth      | Purpose                                                               | Success       |
+| :----- | :-------------- | :-------- | :-------------------------------------------------------------------- | :------------ |
+| `GET`  | `/health`       | `@Public` | Liveness check & dependency status summary                            | `200`         |
+| `GET`  | `/health/ready` | `@Public` | Readiness probe (PostgreSQL `SELECT 1` & Redis `PING`; `503` if down) | `200` / `503` |
+| `GET`  | `/docs`         | Dev only  | Scalar API reference (ADR 0009)                                       | `200`         |
+| `GET`  | `/openapi.json` | Dev only  | Raw generated OpenAPI JSON                                            | `200`         |
+| `GET`  | `/openapi.yaml` | Dev only  | Raw generated OpenAPI YAML                                            | `200`         |
 
 ### 7.2 Auth & Credential Recovery (`UR-1`, `UR-8`, `SR-1.1`–`SR-1.5`, `UC-01`, `UC-08`)
 
-| Method | Path                                    | Auth / Role                   | Guards / Controls         | Success | SRS Trace     |
-| :----- | :-------------------------------------- | :---------------------------- | :------------------------ | :------ | :------------ |
-| `POST` | `/api/v1/auth/login`                    | `@Public`                     | Throttle `5/min`          | `200`   | SR-1.1, UC-01 |
-| `POST` | `/api/v1/auth/mfa/verify`               | `@Public` (MFA challenge)     | Throttle `5/min`          | `200`   | SR-1.1, UC-01 |
-| `POST` | `/api/v1/auth/mfa/step-up`              | Authenticated                 | CSRF, Throttle `5/min`    | `200`   | SR-3.4, UC-06 |
-| `GET`  | `/api/v1/auth/me`                       | Authenticated                 | Session/JTI check         | `200`   | SR-1.1        |
-| `POST` | `/api/v1/auth/logout`                   | Authenticated                 | CSRF, revokes JTI         | `204`   | SR-1.1        |
-| `POST` | `/api/v1/auth/recover/password/request` | `@Public`                     | Throttle `5/min`          | `202`   | SR-1.3, UC-08 |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `@Public` (reset token)       | Throttle `5/min`          | `200`   | SR-1.3, UC-08 |
-| `POST` | `/api/v1/auth/recover/mfa`              | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap | `200`   | SR-1.4, UC-08 |
-| `POST` | `/api/v1/auth/recover/unlock`           | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, audit log           | `200`   | SR-1.5, UC-08 |
+| Method | Path                                    | Auth / Role                   | Guards / Controls                  | Success | SRS Trace                        |
+| :----- | :-------------------------------------- | :---------------------------- | :--------------------------------- | :------ | :------------------------------- |
+| `POST` | `/api/v1/auth/login`                    | `@Public`                     | Throttle `5/min`                   | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/verify`               | `@Public` (MFA challenge)     | Throttle `5/min`                   | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/step-up`              | Authenticated                 | CSRF, Throttle `5/min`             | `200`   | SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                       | Authenticated                 | Session/JTI check                  | `200`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                   | Authenticated                 | CSRF, revokes JTI                  | `204`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request` | `@Public`                     | Throttle `5/min`                   | `202`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm` | `@Public` (reset token)       | Throttle `5/min`                   | `200`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`              | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap          | `200`   | SR-1.4, UC-08                    |
+| `POST` | `/api/v1/auth/recover/unlock`           | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log | `200`   | SR-1.5, UC-08, ADR 0013          |
 
 > **Login flow note:** `POST /api/v1/auth/login` validates User ID/email + BCrypt-12 password. If `totpCode` is submitted inline (single-step client or automated test), it verifies TOTP immediately and sets `sigma_session` + `sigma_csrf`; if omitted, it returns `{ mfaRequired: true, challengeToken }` for `POST /api/v1/auth/mfa/verify`. Both paths share the 3-failure / 5-minute lockout counter (`SR-1.2`).
 
@@ -323,13 +324,13 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.5 Admin Governance & Reporting (`UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `UC-09`, `UC-10`)
 
-| Method | Path                                      | Auth / Role                   | Controls / Query           | Success        | SRS Trace             |
-| :----- | :---------------------------------------- | :---------------------------- | :------------------------- | :------------- | :-------------------- |
-| `POST` | `/api/v1/accounts/:accountId/freeze`      | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, reason   | `200` + `ETag` | SR-4.4, UC-10         |
-| `POST` | `/api/v1/accounts/:accountId/unfreeze`    | `BANK_STAFF`                  | CSRF, `If-Match`, dual-log | `200` + `ETag` | SR-1.5, SR-4.4, UC-10 |
-| `GET`  | `/api/v1/admin/reports/financial-summary` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, UC-09         |
-| `GET`  | `/api/v1/admin/reports/security-audit`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`     | `200`          | SR-4.2, DR-4, UC-09   |
-| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `format`           | `200`          | SR-2.4, SR-4.3, UC-09 |
+| Method | Path                                      | Auth / Role                   | Controls / Query                            | Success        | SRS Trace               |
+| :----- | :---------------------------------------- | :---------------------------- | :------------------------------------------ | :------------- | :---------------------- |
+| `POST` | `/api/v1/accounts/:accountId/freeze`      | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason | `200` + `ETag` | SR-4.4, UC-10, ADR 0013 |
+| `POST` | `/api/v1/accounts/:accountId/unfreeze`    | `BANK_STAFF`                  | CSRF, `If-Match`, dual-log                  | `200` + `ETag` | SR-1.5, SR-4.4, UC-10   |
+| `GET`  | `/api/v1/admin/reports/financial-summary` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`                      | `200`          | SR-4.2, UC-09           |
+| `GET`  | `/api/v1/admin/reports/security-audit`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`                      | `200`          | SR-4.2, DR-4, UC-09     |
+| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `format`                            | `200`          | SR-2.4, SR-4.3, UC-09   |
 
 > **Use-case & role governance note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09: Generate Admin & Risk Reports`. Retention of `ADMIN_AUDITOR` on freeze and unlock with mandatory compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
 

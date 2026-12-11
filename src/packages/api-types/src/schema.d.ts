@@ -25,6 +25,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/health/ready': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Readiness probe verifying PostgreSQL (SELECT 1) and Redis (PING) connectivity
+     * @description Public operational readiness probe excluded from the `/api/v1` prefix (backed by
+     *     `@nestjs/terminus`). Fails closed with `503 Service Unavailable` whenever PostgreSQL or
+     *     Redis is unconfigured or unreachable, returning sanitized dependency indicators without
+     *     exposing credentials, SQL errors, or internal socket details.
+     */
+    get: operations['getReadiness']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/docs': {
     parameters: {
       query?: never
@@ -149,10 +172,13 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Obtain a single-use step-up MFA token for transfers > $2,500.00
+     * Obtain a single-use step-up MFA token for high-value transfers or privileged freeze/unlock actions
      * @description Verifies a fresh 6-digit TOTP code for an authenticated user and issues a single-use,
      *     5-minute `stepUpToken` bound in Redis to `(userId, action, canonicalPayloadHash)` for use
-     *     in the `X-Step-Up-Token` header on `POST /api/v1/transfers` (SR-3.4, UC-06).
+     *     in the `X-Step-Up-Token` header on:
+     *     - `POST /api/v1/transfers` (`action: TRANSFER`, amounts `> $2,500.00`, SR-3.4, UC-06)
+     *     - `POST /api/v1/accounts/{accountId}/freeze` (`action: ACCOUNT_FREEZE`, SR-4.4, UC-10, ADR 0013)
+     *     - `POST /api/v1/auth/recover/unlock` (`action: ACCOUNT_UNLOCK`, SR-1.5, UC-08, ADR 0013)
      *     Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`. Rate limit: `5 req/min`.
      */
     post: operations['requestStepUpMfa']
@@ -287,9 +313,11 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Staff-verified early unlock of a LOCKED user account
+     * Staff-verified early unlock of a LOCKED user account (requires step-up MFA)
      * @description Restores a time-locked (`LOCKED`) user's `authStatus` to `ACTIVE` prior to the automatic
-     *     15-minute expiry after staff verification and writes an immutable audit record (SR-1.5, UC-08).
+     *     15-minute expiry after staff verification, mandatory step-up MFA (`X-Step-Up-Token`,
+     *     `403 ERR_STEP_UP_MFA_REQUIRED`, ADR 0013), and writes an immutable audit record (SR-1.5,
+     *     UC-08, ADR 0013).
      *     Note: `FROZEN` accounts are restored only via `POST /api/v1/accounts/{accountId}/unfreeze`.
      *     Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
      */
@@ -581,11 +609,13 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Freeze an active account with optimistic locking and session revocation
-     * @description Transitions an `ACTIVE` account to `FROZEN` with a mandatory `reasonCode`, immediately
+     * Freeze an active account with step-up MFA, optimistic locking, and session revocation
+     * @description Transitions an `ACTIVE` account to `FROZEN` with a mandatory `reasonCode`, step-up MFA
+     *     verification (`X-Step-Up-Token`, `403 ERR_STEP_UP_MFA_REQUIRED`, ADR 0013), immediately
      *     revokes all active owner sessions via the `auth` port, and emits an immutable audit event
-     *     (UR-9, SR-4.1, SR-4.4, UC-10). Protected by strong `If-Match: "v<version>"` optimistic
-     *     locking (`428 ERR_PRECONDITION_REQUIRED` if absent, `412 ERR_PRECONDITION_FAILED` if stale).
+     *     (UR-9, SR-4.1, SR-4.4, UC-10, ADR 0013). Protected by strong `If-Match: "v<version>"`
+     *     optimistic locking (`428 ERR_PRECONDITION_REQUIRED` if absent, `412 ERR_PRECONDITION_FAILED`
+     *     if stale).
      *     Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
      */
     post: operations['freezeAccount']
@@ -915,6 +945,37 @@ export interface components {
         redis: components['schemas']['DependencyHealthStatus']
       }
     }
+    ReadinessIndicator: {
+      /**
+       * @example up
+       * @enum {string}
+       */
+      status: 'up' | 'down'
+      /**
+       * @example unreachable
+       * @enum {string}
+       */
+      reason?: 'unconfigured' | 'unreachable' | 'unexpected_response'
+    }
+    ReadinessResponse: {
+      /**
+       * @example ok
+       * @enum {string}
+       */
+      status: 'ok' | 'error' | 'degraded' | 'shutting_down'
+      info?: {
+        database?: components['schemas']['ReadinessIndicator']
+        redis?: components['schemas']['ReadinessIndicator']
+      }
+      error?: {
+        database?: components['schemas']['ReadinessIndicator']
+        redis?: components['schemas']['ReadinessIndicator']
+      }
+      details: {
+        database: components['schemas']['ReadinessIndicator']
+        redis: components['schemas']['ReadinessIndicator']
+      }
+    }
     AuthUserProfile: {
       userId: components['schemas']['UuidV4']
       /**
@@ -1012,18 +1073,46 @@ export interface components {
       /** @example 482910 */
       totpCode: string
     }
-    StepUpMfaRequest: {
-      /** @example 482910 */
-      totpCode: string
+    TransferStepUpMfaRequest: {
       /**
-       * @example TRANSFER
+       * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       action: 'TRANSFER'
+      /** @example 482910 */
+      totpCode: string
       fromAccountId: components['schemas']['UuidV4']
       toAccountId: components['schemas']['UuidV4']
       amount: components['schemas']['MoneyAmountInput']
     }
+    AccountFreezeStepUpMfaRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      action: 'ACCOUNT_FREEZE'
+      /** @example 482910 */
+      totpCode: string
+      accountId: components['schemas']['UuidV4']
+      /** @example FRAUD_SUSPECTED */
+      reasonCode: string
+    }
+    AccountUnlockStepUpMfaRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      action: 'ACCOUNT_UNLOCK'
+      /** @example 482910 */
+      totpCode: string
+      userId: components['schemas']['UuidV4']
+      /** @example CUSTOMER_KYC_VERIFIED_UNLOCK */
+      reasonCode: string
+    }
+    StepUpMfaRequest:
+      | components['schemas']['TransferStepUpMfaRequest']
+      | components['schemas']['AccountFreezeStepUpMfaRequest']
+      | components['schemas']['AccountUnlockStepUpMfaRequest']
     StepUpMfaResponse: {
       /** @example stp_01JFD0K4X7Z9Q2M8N5P3R6T1V0 */
       stepUpToken: string
@@ -1031,7 +1120,7 @@ export interface components {
        * @example TRANSFER
        * @enum {string}
        */
-      action: 'TRANSFER'
+      action: 'TRANSFER' | 'ACCOUNT_FREEZE' | 'ACCOUNT_UNLOCK'
       /**
        * Format: date-time
        * @example 2026-12-10T18:35:00.000Z
@@ -1237,7 +1326,7 @@ export interface components {
       referenceNote: string | null
       /** @example false */
       amlFlagged: boolean
-      balanceAfter: components['schemas']['MoneyAmountOutput']
+      balanceAfter: components['schemas']['NullableMoneyAmountOutput']
       /**
        * Format: date-time
        * @example 2026-12-10T18:30:00.000Z
@@ -1335,7 +1424,7 @@ export interface components {
       status: components['schemas']['TransactionStatus']
       amount: components['schemas']['MoneyAmountOutput']
       currency: components['schemas']['Currency']
-      balanceAfter: components['schemas']['MoneyAmountOutput']
+      balanceAfter: components['schemas']['NullableMoneyAmountOutput']
       /** @example false */
       amlFlagged: boolean
       /** @example Invoice settlement */
@@ -1401,7 +1490,7 @@ export interface components {
       feeAmount: components['schemas']['MoneyAmountOutput']
       totalAmount: components['schemas']['MoneyAmountOutput']
       currency: components['schemas']['Currency']
-      balanceAfter: components['schemas']['MoneyAmountOutput']
+      balanceAfter: components['schemas']['NullableMoneyAmountOutput']
       /** @example false */
       amlFlagged: boolean
       /**
@@ -1746,6 +1835,17 @@ export interface components {
         'application/problem+json': components['schemas']['ProblemDetails']
       }
     }
+    /** @description CSRF verification failed, caller role is not authorized, or mandatory step-up MFA proof is missing/invalid (ADR 0013) */
+    ForbiddenCsrfRoleOrStepUp: {
+      headers: {
+        'X-Request-Id': components['headers']['X-Request-Id']
+        'Cache-Control': components['headers']['Cache-Control']
+        [name: string]: unknown
+      }
+      content: {
+        'application/problem+json': components['schemas']['ProblemDetails']
+      }
+    }
     /** @description CSRF verification failed, role unauthorized, or account not owned by caller */
     ForbiddenCsrfRoleOrResource: {
       headers: {
@@ -1890,6 +1990,8 @@ export interface components {
     IdempotencyKeyHeader: components['schemas']['UuidV4']
     /** @description Single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` (mandatory when transfer amount > $2,500.00, SR-3.4). */
     StepUpTokenHeader: string
+    /** @description Mandatory single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` bound to the target action and payload (SR-1.5, SR-4.4, ADR 0013). */
+    RequiredStepUpTokenHeader: string
     /** @description Strong ETag `"v<version>"` of the target account (`428` if missing, `412` if stale). */
     IfMatchHeader: string
     /** @description Optional strong ETag `"v<version>"` for conditional GET (`304 Not Modified` when unchanged). */
@@ -1962,6 +2064,43 @@ export interface operations {
       }
       429: components['responses']['RateLimited']
       500: components['responses']['InternalServerError']
+    }
+  }
+  getReadiness: {
+    parameters: {
+      query?: never
+      header?: {
+        /** @description Optional caller correlation ID (generated by the API if absent). */
+        'X-Request-Id'?: components['parameters']['RequestIdHeader']
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description All backing dependencies (PostgreSQL and Redis) are ready */
+      200: {
+        headers: {
+          'X-Request-Id': components['headers']['X-Request-Id']
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadinessResponse']
+        }
+      }
+      429: components['responses']['RateLimited']
+      500: components['responses']['InternalServerError']
+      /** @description One or more backing dependencies are unconfigured or unreachable */
+      503: {
+        headers: {
+          'X-Request-Id': components['headers']['X-Request-Id']
+          'Cache-Control': components['headers']['Cache-Control']
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadinessResponse']
+        }
+      }
     }
   }
   getApiDocs: {
@@ -2335,6 +2474,8 @@ export interface operations {
         'X-Request-Id'?: components['parameters']['RequestIdHeader']
         /** @description Double-submit CSRF token matching the `sigma_csrf` cookie (`403 ERR_CSRF_INVALID` on mismatch). */
         'X-CSRF-Token': components['parameters']['CsrfTokenHeader']
+        /** @description Mandatory single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` bound to the target action and payload (SR-1.5, SR-4.4, ADR 0013). */
+        'X-Step-Up-Token': components['parameters']['RequiredStepUpTokenHeader']
       }
       path?: never
       cookie?: never
@@ -2357,7 +2498,7 @@ export interface operations {
         }
       }
       401: components['responses']['UnauthorizedAccess']
-      403: components['responses']['ForbiddenCsrfOrRole']
+      403: components['responses']['ForbiddenCsrfRoleOrStepUp']
       404: components['responses']['NotFound']
       422: components['responses']['UnprocessableValidation']
       429: components['responses']['RateLimited']
@@ -2893,6 +3034,8 @@ export interface operations {
         'X-CSRF-Token': components['parameters']['CsrfTokenHeader']
         /** @description Strong ETag `"v<version>"` of the target account (`428` if missing, `412` if stale). */
         'If-Match': components['parameters']['IfMatchHeader']
+        /** @description Mandatory single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` bound to the target action and payload (SR-1.5, SR-4.4, ADR 0013). */
+        'X-Step-Up-Token': components['parameters']['RequiredStepUpTokenHeader']
       }
       path: {
         /** @description Target bank account UUID v4. */
@@ -2919,7 +3062,7 @@ export interface operations {
         }
       }
       401: components['responses']['UnauthorizedAccess']
-      403: components['responses']['ForbiddenCsrfOrRole']
+      403: components['responses']['ForbiddenCsrfRoleOrStepUp']
       404: components['responses']['NotFound']
       409: components['responses']['ConflictAccountState']
       412: components['responses']['PreconditionFailed']

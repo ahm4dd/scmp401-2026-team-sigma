@@ -7,9 +7,9 @@ info:
     (SCMP 401 — Software Engineering Studio, Issue #31 / S3-13).
 
     ### Wire & Security Guarantees
-    - **Prefix:** All 25 business endpoints live under `/api/v1`. The 4 operational endpoints
-      (`/health`, `/docs`, `/openapi.json`, `/openapi.yaml`) live outside `/api/v1`; `/docs`
-      and `/openapi.*` are mounted only when `NODE_ENV !== 'production'` (ADR 0009).
+    - **Prefix:** All 25 business endpoints live under `/api/v1`. The 5 operational endpoints
+      (`/health`, `/health/ready`, `/docs`, `/openapi.json`, `/openapi.yaml`) live outside `/api/v1`;
+      `/docs` and `/openapi.*` are mounted only when `NODE_ENV !== 'production'` (ADR 0009).
     - **Authentication & CSRF:** Access JWT is transmitted exclusively via the
       `sigma_session` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/`) backed by a
       server-enforced 15-minute sliding idle TTL and 8-hour absolute TTL in Redis (SR-1.1).
@@ -85,6 +85,46 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+  /health/ready:
+    get:
+      tags:
+        - Operational
+      summary: Readiness probe verifying PostgreSQL (SELECT 1) and Redis (PING) connectivity
+      description: |
+        Public operational readiness probe excluded from the `/api/v1` prefix (backed by
+        `@nestjs/terminus`). Fails closed with `503 Service Unavailable` whenever PostgreSQL or
+        Redis is unconfigured or unreachable, returning sanitized dependency indicators without
+        exposing credentials, SQL errors, or internal socket details.
+      operationId: getReadiness
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: All backing dependencies (PostgreSQL and Redis) are ready
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          description: One or more backing dependencies are unconfigured or unreachable
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
 
   /docs:
     get:
@@ -291,11 +331,14 @@ paths:
     post:
       tags:
         - Auth
-      summary: Obtain a single-use step-up MFA token for transfers > $2,500.00
+      summary: Obtain a single-use step-up MFA token for high-value transfers or privileged freeze/unlock actions
       description: |
         Verifies a fresh 6-digit TOTP code for an authenticated user and issues a single-use,
         5-minute `stepUpToken` bound in Redis to `(userId, action, canonicalPayloadHash)` for use
-        in the `X-Step-Up-Token` header on `POST /api/v1/transfers` (SR-3.4, UC-06).
+        in the `X-Step-Up-Token` header on:
+        - `POST /api/v1/transfers` (`action: TRANSFER`, amounts `> $2,500.00`, SR-3.4, UC-06)
+        - `POST /api/v1/accounts/{accountId}/freeze` (`action: ACCOUNT_FREEZE`, SR-4.4, UC-10, ADR 0013)
+        - `POST /api/v1/auth/recover/unlock` (`action: ACCOUNT_UNLOCK`, SR-1.5, UC-08, ADR 0013)
         Allowed roles: `CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`. Rate limit: `5 req/min`.
       operationId: requestStepUpMfa
       x-roles:
@@ -552,10 +595,12 @@ paths:
     post:
       tags:
         - Auth
-      summary: Staff-verified early unlock of a LOCKED user account
+      summary: Staff-verified early unlock of a LOCKED user account (requires step-up MFA)
       description: |
         Restores a time-locked (`LOCKED`) user's `authStatus` to `ACTIVE` prior to the automatic
-        15-minute expiry after staff verification and writes an immutable audit record (SR-1.5, UC-08).
+        15-minute expiry after staff verification, mandatory step-up MFA (`X-Step-Up-Token`,
+        `403 ERR_STEP_UP_MFA_REQUIRED`, ADR 0013), and writes an immutable audit record (SR-1.5,
+        UC-08, ADR 0013).
         Note: `FROZEN` accounts are restored only via `POST /api/v1/accounts/{accountId}/unfreeze`.
         Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
       operationId: unlockUserAccount
@@ -565,6 +610,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
         - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/RequiredStepUpTokenHeader'
       requestBody:
         required: true
         content:
@@ -586,7 +632,7 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedAccess'
         '403':
-          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+          $ref: '#/components/responses/ForbiddenCsrfRoleOrStepUp'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -1334,12 +1380,14 @@ paths:
     post:
       tags:
         - Admin
-      summary: Freeze an active account with optimistic locking and session revocation
+      summary: Freeze an active account with step-up MFA, optimistic locking, and session revocation
       description: |
-        Transitions an `ACTIVE` account to `FROZEN` with a mandatory `reasonCode`, immediately
+        Transitions an `ACTIVE` account to `FROZEN` with a mandatory `reasonCode`, step-up MFA
+        verification (`X-Step-Up-Token`, `403 ERR_STEP_UP_MFA_REQUIRED`, ADR 0013), immediately
         revokes all active owner sessions via the `auth` port, and emits an immutable audit event
-        (UR-9, SR-4.1, SR-4.4, UC-10). Protected by strong `If-Match: "v<version>"` optimistic
-        locking (`428 ERR_PRECONDITION_REQUIRED` if absent, `412 ERR_PRECONDITION_FAILED` if stale).
+        (UR-9, SR-4.1, SR-4.4, UC-10, ADR 0013). Protected by strong `If-Match: "v<version>"`
+        optimistic locking (`428 ERR_PRECONDITION_REQUIRED` if absent, `412 ERR_PRECONDITION_FAILED`
+        if stale).
         Allowed roles: `BANK_STAFF`, `ADMIN_AUDITOR`.
       operationId: freezeAccount
       x-roles:
@@ -1349,6 +1397,7 @@ paths:
         - $ref: '#/components/parameters/RequestIdHeader'
         - $ref: '#/components/parameters/CsrfTokenHeader'
         - $ref: '#/components/parameters/IfMatchHeader'
+        - $ref: '#/components/parameters/RequiredStepUpTokenHeader'
         - $ref: '#/components/parameters/AccountIdPath'
       requestBody:
         required: true
@@ -1373,7 +1422,7 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedAccess'
         '403':
-          $ref: '#/components/responses/ForbiddenCsrfOrRole'
+          $ref: '#/components/responses/ForbiddenCsrfRoleOrStepUp'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1769,6 +1818,16 @@ components:
       in: header
       required: false
       description: Single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` (mandatory when transfer amount > $2,500.00, SR-3.4).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        example: stp_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+    RequiredStepUpTokenHeader:
+      name: X-Step-Up-Token
+      in: header
+      required: true
+      description: Mandatory single-use 5-minute step-up MFA proof from `POST /api/v1/auth/mfa/step-up` bound to the target action and payload (SR-1.5, SR-4.4, ADR 0013).
       schema:
         type: string
         minLength: 1
@@ -2187,6 +2246,64 @@ components:
             redis:
               $ref: '#/components/schemas/DependencyHealthStatus'
 
+    ReadinessIndicator:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - up
+            - down
+          example: up
+        reason:
+          type: string
+          enum:
+            - unconfigured
+            - unreachable
+            - unexpected_response
+          example: unreachable
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - details
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - error
+            - degraded
+            - shutting_down
+          example: ok
+        info:
+          type: object
+          properties:
+            database:
+              $ref: '#/components/schemas/ReadinessIndicator'
+            redis:
+              $ref: '#/components/schemas/ReadinessIndicator'
+        error:
+          type: object
+          properties:
+            database:
+              $ref: '#/components/schemas/ReadinessIndicator'
+            redis:
+              $ref: '#/components/schemas/ReadinessIndicator'
+        details:
+          type: object
+          required:
+            - database
+            - redis
+          properties:
+            database:
+              $ref: '#/components/schemas/ReadinessIndicator'
+            redis:
+              $ref: '#/components/schemas/ReadinessIndicator'
+
     # ------------------------------------------------------------------------
     # Auth & Recovery Schemas
     # ------------------------------------------------------------------------
@@ -2344,31 +2461,95 @@ components:
           pattern: '^\d{6}$'
           example: '482910'
 
-    StepUpMfaRequest:
+    TransferStepUpMfaRequest:
       type: object
       additionalProperties: false
       required:
-        - totpCode
         - action
+        - totpCode
         - fromAccountId
         - toAccountId
         - amount
       properties:
-        totpCode:
-          type: string
-          pattern: '^\d{6}$'
-          example: '482910'
         action:
           type: string
           enum:
             - TRANSFER
           example: TRANSFER
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          example: '482910'
         fromAccountId:
           $ref: '#/components/schemas/UuidV4'
         toAccountId:
           $ref: '#/components/schemas/UuidV4'
         amount:
           $ref: '#/components/schemas/MoneyAmountInput'
+
+    AccountFreezeStepUpMfaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - totpCode
+        - accountId
+        - reasonCode
+      properties:
+        action:
+          type: string
+          enum:
+            - ACCOUNT_FREEZE
+          example: ACCOUNT_FREEZE
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          example: '482910'
+        accountId:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: FRAUD_SUSPECTED
+
+    AccountUnlockStepUpMfaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - totpCode
+        - userId
+        - reasonCode
+      properties:
+        action:
+          type: string
+          enum:
+            - ACCOUNT_UNLOCK
+          example: ACCOUNT_UNLOCK
+        totpCode:
+          type: string
+          pattern: '^\d{6}$'
+          example: '482910'
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: CUSTOMER_KYC_VERIFIED_UNLOCK
+
+    StepUpMfaRequest:
+      oneOf:
+        - $ref: '#/components/schemas/TransferStepUpMfaRequest'
+        - $ref: '#/components/schemas/AccountFreezeStepUpMfaRequest'
+        - $ref: '#/components/schemas/AccountUnlockStepUpMfaRequest'
+      discriminator:
+        propertyName: action
+        mapping:
+          TRANSFER: '#/components/schemas/TransferStepUpMfaRequest'
+          ACCOUNT_FREEZE: '#/components/schemas/AccountFreezeStepUpMfaRequest'
+          ACCOUNT_UNLOCK: '#/components/schemas/AccountUnlockStepUpMfaRequest'
 
     StepUpMfaResponse:
       type: object
@@ -2385,6 +2566,8 @@ components:
           type: string
           enum:
             - TRANSFER
+            - ACCOUNT_FREEZE
+            - ACCOUNT_UNLOCK
           example: TRANSFER
         expiresAt:
           type: string
@@ -2768,7 +2951,7 @@ components:
           type: boolean
           example: false
         balanceAfter:
-          $ref: '#/components/schemas/MoneyAmountOutput'
+          $ref: '#/components/schemas/NullableMoneyAmountOutput'
         createdAt:
           type: string
           format: date-time
@@ -2979,7 +3162,7 @@ components:
         currency:
           $ref: '#/components/schemas/Currency'
         balanceAfter:
-          $ref: '#/components/schemas/MoneyAmountOutput'
+          $ref: '#/components/schemas/NullableMoneyAmountOutput'
         amlFlagged:
           type: boolean
           example: false
@@ -3143,7 +3326,7 @@ components:
         currency:
           $ref: '#/components/schemas/Currency'
         balanceAfter:
-          $ref: '#/components/schemas/MoneyAmountOutput'
+          $ref: '#/components/schemas/NullableMoneyAmountOutput'
         amlFlagged:
           type: boolean
           example: false
@@ -4236,6 +4419,25 @@ components:
               $ref: '#/components/examples/ProblemCsrfInvalid'
             forbiddenRole:
               $ref: '#/components/examples/ProblemForbiddenRole'
+
+    ForbiddenCsrfRoleOrStepUp:
+      description: CSRF verification failed, caller role is not authorized, or mandatory step-up MFA proof is missing/invalid (ADR 0013)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            csrfInvalid:
+              $ref: '#/components/examples/ProblemCsrfInvalid'
+            forbiddenRole:
+              $ref: '#/components/examples/ProblemForbiddenRole'
+            stepUpMfaRequired:
+              $ref: '#/components/examples/ProblemStepUpMfaRequired'
 
     ForbiddenCsrfRoleOrResource:
       description: CSRF verification failed, role unauthorized, or account not owned by caller

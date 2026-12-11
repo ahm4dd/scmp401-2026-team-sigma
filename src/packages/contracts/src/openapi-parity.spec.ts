@@ -377,6 +377,8 @@ const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   problemDetailsSchema: 'ProblemDetails',
   dependencyHealthStatusSchema: 'DependencyHealthStatus',
   healthResponseSchema: 'HealthResponse',
+  readinessIndicatorSchema: 'ReadinessIndicator',
+  readinessResponseSchema: 'ReadinessResponse',
 
   // Auth
   authUserProfileSchema: 'AuthUserProfile',
@@ -385,6 +387,9 @@ const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   authSessionResponseSchema: 'AuthSessionResponse',
   loginResponseSchema: 'LoginResponse',
   verifyMfaRequestSchema: 'VerifyMfaRequest',
+  transferStepUpMfaRequestSchema: 'TransferStepUpMfaRequest',
+  accountFreezeStepUpMfaRequestSchema: 'AccountFreezeStepUpMfaRequest',
+  accountUnlockStepUpMfaRequestSchema: 'AccountUnlockStepUpMfaRequest',
   stepUpMfaRequestSchema: 'StepUpMfaRequest',
   stepUpMfaResponseSchema: 'StepUpMfaResponse',
   currentUserResponseSchema: 'CurrentUserResponse',
@@ -518,17 +523,16 @@ const INLINE_FIELD_MAPPINGS: Readonly<
   totpCodeSchema: [
     { component: 'LoginRequest', property: 'totpCode' },
     { component: 'VerifyMfaRequest', property: 'totpCode' },
-    { component: 'StepUpMfaRequest', property: 'totpCode' },
+    { component: 'TransferStepUpMfaRequest', property: 'totpCode' },
+    { component: 'AccountFreezeStepUpMfaRequest', property: 'totpCode' },
+    { component: 'AccountUnlockStepUpMfaRequest', property: 'totpCode' },
     { component: 'PasswordRecoveryConfirmRequest', property: 'totpCode' },
   ],
   backupCodeSchema: [
     { component: 'PasswordRecoveryConfirmRequest', property: 'backupCode' },
     { component: 'MfaRecoveryRequest', property: 'backupCode' },
   ],
-  stepUpActionSchema: [
-    { component: 'StepUpMfaRequest', property: 'action' },
-    { component: 'StepUpMfaResponse', property: 'action' },
-  ],
+  stepUpActionSchema: [{ component: 'StepUpMfaResponse', property: 'action' }],
   mfaRecoveryMethodSchema: [{ component: 'MfaRecoveryRequest', property: 'recoveryMethod' }],
 }
 

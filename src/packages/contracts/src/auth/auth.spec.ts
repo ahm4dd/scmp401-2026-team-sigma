@@ -139,7 +139,7 @@ describe('auth contract schemas', () => {
   })
 
   describe('verifyMfaRequestSchema and stepUpMfaRequestSchema', () => {
-    it('validates MFA verify and step-up transfer proof payloads', () => {
+    it('validates MFA verify and all three step-up MFA action variants (TRANSFER, ACCOUNT_FREEZE, ACCOUNT_UNLOCK)', () => {
       expect(
         verifyMfaRequestSchema.safeParse({
           challengeToken: 'mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0',
@@ -156,9 +156,27 @@ describe('auth contract schemas', () => {
           amount: '2500.01',
         }).success,
       ).toBe(true)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_FREEZE',
+          accountId: VALID_ACCOUNT_A,
+          reasonCode: 'FRAUD_SUSPECTED',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_UNLOCK',
+          userId: VALID_USER_ID,
+          reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
+        }).success,
+      ).toBe(true)
     })
 
-    it('rejects numeric amount and unknown keys on step-up request', () => {
+    it('rejects numeric amount, invalid actions, missing branch fields, and unknown keys on step-up requests', () => {
       expect(
         stepUpMfaRequestSchema.safeParse({
           totpCode: '482910',
@@ -166,6 +184,64 @@ describe('auth contract schemas', () => {
           fromAccountId: VALID_ACCOUNT_A,
           toAccountId: VALID_ACCOUNT_B,
           amount: 3000,
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_UNFREEZE',
+          accountId: VALID_ACCOUNT_A,
+          reasonCode: 'COMPLIANCE_CLEARED',
+        }).success,
+      ).toBe(false)
+
+      // Missing branch-specific fields
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_FREEZE',
+          accountId: VALID_ACCOUNT_A,
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_UNLOCK',
+          reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
+        }).success,
+      ).toBe(false)
+
+      // Extra/unknown keys rejected on strict branch objects
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          toAccountId: VALID_ACCOUNT_B,
+          amount: '3000.00',
+          reasonCode: 'EXTRA_NOT_ALLOWED',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_FREEZE',
+          accountId: VALID_ACCOUNT_A,
+          reasonCode: 'FRAUD_SUSPECTED',
+          extra: true,
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'ACCOUNT_UNLOCK',
+          userId: VALID_USER_ID,
+          reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
+          accountId: VALID_ACCOUNT_A,
         }).success,
       ).toBe(false)
 

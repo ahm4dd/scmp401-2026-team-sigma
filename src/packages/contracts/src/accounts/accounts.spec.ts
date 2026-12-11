@@ -147,7 +147,26 @@ describe('accounts contract schemas', () => {
       expect(
         transactionHistoryResponseSchema.safeParse({
           object: 'list',
-          data: [],
+          data: [
+            {
+              transactionId: '770e8400-e29b-41d4-a716-446655440002',
+              fromAccountId: VALID_ACCOUNT_ID,
+              toAccountId: null,
+              merchantId: '990e8400-e29b-41d4-a716-446655440004',
+              invoiceReference: 'INV-2026-12-88412',
+              amount: '145.7500',
+              feeAmount: '0.0000',
+              totalAmount: '145.7500',
+              currency: 'USD',
+              transactionType: 'PAYMENT',
+              status: 'PENDING_SETTLEMENT',
+              referenceNote: null,
+              amlFlagged: false,
+              balanceAfter: null,
+              createdAt: '2026-12-10T18:30:00.000Z',
+              settledAt: null,
+            },
+          ],
           nextCursor: null,
           hasMore: false,
         }).success,

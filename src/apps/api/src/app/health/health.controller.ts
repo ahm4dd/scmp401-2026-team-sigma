@@ -1,7 +1,7 @@
 import { Controller, Get, SerializeOptions, UseFilters } from '@nestjs/common'
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus'
-import { healthResponseSchema } from '@workspace/contracts/common'
+import { healthResponseSchema, readinessResponseSchema } from '@workspace/contracts/common'
 
 import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 
@@ -38,10 +38,20 @@ export class HealthController {
 
   @Public()
   @Get('ready')
-  @HealthCheck()
+  @HealthCheck({ swaggerDocumentation: false })
   @UseFilters(TerminusHealthExceptionFilter)
   @ApiOperation({
     summary: 'Readiness probe verifying PostgreSQL (SELECT 1) and Redis (PING) connectivity',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'All backing dependencies (PostgreSQL and Redis) are ready',
+    standardSchema: readinessResponseSchema,
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'One or more backing dependencies are unconfigured or unreachable',
+    standardSchema: readinessResponseSchema,
   })
   ready(): Promise<HealthCheckResult> {
     return this.healthCheckService.check([
