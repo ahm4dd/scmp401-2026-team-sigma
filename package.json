@@ -20,6 +20,7 @@
     "issue:check": "node .github/scripts/issue.mjs check",
     "issue:start": "node .github/scripts/issue.mjs start",
     "check": "pnpm agents:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "db:check-parity": "pnpm --filter @workspace/database db:check-parity",
     "db:generate": "pnpm --filter @workspace/database db:generate",
     "db:migrate": "pnpm --filter @workspace/database db:migrate",
     "db:push": "pnpm --filter @workspace/database db:push",

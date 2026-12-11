@@ -227,6 +227,14 @@ jobs:
       - name: Apply database migrations
         run: pnpm --filter @workspace/database db:migrate
 
+      # F18 / F25: verify committed Drizzle migrations produce the exact same
+      # PostgreSQL 18 schema as docs/database/schema.sql (pg_dump --schema-only)
+      # with zero 63-byte truncated constraint names.
+      - name: Check migrations ↔ schema.sql parity
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/postgres
+        run: pnpm --filter @workspace/database db:check-parity
+
       # Runs as sigma_app_login; the API refuses to start on a privileged session.
       - name: Run E2E and RTM suites
         run: pnpm --filter api test:e2e
