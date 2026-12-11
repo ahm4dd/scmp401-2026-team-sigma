@@ -17,7 +17,7 @@ export const validationIssueSchema = z
 
 export const problemDetailsSchema = z
   .object({
-    type: z.string().meta({
+    type: z.url().meta({
       description: 'Stable problem URI identifying the canonical error code.',
       examples: ['https://bank.sigma.local/problems/ERR_VALIDATION_FAILED'],
     }),

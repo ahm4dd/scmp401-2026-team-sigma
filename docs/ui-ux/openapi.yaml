@@ -2083,7 +2083,6 @@ components:
     # ------------------------------------------------------------------------
     ValidationIssue:
       type: object
-      additionalProperties: false
       required:
         - pointer
         - detail
@@ -2099,7 +2098,6 @@ components:
 
     ProblemDetails:
       type: object
-      additionalProperties: false
       required:
         - type
         - title
@@ -2217,10 +2215,12 @@ components:
           example: alice@sigma.local
         fullName:
           type: string
+          minLength: 1
           maxLength: 120
           example: Alice Carter
         phoneNumber:
           type: string
+          minLength: 1
           maxLength: 32
           example: '+1-555-0199'
         role:
@@ -2290,6 +2290,7 @@ components:
           example: true
         challengeToken:
           type: string
+          minLength: 1
           example: mfa_chg_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         challengeExpiresAt:
           type: string
@@ -2377,6 +2378,7 @@ components:
       properties:
         stepUpToken:
           type: string
+          minLength: 1
           example: stp_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         action:
           type: string
@@ -2634,6 +2636,7 @@ components:
           $ref: '#/components/schemas/UuidV4'
         accountNumber:
           type: string
+          minLength: 1
           maxLength: 24
           example: SIGMA-000001
         userId:
@@ -3002,14 +3005,17 @@ components:
           $ref: '#/components/schemas/UuidV4'
         merchantCode:
           type: string
+          minLength: 1
           maxLength: 32
           example: UTIL-POWER-01
         name:
           type: string
+          minLength: 1
           maxLength: 120
           example: Metro Electric Utility
         category:
           type: string
+          minLength: 1
           maxLength: 64
           example: UTILITIES
         feeAmount:
@@ -3107,10 +3113,12 @@ components:
           $ref: '#/components/schemas/UuidV4'
         merchantName:
           type: string
+          minLength: 1
           maxLength: 120
           example: Metro Electric Utility
         invoiceReference:
           type: string
+          minLength: 1
           maxLength: 64
           example: INV-2026-12-88412
         transactionType:
@@ -3203,6 +3211,7 @@ components:
           $ref: '#/components/schemas/UuidV4'
         accountNumber:
           type: string
+          minLength: 1
           maxLength: 24
           example: SIGMA-000001
         previousStatus:
@@ -3343,6 +3352,7 @@ components:
           $ref: '#/components/schemas/NullableUuidV4'
         action:
           type: string
+          minLength: 1
           maxLength: 64
           example: transfer.completed
         resourceType:
@@ -3363,6 +3373,7 @@ components:
           example: null
         requestId:
           type: string
+          minLength: 1
           maxLength: 64
           example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
         prevHash:
