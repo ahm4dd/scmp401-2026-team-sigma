@@ -6,6 +6,11 @@ import { RISK_UNIT_OF_WORK_TOKEN } from '@/modules/risk/application/ports/risk-u
 import { RiskEvaluationService } from '@/modules/risk/application/services/risk-evaluation.service.js'
 import { DrizzleRiskUnitOfWork } from '@/modules/risk/infrastructure/adapters/drizzle-risk-unit-of-work.adapter.js'
 import { DrizzleRiskProfileRepository } from '@/modules/risk/infrastructure/repositories/drizzle-risk-profile.repository.js'
+import { CLOCK_PORT_TOKEN, systemClock } from '@/shared-kernel/application/ports/clock.port.js'
+import {
+  ID_GENERATOR_PORT_TOKEN,
+  uuidIdGenerator,
+} from '@/shared-kernel/application/ports/id-generator.port.js'
 
 /**
  * Global NestJS bounded-context module exporting RISK_EVALUATION_PORT_TOKEN
@@ -14,6 +19,14 @@ import { DrizzleRiskProfileRepository } from '@/modules/risk/infrastructure/repo
 @Global()
 @Module({
   providers: [
+    {
+      provide: CLOCK_PORT_TOKEN,
+      useValue: systemClock,
+    },
+    {
+      provide: ID_GENERATOR_PORT_TOKEN,
+      useValue: uuidIdGenerator,
+    },
     {
       provide: RISK_PROFILE_REPOSITORY_TOKEN,
       useClass: DrizzleRiskProfileRepository,

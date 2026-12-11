@@ -1,8 +1,10 @@
-import type { RiskAccountType } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
+import type { AccountTypeValue } from '@/shared-kernel/domain/enums/account-type.enum.js'
 import type { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 export const RISK_EVALUATION_PORT_TOKEN = Symbol('RISK_EVALUATION_PORT_TOKEN')
+
+export type RiskAccountType = AccountTypeValue
 
 export interface EvaluateAccountOpeningCommand {
   readonly userId: string
@@ -14,13 +16,16 @@ export interface EvaluateAccountOpeningCommand {
   readonly evaluatedAt?: Date
 }
 
+/**
+ * Pure risk-tier eligibility decision returned to callers (e.g. `accounts` #35).
+ * Product terms (interest rates and ongoing minimum-balance floors) belong to `accounts`
+ * per Rule 01 and are intentionally omitted here.
+ */
 export interface AccountEligibilityDecision {
   readonly eligible: true
   readonly trustScore: number
   readonly riskTier: RiskTierValue
   readonly overdraftLimit: Money
-  readonly minBalanceFloor: Money
-  readonly interestRate: string
   readonly overdraftSuspended: boolean
 }
 

@@ -60,9 +60,7 @@ export class RiskMetrics {
       throw new RangeError('pendingUnsettledDebits must be non-negative.')
     }
 
-    const utilizedOverdraft = input.balance.isNegative()
-      ? Money.zero().minus(input.balance)
-      : Money.zero()
+    const utilizedOverdraft = Money.min(Money.zero(), input.balance).abs()
 
     const rawEad = utilizedOverdraft.plus(input.pendingUnsettledDebits)
     return RiskMetrics.#compute(

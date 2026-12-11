@@ -3,6 +3,8 @@ import { DomainEvent } from '@/shared-kernel/domain/events/domain-event.base.js'
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 
 export interface RiskEvaluatedEventPayload {
+  readonly eventId: string
+  readonly occurredAt?: Date
   readonly riskProfileId: string
   readonly userId: string
   readonly trustScore: number
@@ -20,7 +22,10 @@ export class RiskEvaluatedEvent extends DomainEvent {
   readonly evaluatedAt: Date
 
   constructor(payload: RiskEvaluatedEventPayload) {
-    super()
+    super({
+      eventId: payload.eventId,
+      occurredAt: payload.occurredAt ?? payload.evaluatedAt,
+    })
     this.riskProfileId = payload.riskProfileId
     this.userId = payload.userId
     this.trustScore = payload.trustScore

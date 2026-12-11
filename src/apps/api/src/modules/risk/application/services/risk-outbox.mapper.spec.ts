@@ -12,11 +12,13 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 const PROFILE_ID = 'a1111111-1111-4111-8111-111111111111'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
+const EVENT_ID = 'e1111111-1111-4111-8111-111111111111'
 const REQUEST_ID = 'job_risk_2026-11_0001'
 
 describe('risk domain event to outbox mapping (ADR 0005, DR-4, SR-2.4)', () => {
   it('maps OverdraftSuspendedEvent to a risk.overdraft_suspended audit envelope and data', () => {
     const event = new OverdraftSuspendedEvent({
+      eventId: EVENT_ID,
       riskProfileId: PROFILE_ID,
       userId: USER_ID,
       billingCycle: '2026-11',
@@ -70,6 +72,7 @@ describe('risk domain event to outbox mapping (ADR 0005, DR-4, SR-2.4)', () => {
 
   it('fails closed with ERR_INTERNAL on an event it cannot publish, so nothing is dropped', () => {
     const unmapped = new RiskEvaluatedEvent({
+      eventId: EVENT_ID,
       riskProfileId: PROFILE_ID,
       userId: USER_ID,
       trustScore: 88,

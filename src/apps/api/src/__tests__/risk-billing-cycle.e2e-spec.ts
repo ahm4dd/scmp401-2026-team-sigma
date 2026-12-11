@@ -65,6 +65,7 @@ async function seedMediumProfile(h: Harness): Promise<{ profileId: string; userI
       userId,
       trustScore: TrustScore.calculate({ kycScore: 35, creditScore: 20, tenureScore: 10 }),
       evaluatedAt: new Date('2026-08-01T00:00:00.000Z'),
+      eventId: uuid(),
     }),
   )
   return { profileId, userId }

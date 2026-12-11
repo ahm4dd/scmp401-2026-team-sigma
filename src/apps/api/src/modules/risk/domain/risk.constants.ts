@@ -47,11 +47,13 @@ export const CURRENT_OVERDRAFT_LIMIT_BY_TIER = {
   CRITICAL: '0.0000',
 } as const
 
-/** Savings & Current account policy constants (SR-2.3). */
+/**
+ * Savings opening-deposit floor guard (UC-02 4a, SR-2.3).
+ * Product terms (interest rates and ongoing balance floors) belong to `accounts` per Rule 01
+ * and are not emitted by the `risk` context; this constant only guards opening-deposit checks
+ * when an opening deposit is supplied during risk pre-evaluation.
+ */
 export const SAVINGS_MIN_BALANCE_FLOOR = '100.0000'
-export const SAVINGS_ANNUAL_INTEREST_RATE = '0.0250'
-export const CURRENT_MIN_BALANCE_FLOOR = '0.0000'
-export const CURRENT_ANNUAL_INTEREST_RATE = '0.0000'
 
 /** Consecutive billing cycles with NRP < 0 that trigger automatic overdraft suspension (SR-2.4). */
 export const NEGATIVE_NRP_SUSPENSION_CYCLES = 2

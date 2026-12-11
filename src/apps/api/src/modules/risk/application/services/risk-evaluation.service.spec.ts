@@ -18,6 +18,8 @@ import type {
   RiskProfileRepositoryPort,
 } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import type { RiskUnitOfWorkPort } from '@/modules/risk/application/ports/risk-unit-of-work.port.js'
+import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
+import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 import type { DeepMocked } from '@golevelup/ts-vitest'
 
@@ -28,6 +30,8 @@ const SAVINGS_ACCOUNT_ID = '660e8400-e29b-41d4-a716-446655440001'
 /** Opaque stand-in for the unit of work's transaction handle. */
 const TX = Object.freeze({}) as TransactionContext
 const BASE_DATE = new Date('2026-12-01T00:00:00.000Z')
+const CLOCK_NOW = new Date('2026-12-15T09:30:00.000Z')
+const GENERATED_EVENT_ID = 'e9999999-9999-4999-8999-999999999999'
 const REQUEST_ID = 'job_risk_billing_2026-12'
 
 function makeProfile(overrides?: {
@@ -65,6 +69,8 @@ describe('risk evaluation service (application layer)', () => {
   let repository: DeepMocked<RiskProfileRepositoryPort>
   let unitOfWork: DeepMocked<RiskUnitOfWorkPort>
   let outbox: DeepMocked<OutboxWriterPort>
+  let clock: DeepMocked<ClockPort>
+  let idGenerator: DeepMocked<IdGeneratorPort>
   let service: RiskEvaluationService
 
   beforeEach(() => {
@@ -76,7 +82,11 @@ describe('risk evaluation service (application layer)', () => {
     unitOfWork.run.mockImplementation(async (work) => work(TX))
     outbox = createMock<OutboxWriterPort>()
     outbox.append.mockResolvedValue(undefined)
-    service = new RiskEvaluationService(repository, unitOfWork, outbox)
+    clock = createMock<ClockPort>()
+    clock.now.mockReturnValue(CLOCK_NOW)
+    idGenerator = createMock<IdGeneratorPort>()
+    idGenerator.nextId.mockReturnValue(GENERATED_EVENT_ID)
+    service = new RiskEvaluationService(repository, unitOfWork, outbox, clock, idGenerator)
   })
 
   afterEach(() => {
@@ -133,7 +143,7 @@ describe('risk evaluation service (application layer)', () => {
       })
     })
 
-    it('uses default triggerReason and current timestamp when optional opening fields are omitted', async () => {
+    it('uses default triggerReason and injected clock timestamp when optional opening fields are omitted', async () => {
       repository.findByUserId.mockResolvedValue(makeProfile())
 
       const decision = await service.evaluateAccountOpening({
@@ -144,11 +154,11 @@ describe('risk evaluation service (application layer)', () => {
       })
 
       expect(decision.eligible).toBe(true)
-      expect(decision.minBalanceFloor.toDb()).toBe('100.0000')
+      expect(decision.overdraftLimit.toDb()).toBe('0.0000')
       expect(repository.recordEvaluation).toHaveBeenCalledWith(
         expect.objectContaining({
           triggerReason: 'ACCOUNT_OPENING',
-          evaluatedAt: expect.any(Date),
+          evaluatedAt: CLOCK_NOW,
         }),
       )
     })
@@ -299,10 +309,15 @@ describe('risk evaluation service (application layer)', () => {
       expect(outbox.append).toHaveBeenCalledTimes(1)
       expect(outbox.append).toHaveBeenCalledWith(TX, [
         expect.objectContaining({
+          eventId: GENERATED_EVENT_ID,
           eventType: 'risk.overdraft_suspended',
           aggregateType: 'risk_profile',
           aggregateId: PROFILE_ID,
-          audit: expect.objectContaining({ requestId: REQUEST_ID, outcome: 'SUCCESS' }),
+          audit: expect.objectContaining({
+            requestId: REQUEST_ID,
+            outcome: 'SUCCESS',
+            occurredAt: DECEMBER_CLOSE.toISOString(),
+          }),
           data: expect.objectContaining({
             userId: USER_ID,
             billingCycle: '2026-12',
@@ -393,7 +408,7 @@ describe('risk evaluation service (application layer)', () => {
       expect(result.grossProfit.toDb()).toBe('12.0000')
       expect(result.netRiskAdjustedProfit.toDb()).toBe('-3.0000')
       expect(result.consecutiveNegativeCycles).toBe(1)
-      expect(result.evaluatedAt).toBeInstanceOf(Date)
+      expect(result.evaluatedAt).toBe(CLOCK_NOW)
       expect(result.accounts.map((a) => [a.accountId, a.netRiskAdjustedProfit.toDb()])).toEqual([
         [ACCOUNT_ID, '-5.0000'],
         [SAVINGS_ACCOUNT_ID, '2.0000'],

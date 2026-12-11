@@ -3,6 +3,8 @@ import { DomainEvent } from '@/shared-kernel/domain/events/domain-event.base.js'
 import type { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 export interface OverdraftSuspendedEventPayload {
+  readonly eventId: string
+  readonly occurredAt?: Date
   readonly riskProfileId: string
   readonly userId: string
   /** UTC calendar month (YYYY-MM) whose evaluation completed the negative-NRP streak. */
@@ -36,7 +38,10 @@ export class OverdraftSuspendedEvent extends DomainEvent {
   readonly evaluatedAt: Date
 
   constructor(payload: OverdraftSuspendedEventPayload) {
-    super()
+    super({
+      eventId: payload.eventId,
+      occurredAt: payload.occurredAt ?? payload.evaluatedAt,
+    })
     this.riskProfileId = payload.riskProfileId
     this.userId = payload.userId
     this.billingCycle = payload.billingCycle

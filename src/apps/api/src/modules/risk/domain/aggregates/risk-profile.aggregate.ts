@@ -1,11 +1,8 @@
 import { OverdraftSuspendedEvent } from '@/modules/risk/domain/events/overdraft-suspended.event.js'
 import { RiskEvaluatedEvent } from '@/modules/risk/domain/events/risk-evaluated.event.js'
 import {
-  CURRENT_ANNUAL_INTEREST_RATE,
-  CURRENT_MIN_BALANCE_FLOOR,
   LOSS_GIVEN_DEFAULT,
   NEGATIVE_NRP_SUSPENSION_CYCLES,
-  SAVINGS_ANNUAL_INTEREST_RATE,
   SAVINGS_MIN_BALANCE_FLOOR,
 } from '@/modules/risk/domain/risk.constants.js'
 import { RiskMetrics } from '@/modules/risk/domain/value-objects/risk-metrics.vo.js'
@@ -19,14 +16,15 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 import type { BillingCycle } from '@/modules/risk/domain/value-objects/billing-cycle.vo.js'
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import type { TrustScoreComponentsInput } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
-
-export type RiskAccountType = 'CURRENT' | 'SAVINGS'
+import type { AccountTypeValue } from '@/shared-kernel/domain/enums/account-type.enum.js'
+import type { IdGenerator } from '@/shared-kernel/domain/id-generator.js'
 
 export interface CreateRiskProfileProps {
   readonly id: string
   readonly userId: string
   readonly trustScore: TrustScore
-  readonly evaluatedAt?: Date
+  readonly evaluatedAt: Date
+  readonly eventId: string
 }
 
 export interface ReconstituteRiskProfileProps {
@@ -43,18 +41,21 @@ export interface ReconstituteRiskProfileProps {
 }
 
 export interface AccountEligibilityInput {
-  readonly accountType: RiskAccountType
+  readonly accountType: AccountTypeValue
   readonly kycVerified: boolean
   readonly openingDeposit?: Money
 }
 
+/**
+ * Pure risk-tier eligibility output for account opening (SR-2.1, SR-2.2, SR-2.4, DR-3).
+ * Product terms (interest rates and ongoing minimum-balance floors) belong to `accounts`
+ * per Rule 01 and are intentionally excluded from the risk context output.
+ */
 export interface AccountEligibilityOutcome {
   readonly eligible: true
   readonly trustScore: number
   readonly riskTier: RiskTierValue
   readonly overdraftLimit: Money
-  readonly minBalanceFloor: Money
-  readonly interestRate: string
   readonly overdraftSuspended: boolean
 }
 
@@ -72,6 +73,7 @@ export interface BillingCycleEvaluationInput {
   /** Every account the customer holds; EAD and GP are summed across them. Must be non-empty. */
   readonly accounts: readonly AccountExposureInput[]
   readonly evaluatedAt: Date
+  readonly idGenerator: IdGenerator
 }
 
 export interface AccountCycleMetrics {
@@ -165,7 +167,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   }
 
   static create(props: CreateRiskProfileProps): RiskProfileAggregate {
-    const timestamp = props.evaluatedAt ?? new Date()
+    const timestamp = props.evaluatedAt
     const profile = new RiskProfileAggregate({
       id: props.id,
       userId: props.userId,
@@ -179,6 +181,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
 
     profile.addDomainEvent(
       new RiskEvaluatedEvent({
+        eventId: props.eventId,
         riskProfileId: profile.#id,
         userId: profile.#userId,
         trustScore: profile.#trustScore.score,
@@ -271,8 +274,6 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
         trustScore: this.#trustScore.score,
         riskTier: this.#trustScore.tier,
         overdraftLimit,
-        minBalanceFloor: Money.fromDb(CURRENT_MIN_BALANCE_FLOOR),
-        interestRate: CURRENT_ANNUAL_INTEREST_RATE,
         overdraftSuspended: this.#overdraftSuspended,
       }
     }
@@ -287,8 +288,6 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
       trustScore: this.#trustScore.score,
       riskTier: this.#trustScore.tier,
       overdraftLimit: Money.zero(),
-      minBalanceFloor: savingsFloor,
-      interestRate: SAVINGS_ANNUAL_INTEREST_RATE,
       overdraftSuspended: this.#overdraftSuspended,
     }
   }
@@ -345,6 +344,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
         newlySuspended = true
         this.addDomainEvent(
           new OverdraftSuspendedEvent({
+            eventId: input.idGenerator.nextId(),
             riskProfileId: this.#id,
             userId: this.#userId,
             billingCycle: input.billingCycle.value,
@@ -379,7 +379,11 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
   /**
    * Recomputes the customer's Trust Score and Risk Tier from updated components (SR-2.1).
    */
-  recalculateTrustScore(input: TrustScoreComponentsInput, evaluatedAt: Date = new Date()): void {
+  recalculateTrustScore(
+    input: TrustScoreComponentsInput,
+    evaluatedAt: Date,
+    eventId: string,
+  ): void {
     this.#trustScore = TrustScore.calculate(input)
     this.#version += 1
     this.#evaluatedAt = evaluatedAt
@@ -387,6 +391,7 @@ export class RiskProfileAggregate extends BaseAggregateRoot {
 
     this.addDomainEvent(
       new RiskEvaluatedEvent({
+        eventId,
         riskProfileId: this.#id,
         userId: this.#userId,
         trustScore: this.#trustScore.score,
