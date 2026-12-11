@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { elNrpSnapshots, riskEvaluations, trustProfiles } from '@workspace/database/risk'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
 import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
@@ -21,17 +21,21 @@ import type { TransactionContext } from '@/shared-kernel/application/ports/trans
 import type { ElNrpSnapshotRow, TrustProfileRow } from '@workspace/database/risk'
 
 function toAggregate(row: TrustProfileRow): RiskProfileAggregate {
-  const trustScore = TrustScore.calculate({
+  const trustScore = TrustScore.reconstitute({
     kycScore: row.kycScore,
     creditScore: row.creditScore,
     tenureScore: row.tenureScore,
     penaltyFlags: row.penaltyFlags,
+    score: row.trustScore,
+    tier: row.riskTier,
+    probabilityOfDefault: row.probabilityOfDefault,
   })
 
   return RiskProfileAggregate.reconstitute({
     id: row.riskProfileId,
     userId: row.userId,
     trustScore,
+    lossGivenDefault: row.lossGivenDefault,
     consecutiveNegativeCycles: row.consecutiveNegativeCycles,
     overdraftSuspended: row.overdraftSuspended,
     version: row.version,
@@ -56,6 +60,9 @@ function toSnapshotRecord(row: ElNrpSnapshotRow): ElNrpSnapshotRecord {
     netRiskAdjustedProfit: Money.fromDb(row.netRiskAdjustedProfit),
     overdraftSuspended: row.overdraftSuspended,
     evaluatedAt: row.evaluatedAt,
+    trustScore: row.trustScore,
+    riskTier: row.riskTier,
+    consecutiveNegativeCycles: row.consecutiveNegativeCycles,
   }
 }
 
@@ -104,12 +111,20 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
     }
   }
 
+  async #acquireProfileAdvisoryLock(db: DrizzleExecutor, userId: string): Promise<void> {
+    // Serialize first-time profile creations per userId at READ COMMITTED (respecting lock_timeout).
+    await db.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`sigma.risk.profile:${userId}`}, 0))`,
+    )
+  }
+
   async findByUserIdForUpdate(
     tx: TransactionContext,
     userId: string,
   ): Promise<RiskProfileAggregate | null> {
     const db = this.executor(tx)
     try {
+      await this.#acquireProfileAdvisoryLock(db, userId)
       const [row] = await db
         .select()
         .from(trustProfiles)
@@ -163,6 +178,10 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
           throw new DomainError(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
         }
         return
+      }
+
+      if (tx !== undefined) {
+        await this.#acquireProfileAdvisoryLock(db, profile.userId)
       }
 
       // Plain INSERT (no upsert): duplicate user_id (`uq_trust_profiles_user_id`) or duplicate
@@ -224,6 +243,9 @@ export class DrizzleRiskProfileRepository implements RiskProfileRepositoryPort {
           netRiskAdjustedProfit: record.netRiskAdjustedProfit.toDb(),
           overdraftSuspended: record.overdraftSuspended,
           evaluatedAt: record.evaluatedAt,
+          trustScore: record.trustScore,
+          riskTier: record.riskTier,
+          consecutiveNegativeCycles: record.consecutiveNegativeCycles,
         })),
       )
     } catch (error) {

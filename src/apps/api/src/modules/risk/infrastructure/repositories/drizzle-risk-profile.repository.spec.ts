@@ -87,6 +87,9 @@ describe('drizzle risk profile repository (ADR 0007 SQLSTATE mapping)', () => {
             netRiskAdjustedProfit: Money.zero(),
             overdraftSuspended: false,
             evaluatedAt: BASE_DATE,
+            trustScore: 75,
+            riskTier: RiskTier.LOW,
+            consecutiveNegativeCycles: 0,
           },
         ])
       }),
@@ -157,5 +160,96 @@ describe('drizzle risk profile repository (ADR 0007 SQLSTATE mapping)', () => {
         assignedOverdraftLimit: '500.0000',
       }),
     )
+  })
+
+  it('hydrates persisted trustScore, riskTier, probabilityOfDefault, and lossGivenDefault verbatim without recalculating (M3)', async () => {
+    const persistedRow = {
+      riskProfileId: PROFILE_ID,
+      userId: USER_ID,
+      // Components sum to 88 (LOW / 0.0200), while persisted columns store 70 / MEDIUM / 0.1500 / 0.8000.
+      kycScore: 38,
+      creditScore: 30,
+      tenureScore: 20,
+      penaltyFlags: 0,
+      trustScore: 70,
+      riskTier: RiskTier.MEDIUM,
+      probabilityOfDefault: '0.1500',
+      lossGivenDefault: '0.8000',
+      consecutiveNegativeCycles: 1,
+      overdraftSuspended: false,
+      lastEvaluatedCycle: '2026-10',
+      version: 4,
+      evaluatedAt: BASE_DATE,
+      updatedAt: BASE_DATE,
+    }
+    const limit = vi.fn().mockResolvedValue([persistedRow])
+    const where = vi.fn().mockReturnValue({ limit })
+    const from = vi.fn().mockReturnValue({ where })
+    const db = makeTxExecutor({ select: vi.fn().mockReturnValue({ from }) })
+    const repo = new DrizzleRiskProfileRepository(db)
+
+    const hydrated = await repo.findByUserId(USER_ID)
+    expect(hydrated).not.toBeNull()
+    expect(hydrated?.trustScore.score).toBe(70)
+    expect(hydrated?.riskTier).toBe(RiskTier.MEDIUM)
+    expect(hydrated?.probabilityOfDefault).toBe('0.1500')
+    expect(hydrated?.lossGivenDefault).toBe('0.8000')
+    expect(hydrated?.currentOverdraftLimit.toDb()).toBe('200.0000')
+    expect(hydrated?.lastEvaluatedCycle?.value).toBe('2026-10')
+    expect(hydrated?.version).toBe(4)
+  })
+
+  it('acquires pg_advisory_xact_lock before SELECT FOR UPDATE and before tx insert (M2)', async () => {
+    const callOrder: string[] = []
+    const forUpdate = vi.fn().mockImplementation(async () => {
+      callOrder.push('selectForUpdate')
+      return []
+    })
+    const limit = vi.fn().mockReturnValue({ for: forUpdate })
+    const where = vi.fn().mockReturnValue({ limit })
+    const from = vi.fn().mockReturnValue({ where })
+    const txValues = vi.fn().mockImplementation(async () => {
+      callOrder.push('insert')
+    })
+    const txExecute = vi.fn().mockImplementation(async () => {
+      callOrder.push('advisoryLock')
+    })
+    const txExec = {
+      execute: txExecute,
+      select: vi.fn().mockReturnValue({ from }),
+      insert: vi.fn().mockReturnValue({ values: txValues }),
+    }
+    const db = makeTxExecutor(txExec)
+    const repo = new DrizzleRiskProfileRepository(db)
+
+    await runInDrizzleTransaction(db, { lockTimeoutMs: 2000 }, async (tx) => {
+      const existing = await repo.findByUserIdForUpdate(tx, USER_ID)
+      expect(existing).toBeNull()
+      await repo.save(makeProfile(), undefined, tx)
+    })
+
+    // First execute is set_config('lock_timeout', ...), then advisoryLock -> selectForUpdate -> advisoryLock -> insert
+    expect(callOrder).toEqual([
+      'advisoryLock',
+      'advisoryLock',
+      'selectForUpdate',
+      'advisoryLock',
+      'insert',
+    ])
+  })
+
+  it('maps SQLSTATE 55P03 on advisory lock wait inside findByUserIdForUpdate to ERR_CONCURRENT_TX_CONFLICT (M2)', async () => {
+    const txExecute = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ code: '55P03' })
+    const db = makeTxExecutor({ execute: txExecute })
+    const repo = new DrizzleRiskProfileRepository(db)
+
+    await expect(
+      runInDrizzleTransaction(db, { lockTimeoutMs: 2000 }, (tx) =>
+        repo.findByUserIdForUpdate(tx, USER_ID),
+      ),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT }))
   })
 })

@@ -5,13 +5,14 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   numeric,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core'
 
-import { riskSchema } from './schema.js'
+import { riskSchema, riskTierEnum } from './schema.js'
 import { trustProfiles } from './trust-profiles.js'
 
 export const elNrpSnapshots = riskSchema.table(
@@ -34,6 +35,9 @@ export const elNrpSnapshots = riskSchema.table(
     }).notNull(),
     overdraftSuspended: boolean('overdraft_suspended').notNull().default(false),
     evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull().defaultNow(),
+    trustScore: integer('trust_score').notNull(),
+    riskTier: riskTierEnum('risk_tier').notNull(),
+    consecutiveNegativeCycles: integer('consecutive_negative_cycles').notNull().default(0),
   },
   (table) => [
     unique('uq_el_nrp_snapshots_account_cycle').on(table.accountId, table.billingCycle),
@@ -54,6 +58,14 @@ export const elNrpSnapshots = riskSchema.table(
       sql`${table.probabilityOfDefault} IN (0.0200, 0.1000, 0.2500, 0.5000)`,
     ),
     check('chk_el_nrp_snapshots_lgd_fixed', sql`${table.lossGivenDefault} = 0.7500`),
+    check(
+      'chk_el_nrp_snapshots_trust_score_range',
+      sql`${table.trustScore} >= 0 AND ${table.trustScore} <= 100`,
+    ),
+    check(
+      'chk_el_nrp_snapshots_negative_cycles_non_negative',
+      sql`${table.consecutiveNegativeCycles} >= 0`,
+    ),
     index('idx_el_nrp_snapshots_user_cycle').on(table.userId, desc(table.billingCycle)),
   ],
 )

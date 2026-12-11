@@ -94,13 +94,13 @@ modules/{ctx}/
 
 ## Errors by Layer (ADR 0002)
 
-| Layer                                             | Throws                                                 |
-| :------------------------------------------------ | :----------------------------------------------------- |
-| `domain/`, `application/`                         | `DomainError(ErrorCode.X, safeDetail)`                 |
-| `presentation/`, `app/` guards/pipes/interceptors | `ProblemException` for HTTP-protocol failures only     |
-| `infrastructure/`                                 | Translates driver errors (SQLSTATE) into `DomainError` |
+| Layer                                             | Throws                                                                                                                                                           |
+| :------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain/`, `application/`                         | `DomainError(ErrorCode.X, safeDetail)` for business-rule failures; `RangeError` / `TypeError` (sanitized, no raw value interpolation) for internal/DB invariants |
+| `presentation/`, `app/` guards/pipes/interceptors | `ProblemException` for HTTP-protocol failures only                                                                                                               |
+| `infrastructure/`                                 | Translates driver errors (SQLSTATE) into `DomainError`                                                                                                           |
 
-`ProblemDetailsFilter` formats everything. Never build error JSON by hand.
+Unreachable programmer assertions and database-corruption guards (for example `Money.fromDb`, `Money.dividedBy('0')`, `version < 1`, empty internal IDs/`requestId`, or negative stored `ead`) MUST stay `RangeError`/`TypeError` so `ProblemDetailsFilter` maps them to `500 ERR_INTERNAL` (and emits error-level alerts) instead of masking server bugs as `422` `DomainError`s. `ProblemDetailsFilter` formats everything. Never build error JSON by hand.
 
 ## Dependency Injection Contract
 

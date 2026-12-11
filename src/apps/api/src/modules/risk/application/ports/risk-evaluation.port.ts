@@ -128,9 +128,10 @@ export interface BillingCycleRiskResult {
   /** True only on the evaluation that activated the suspension (never on a replay). */
   readonly newlySuspended: boolean
   /**
-   * True when the cycle had already been evaluated: nothing was written and the figures are
-   * rebuilt from the stored snapshot rows of that cycle, while streak and suspension reflect the
-   * profile's current state.
+   * True when the cycle had already been evaluated: nothing was written and the entire result
+   * (including trustScore, riskTier, PD, LGD, EL/NRP, consecutiveNegativeCycles, and
+   * overdraftSuspended) is rebuilt strictly from the point-in-time snapshot rows stored for that
+   * cycle.
    */
   readonly replayed: boolean
   readonly evaluatedAt: Date

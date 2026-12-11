@@ -34,11 +34,11 @@ export class Money {
    */
   static fromDb(value: string): Money {
     if (!DB_DECIMAL_PATTERN.test(value)) {
-      throw new TypeError(`Invalid database money string: ${value}`)
+      throw new TypeError('Invalid database money string.')
     }
     const parsed = new D(value)
     if (!parsed.isFinite()) {
-      throw new TypeError(`Non-finite database money string: ${value}`)
+      throw new TypeError('Non-finite database money string.')
     }
     return new Money(parsed)
   }

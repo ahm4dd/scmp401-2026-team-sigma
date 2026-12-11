@@ -99,6 +99,13 @@
       "when": 1797019149609,
       "tag": "0013_ledger_triggers_grants_and_views_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797031443199,
+      "tag": "0014_risk_el_nrp_snapshots_point_in_time",
+      "breakpoints": true
     }
   ]
 }

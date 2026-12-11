@@ -82,6 +82,10 @@ describe('money value object (DR-1, ADR 0006)', () => {
     expect(hundred.equals(Money.fromDb('100.0000'))).toBe(true)
 
     expect(() => Money.fromDb('not-a-number')).toThrowError(TypeError)
+    expect(() => Money.fromDb('secret-raw-payload')).toThrowError('Invalid database money string.')
+    expect(() => Money.fromDb('1e90000000000000000')).toThrowError(
+      'Non-finite database money string.',
+    )
     expect(() => hundred.dividedBy('0')).toThrowError(RangeError)
   })
 

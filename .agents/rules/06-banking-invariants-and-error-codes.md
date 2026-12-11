@@ -4,7 +4,8 @@
 
 ## Error Model (ADR 0002)
 
-- Business rules in `domain/` and `application/` throw `DomainError(ErrorCode.X, safeDetail)` from `shared-kernel/domain/errors/`. Never `HttpException` or `ProblemException` there.
+- Customer and business-rule failures in `domain/` and `application/` throw `DomainError(ErrorCode.X, safeDetail)` from `shared-kernel/domain/errors/`. Never `HttpException` or `ProblemException` there.
+- Unreachable programmer precondition assertions and database-corruption guards (e.g., `Money.fromDb` on malformed/non-finite strings, `Money.dividedBy('0')`, `version < 1`, empty internal IDs/`requestId`, negative stored `ead`) throw `RangeError` or `TypeError`, which `ProblemDetailsFilter` maps to `500 ERR_INTERNAL` with error-level alerting. Their messages MUST be static/sanitized and MUST NEVER interpolate raw untrusted inputs or database payloads.
 - HTTP-protocol failures (validation, idempotency header, preconditions, CSRF, rate limit) throw `ProblemException` from `app/` or `presentation/`.
 - `ProblemDetailsFilter` maps codes to statuses from one table in `error-code.ts`. Services never return error objects.
 

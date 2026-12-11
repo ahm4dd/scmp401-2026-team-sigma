@@ -11,7 +11,9 @@ import { DrizzleOutboxWriter } from '@/modules/outbox/infrastructure/adapters/dr
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import { RiskProfileAggregate } from '@/modules/risk/domain/aggregates/risk-profile.aggregate.js'
+import { RiskTier } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
+import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
@@ -252,6 +254,9 @@ describe('risk billing-cycle evaluation against postgresql (SR-2.4, DR-4, #68, #
       expectedLoss: '0.0000',
       grossProfit: '0.0000',
       netRiskAdjustedProfit: '0.0000',
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      consecutiveNegativeCycles: 0,
     })
 
     await expect(negativeCycle(h, userId, '2026-12', accountId)).rejects.toThrowError(
@@ -283,6 +288,85 @@ describe('risk billing-cycle evaluation against postgresql (SR-2.4, DR-4, #68, #
     expect(results.every((r) => r.consecutiveNegativeCycles === 1)).toBe(true)
     expect(await countSnapshots(h, profileId)).toBe(1)
     expect(await loadProfileRow(h, profileId)).toMatchObject({ version: 2 })
+  })
+
+  it('replays historical snapshots with exact point-in-time trustScore, riskTier, PD, streak, and suspension after later profile mutations (M1)', async () => {
+    const { profileId, userId } = await seedMediumProfile(h)
+    const accountId = uuid()
+
+    // Cycle 1 (2026-10): MEDIUM (65, PD 0.1000), streak 1, not suspended
+    const cycle1 = await negativeCycle(h, userId, '2026-10', accountId)
+    expect(cycle1).toMatchObject({
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      probabilityOfDefault: '0.1000',
+      lossGivenDefault: '0.7500',
+      consecutiveNegativeCycles: 1,
+      overdraftSuspended: false,
+      replayed: false,
+    })
+
+    // Cycle 2 (2026-11): MEDIUM (65, PD 0.1000), streak 2 -> overdraft suspended
+    const cycle2 = await negativeCycle(h, userId, '2026-11', accountId)
+    expect(cycle2).toMatchObject({
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      probabilityOfDefault: '0.1000',
+      consecutiveNegativeCycles: 2,
+      overdraftSuspended: true,
+      newlySuspended: true,
+      replayed: false,
+    })
+
+    // Later re-score customer to LOW (95, PD 0.0200) via account opening evaluation
+    await h.riskPort.evaluateAccountOpening({
+      userId,
+      accountType: 'CURRENT',
+      kycVerified: true,
+      requestId: REQUEST_ID,
+      actorRole: Role.CUSTOMER,
+      trustScoreComponents: { kycScore: 40, creditScore: 35, tenureScore: 20 },
+      evaluatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    })
+
+    // Current profile now reflects trustScore 95, riskTier LOW, consecutiveNegativeCycles 2, overdraftSuspended true
+    expect(await loadProfileRow(h, profileId)).toMatchObject({
+      trustScore: 95,
+      riskTier: RiskTier.LOW,
+      probabilityOfDefault: '0.0200',
+      consecutiveNegativeCycles: 2,
+      overdraftSuspended: true,
+    })
+
+    // Replaying 2026-10 must return 2026-10's exact point-in-time snapshot state
+    const replayedCycle1 = await negativeCycle(h, userId, '2026-10', accountId)
+    expect(replayedCycle1).toMatchObject({
+      billingCycle: '2026-10',
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      probabilityOfDefault: '0.1000',
+      lossGivenDefault: '0.7500',
+      consecutiveNegativeCycles: 1,
+      overdraftSuspended: false,
+      newlySuspended: false,
+      replayed: true,
+    })
+    expect(replayedCycle1.expectedLoss.toDb()).toBe('15.0000')
+    expect(replayedCycle1.netRiskAdjustedProfit.toDb()).toBe('-10.0000')
+
+    // Replaying 2026-11 must return 2026-11's exact point-in-time snapshot state
+    const replayedCycle2 = await negativeCycle(h, userId, '2026-11', accountId)
+    expect(replayedCycle2).toMatchObject({
+      billingCycle: '2026-11',
+      trustScore: 65,
+      riskTier: RiskTier.MEDIUM,
+      probabilityOfDefault: '0.1000',
+      lossGivenDefault: '0.7500',
+      consecutiveNegativeCycles: 2,
+      overdraftSuspended: true,
+      newlySuspended: false,
+      replayed: true,
+    })
   })
 })
 

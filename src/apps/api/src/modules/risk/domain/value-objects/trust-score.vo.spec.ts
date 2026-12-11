@@ -8,6 +8,8 @@ import {
 } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import { TrustScore } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
 
+import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
+
 describe('trust score and risk tier value objects (SR-2.1)', () => {
   describe('tier thresholds and mappings', () => {
     it('classifies exact tier boundary scores (75 vs 74, 50 vs 49, 30 vs 29)', () => {
@@ -169,6 +171,71 @@ describe('trust score and risk tier value objects (SR-2.1)', () => {
           defaultOrChargebackCount: 1,
         }),
       ).toThrowError(RangeError)
+    })
+  })
+
+  describe('persisted trust score reconstitution (M3)', () => {
+    it('hydrates stored score, tier, and probabilityOfDefault verbatim without recalculating', () => {
+      // Components (38 + 30 + 20 - 0 = 88) would calculate to LOW / 0.0200, but stored
+      // regulatory snapshot columns must be preserved verbatim on read.
+      const hydrated = TrustScore.reconstitute({
+        kycScore: 38,
+        creditScore: 30,
+        tenureScore: 20,
+        penaltyFlags: 0,
+        score: 70,
+        tier: RiskTier.MEDIUM,
+        probabilityOfDefault: '0.1500',
+      })
+
+      expect(hydrated.kycScore).toBe(38)
+      expect(hydrated.creditScore).toBe(30)
+      expect(hydrated.tenureScore).toBe(20)
+      expect(hydrated.penaltyFlags).toBe(0)
+      expect(hydrated.score).toBe(70)
+      expect(hydrated.tier).toBe(RiskTier.MEDIUM)
+      expect(hydrated.probabilityOfDefault).toBe('0.1500')
+      expect(hydrated.currentOverdraftLimit.toDb()).toBe('200.0000')
+    })
+
+    it('rejects out-of-range fields, invalid tier, or malformed PD with RangeError', () => {
+      expect(() =>
+        TrustScore.reconstitute({
+          kycScore: 38,
+          creditScore: 30,
+          tenureScore: 20,
+          penaltyFlags: 0,
+          score: 101,
+          tier: RiskTier.LOW,
+          probabilityOfDefault: '0.0200',
+        }),
+      ).toThrowError(RangeError)
+
+      expect(() =>
+        TrustScore.reconstitute({
+          kycScore: 38,
+          creditScore: 30,
+          tenureScore: 20,
+          penaltyFlags: 0,
+          score: 70,
+          tier: 'INVALID' as RiskTierValue,
+          probabilityOfDefault: '0.1000',
+        }),
+      ).toThrowError('tier must be a valid RiskTier.')
+
+      for (const badPd of ['', '-0.0200', '1.5000', '0.02005', 'NaN']) {
+        expect(() =>
+          TrustScore.reconstitute({
+            kycScore: 38,
+            creditScore: 30,
+            tenureScore: 20,
+            penaltyFlags: 0,
+            score: 88,
+            tier: RiskTier.LOW,
+            probabilityOfDefault: badPd,
+          }),
+        ).toThrowError(RangeError)
+      }
     })
   })
 })

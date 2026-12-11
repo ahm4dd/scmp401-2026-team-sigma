@@ -11,6 +11,7 @@ import {
   TRUST_SCORE_MIN,
 } from '@/modules/risk/domain/risk.constants.js'
 import {
+  RiskTier,
   currentOverdraftLimitForTier,
   deriveRiskTier,
   probabilityOfDefaultForTier,
@@ -27,6 +28,19 @@ export interface TrustScoreComponentsInput {
   readonly defaultOrChargebackCount?: number
   readonly suspiciousLockoutCount?: number
 }
+
+export interface ReconstituteTrustScoreProps {
+  readonly kycScore: number
+  readonly creditScore: number
+  readonly tenureScore: number
+  readonly penaltyFlags: number
+  readonly score: number
+  readonly tier: RiskTierValue
+  readonly probabilityOfDefault: string
+}
+
+const VALID_RISK_TIERS: ReadonlySet<string> = new Set(Object.values(RiskTier))
+const UNIT_DECIMAL_PATTERN = /^(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/u
 
 function assertBoundedInteger(value: number, min: number, max: number, label: string): void {
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -51,6 +65,7 @@ export class TrustScore {
   readonly #penaltyFlags: number
   readonly #score: number
   readonly #tier: RiskTierValue
+  readonly #probabilityOfDefault: string
 
   private constructor(
     kycScore: number,
@@ -59,6 +74,7 @@ export class TrustScore {
     penaltyFlags: number,
     score: number,
     tier: RiskTierValue,
+    probabilityOfDefault: string,
   ) {
     this.#kycScore = kycScore
     this.#creditScore = creditScore
@@ -66,6 +82,7 @@ export class TrustScore {
     this.#penaltyFlags = penaltyFlags
     this.#score = score
     this.#tier = tier
+    this.#probabilityOfDefault = probabilityOfDefault
   }
 
   static calculate(input: TrustScoreComponentsInput): TrustScore {
@@ -96,6 +113,7 @@ export class TrustScore {
     const rawScore = input.kycScore + input.creditScore + input.tenureScore - resolvedPenaltyFlags
     const clampedScore = Math.max(TRUST_SCORE_MIN, Math.min(TRUST_SCORE_MAX, rawScore))
     const tier = deriveRiskTier(clampedScore)
+    const probabilityOfDefault = probabilityOfDefaultForTier(tier)
 
     return new TrustScore(
       input.kycScore,
@@ -104,6 +122,37 @@ export class TrustScore {
       resolvedPenaltyFlags,
       clampedScore,
       tier,
+      probabilityOfDefault,
+    )
+  }
+
+  /**
+   * Hydrates a persisted TrustScore without recalculating score, tier, or PD on read.
+   */
+  static reconstitute(props: ReconstituteTrustScoreProps): TrustScore {
+    assertBoundedInteger(props.kycScore, KYC_SCORE_MIN, KYC_SCORE_MAX, 'kycScore')
+    assertBoundedInteger(props.creditScore, CREDIT_SCORE_MIN, CREDIT_SCORE_MAX, 'creditScore')
+    assertBoundedInteger(props.tenureScore, TENURE_SCORE_MIN, TENURE_SCORE_MAX, 'tenureScore')
+    assertNonNegativeInteger(props.penaltyFlags, 'penaltyFlags')
+    assertBoundedInteger(props.score, TRUST_SCORE_MIN, TRUST_SCORE_MAX, 'score')
+
+    if (!VALID_RISK_TIERS.has(props.tier)) {
+      throw new RangeError('tier must be a valid RiskTier.')
+    }
+    if (!UNIT_DECIMAL_PATTERN.test(props.probabilityOfDefault)) {
+      throw new RangeError(
+        'probabilityOfDefault must be a decimal string between 0 and 1 with up to 4 decimal places.',
+      )
+    }
+
+    return new TrustScore(
+      props.kycScore,
+      props.creditScore,
+      props.tenureScore,
+      props.penaltyFlags,
+      props.score,
+      props.tier,
+      props.probabilityOfDefault,
     )
   }
 
@@ -132,7 +181,7 @@ export class TrustScore {
   }
 
   get probabilityOfDefault(): string {
-    return probabilityOfDefaultForTier(this.#tier)
+    return this.#probabilityOfDefault
   }
 
   get currentOverdraftLimit(): Money {

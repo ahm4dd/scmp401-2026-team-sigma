@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '@/app/app.module.js'
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
+import { runInDrizzleTransaction } from '@/app/database/drizzle-transaction.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { RISK_PROFILE_REPOSITORY_TOKEN } from '@/modules/risk/application/ports/risk-profile.repository.port.js'
 import { RISK_OUTBOX_EVENT_TYPE } from '@/modules/risk/application/services/risk-outbox.mapper.js'
@@ -472,5 +473,91 @@ describe('risk module persistence and global port wiring (SR-2.1..2.4, DR-3)', (
         trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
+  })
+
+  it('serializes concurrent first-time evaluateAccountOpening calls for a brand-new userId without 23505 (M2)', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+    const raceUserId = globalThis.crypto.randomUUID()
+    const accountIdA = globalThis.crypto.randomUUID()
+    const accountIdB = globalThis.crypto.randomUUID()
+
+    const [decisionA, decisionB] = await Promise.all([
+      riskPort.evaluateAccountOpening({
+        userId: raceUserId,
+        accountId: accountIdA,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: `${globalThis.e2ePrefix}_race_a`.slice(0, 64),
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
+      }),
+      riskPort.evaluateAccountOpening({
+        userId: raceUserId,
+        accountId: accountIdB,
+        accountType: 'CURRENT',
+        kycVerified: true,
+        requestId: `${globalThis.e2ePrefix}_race_b`.slice(0, 64),
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 35, creditScore: 25, tenureScore: 15 },
+      }),
+    ])
+
+    expect(decisionA).toMatchObject({
+      eligible: true,
+      trustScore: 75,
+      riskTier: RiskTier.LOW,
+    })
+    expect(decisionB).toMatchObject({
+      eligible: true,
+      trustScore: 75,
+      riskTier: RiskTier.LOW,
+    })
+
+    const profiles = await activeDb
+      .select()
+      .from(trustProfiles)
+      .where(eq(trustProfiles.userId, raceUserId))
+    expect(profiles).toHaveLength(1)
+    expect(profiles[0]).toMatchObject({ userId: raceUserId, version: 2 })
+
+    const evaluations = await activeDb
+      .select()
+      .from(riskEvaluations)
+      .where(eq(riskEvaluations.userId, raceUserId))
+    expect(evaluations).toHaveLength(2)
+  })
+
+  it('maps advisory lock_timeout (55P03) to 409 ERR_CONCURRENT_TX_CONFLICT across concurrent sessions (M2)', async () => {
+    const activeDb = db as NodePgDatabase<Record<string, unknown>>
+    const contendedUserId = globalThis.crypto.randomUUID()
+
+    let signalLocked!: () => void
+    const locked = new Promise<void>((resolve) => {
+      signalLocked = resolve
+    })
+    let releaseLock!: () => void
+    const holdOpen = new Promise<void>((resolve) => {
+      releaseLock = resolve
+    })
+
+    const holder = runInDrizzleTransaction(activeDb, { lockTimeoutMs: 2000 }, async (tx) => {
+      await repository.findByUserIdForUpdate(tx, contendedUserId)
+      signalLocked()
+      await holdOpen
+    })
+
+    try {
+      await locked
+      await expect(
+        runInDrizzleTransaction(activeDb, { lockTimeoutMs: 100 }, (tx) =>
+          repository.findByUserIdForUpdate(tx, contendedUserId),
+        ),
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT }),
+      )
+    } finally {
+      releaseLock()
+      await holder
+    }
   })
 })

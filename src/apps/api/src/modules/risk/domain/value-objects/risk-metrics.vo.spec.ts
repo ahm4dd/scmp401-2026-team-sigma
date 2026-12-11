@@ -206,6 +206,44 @@ describe('risk metrics value object (SR-2.4, DR-1, ADR 0006)', () => {
       expect(rebuilt.expectedLoss.toDb()).toBe('18.7500')
       expect(rebuilt.expectedLoss.toDb()).toBe(original.expectedLoss.toDb())
       expect(rebuilt.netRiskAdjustedProfit.toDb()).toBe('-15.7500')
+      expect(rebuilt.lgd).toBe('0.7500')
+    })
+
+    it('preserves a historical lossGivenDefault on fromExposure and defaults to 0.7500 when omitted', () => {
+      const historical = RiskMetrics.fromExposure({
+        probabilityOfDefault: '0.2500',
+        lossGivenDefault: '0.8000',
+        exposureAtDefault: Money.fromDb('100.0000'),
+        grossProfit: Money.fromDb('30.0000'),
+      })
+
+      // EL = 0.25 * 100 * 0.80 = 20.0000; NRP = 30.0000 - 20.0000 = 10.0000
+      expect(historical.lgd).toBe('0.8000')
+      expect(historical.expectedLoss.toDb()).toBe('20.0000')
+      expect(historical.netRiskAdjustedProfit.toDb()).toBe('10.0000')
+    })
+
+    it('rejects malformed probabilityOfDefault or lossGivenDefault with RangeError without echoing raw values', () => {
+      expect(() =>
+        RiskMetrics.fromExposure({
+          probabilityOfDefault: 'bad-pd-secret',
+          exposureAtDefault: Money.fromDb('100.0000'),
+          grossProfit: Money.zero(),
+        }),
+      ).toThrowError(
+        'probabilityOfDefault must be a decimal string between 0 and 1 with up to 4 decimal places.',
+      )
+
+      expect(() =>
+        RiskMetrics.fromExposure({
+          probabilityOfDefault: '0.1000',
+          lossGivenDefault: '1.2500',
+          exposureAtDefault: Money.fromDb('100.0000'),
+          grossProfit: Money.zero(),
+        }),
+      ).toThrowError(
+        'lossGivenDefault must be a decimal string between 0 and 1 with up to 4 decimal places.',
+      )
     })
 
     it('rejects a negative stored exposure', () => {

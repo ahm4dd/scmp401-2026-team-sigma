@@ -4,10 +4,21 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 
+const UNIT_DECIMAL_PATTERN = /^(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/u
+
+function assertUnitDecimalRate(value: string, label: string): void {
+  if (!UNIT_DECIMAL_PATTERN.test(value)) {
+    throw new RangeError(
+      `${label} must be a decimal string between 0 and 1 with up to 4 decimal places.`,
+    )
+  }
+}
+
 export interface RiskExposureInput {
   readonly probabilityOfDefault: string
   readonly exposureAtDefault: Money
   readonly grossProfit: Money
+  readonly lossGivenDefault?: string
 }
 
 /** The two additive per-account figures that roll up into a customer's EL/NRP (SR-2.4). */
@@ -18,9 +29,16 @@ export interface AccountExposureFigures {
 
 export interface RiskMetricsInput {
   readonly riskTier: RiskTierValue
+  readonly probabilityOfDefault?: string
+  readonly lossGivenDefault?: string
   readonly balance: Money
   readonly pendingUnsettledDebits: Money
   readonly grossProfit: Money
+}
+
+export interface CustomerRiskMetricsOverrides {
+  readonly probabilityOfDefault?: string
+  readonly lossGivenDefault?: string
 }
 
 /**
@@ -64,9 +82,10 @@ export class RiskMetrics {
 
     const rawEad = utilizedOverdraft.plus(input.pendingUnsettledDebits)
     return RiskMetrics.#compute(
-      probabilityOfDefaultForTier(input.riskTier),
+      input.probabilityOfDefault ?? probabilityOfDefaultForTier(input.riskTier),
       rawEad,
       input.grossProfit,
+      input.lossGivenDefault ?? LOSS_GIVEN_DEFAULT,
     )
   }
 
@@ -81,6 +100,7 @@ export class RiskMetrics {
       input.probabilityOfDefault,
       input.exposureAtDefault,
       input.grossProfit,
+      input.lossGivenDefault ?? LOSS_GIVEN_DEFAULT,
     )
   }
 
@@ -92,6 +112,7 @@ export class RiskMetrics {
   static forCustomer(
     riskTier: RiskTierValue,
     accounts: readonly AccountExposureFigures[],
+    overrides?: CustomerRiskMetricsOverrides,
   ): RiskMetrics {
     let exposureAtDefault = Money.zero()
     let grossProfit = Money.zero()
@@ -100,15 +121,24 @@ export class RiskMetrics {
       grossProfit = grossProfit.plus(account.grossProfit)
     }
     return RiskMetrics.fromExposure({
-      probabilityOfDefault: probabilityOfDefaultForTier(riskTier),
+      probabilityOfDefault:
+        overrides?.probabilityOfDefault ?? probabilityOfDefaultForTier(riskTier),
+      lossGivenDefault: overrides?.lossGivenDefault,
       exposureAtDefault,
       grossProfit,
     })
   }
 
-  static #compute(pd: string, rawEad: Money, rawGrossProfit: Money): RiskMetrics {
+  static #compute(
+    pd: string,
+    rawEad: Money,
+    rawGrossProfit: Money,
+    lgd = LOSS_GIVEN_DEFAULT,
+  ): RiskMetrics {
+    assertUnitDecimalRate(pd, 'probabilityOfDefault')
+    assertUnitDecimalRate(lgd, 'lossGivenDefault')
+
     const ead = rawEad.roundToStorage()
-    const lgd = LOSS_GIVEN_DEFAULT
 
     // Keep full 34-digit precision across PD * EAD * LGD; round once at output (ADR 0006).
     const expectedLoss = rawEad.times(pd).times(lgd).roundToStorage()
