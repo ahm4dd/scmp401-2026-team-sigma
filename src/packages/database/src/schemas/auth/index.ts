@@ -1,7 +1,8 @@
-import { pgSchema } from 'drizzle-orm/pg-core'
-
-/**
- * Auth schema namespace (ADR 0003).
- * Tables and migrations are authored in S3-11 (#29); do not add business tables during scaffold.
- */
-export const authSchema = pgSchema('auth_schema')
+export * from './mfa-backup-codes.js'
+export * from './mfa-factors.js'
+export * from './password-history.js'
+export * from './recovery-tokens.js'
+export * from './relations.js'
+export * from './schema.js'
+export * from './sessions.js'
+export * from './users.js'
