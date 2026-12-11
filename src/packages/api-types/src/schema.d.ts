@@ -829,7 +829,7 @@ export interface components {
      */
     ReportFormat: 'json' | 'csv' | 'pdf'
     /**
-     * @description Frozen canonical Team SIGMA error catalog (36 codes, docs/ui-ux/error_catalog.md, ADR 0002).
+     * @description Frozen canonical Team SIGMA error catalog (41 codes, docs/ui-ux/error_catalog.md, ADR 0002).
      * @example ERR_VALIDATION_FAILED
      * @enum {string}
      */
@@ -857,11 +857,16 @@ export interface components {
       | 'ERR_ACCOUNT_LOCKED'
       | 'ERR_TX_ROLLBACK'
       | 'ERR_PAYMENT_GATEWAY_TIMEOUT'
+      | 'ERR_BAD_REQUEST'
       | 'ERR_IDEMPOTENCY_KEY_INVALID'
       | 'ERR_CSRF_INVALID'
       | 'ERR_NOT_FOUND'
+      | 'ERR_METHOD_NOT_ALLOWED'
+      | 'ERR_CONFLICT'
       | 'ERR_IDEMPOTENCY_PAYLOAD_MISMATCH'
       | 'ERR_PRECONDITION_FAILED'
+      | 'ERR_PAYLOAD_TOO_LARGE'
+      | 'ERR_UNSUPPORTED_MEDIA_TYPE'
       | 'ERR_INVALID_DATE_RANGE'
       | 'ERR_VALIDATION_FAILED'
       | 'ERR_PRECONDITION_REQUIRED'

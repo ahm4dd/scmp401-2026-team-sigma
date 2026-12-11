@@ -99,7 +99,7 @@ Field meanings:
 - `title` — short human-readable class name.
 - `status` — HTTP status code.
 - `instance` — request URI.
-- `errorCode` — one of the 36 frozen `ERR_*` codes in [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md) (`S3-02` / `#20`).
+- `errorCode` — one of the 41 frozen `ERR_*` codes in [`../ui-ux/error_catalog.md`](../ui-ux/error_catalog.md) and [ADR 0002](../adr/0002-error-model-and-error-codes.md) (`S3-02` / `#20`, `#107`).
 - `detail` — safe explanation; never SQL, stack traces, or account-existence leaks.
 - `requestId` — matches the `X-Request-Id` response header and logs.
 - `errors[]` — only for `422 ERR_VALIDATION_FAILED`; each item is `{ pointer, detail }` where `pointer` is an RFC 6901 JSON Pointer and `detail` never echoes the submitted value.

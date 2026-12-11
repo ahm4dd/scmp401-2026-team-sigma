@@ -284,4 +284,63 @@ describe('logger recursive deep redaction (Rule 02, F22)', () => {
     expect(serialized).not.toContain('error-password-leak')
     expect(serialized).not.toContain('654321')
   })
+
+  it('scrubs credential URIs, bearer/JWT tokens, cookies, emails, secrets, and Buffers from Error messages, stacks, and payloads (M6)', () => {
+    const captured: Record<string, unknown>[] = []
+    const destination: DestinationStream = {
+      write: (chunk: string) => {
+        captured.push(JSON.parse(chunk) as Record<string, unknown>)
+      },
+    }
+
+    const middleware = createPinoHttp(pinoOptions(), destination)
+    const jwt =
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c3ItMSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'
+    const hexSecret = 'a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff'
+    const base64Secret = 'dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM='
+    const err = Object.assign(
+      new Error(
+        `DB failed postgres://sigma_app_login:super-secret-db-pw@pg.internal:5432/sigma_bank Authorization: Bearer bearer-secret-123 jwt=${jwt} sigma_session=sess-cookie-xyz email=alice@bank.local otp=987654 key=${hexSecret} mfa=${base64Secret}`,
+      ),
+      {
+        rawKeyBuffer: Buffer.from('secret-aes-key-bytes'),
+        rawView: new Uint8Array([1, 2, 3, 4]),
+        cause: new Error('redis://:redis-pass-999@redis.internal:6379 password="raw-cause-pw"'),
+      },
+    )
+
+    middleware.logger.error(
+      {
+        err,
+        attachedBuffer: Buffer.from('attached-secret-buffer'),
+        requestId: 'req_550e8400-e29b-41d4-a716-446655440000',
+      },
+      'unhandled failure',
+    )
+
+    expect(captured).toHaveLength(1)
+    const serialized = JSON.stringify(captured[0])
+
+    expect(serialized).toContain('req_550e8400-e29b-41d4-a716-446655440000')
+    expect(serialized).toContain('postgres://[REDACTED]@pg.internal:5432/sigma_bank')
+    expect(serialized).toContain('redis://[REDACTED]@redis.internal:6379')
+    expect(serialized).toContain('[REDACTED_BUFFER]')
+
+    for (const sensitive of [
+      'super-secret-db-pw',
+      'bearer-secret-123',
+      jwt,
+      'sess-cookie-xyz',
+      'alice@bank.local',
+      '987654',
+      hexSecret,
+      base64Secret,
+      'redis-pass-999',
+      'raw-cause-pw',
+      'secret-aes-key-bytes',
+      'attached-secret-buffer',
+    ]) {
+      expect(serialized).not.toContain(sensitive)
+    }
+  })
 })

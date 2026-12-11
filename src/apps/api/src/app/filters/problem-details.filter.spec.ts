@@ -30,12 +30,18 @@ import type { ClsService } from 'nestjs-cls'
 function createHostMocks(
   url = '/api/v1/transfers?secret=hide',
   requestHeaders: Record<string, string> = {},
+  initialResponseHeaders: Record<string, string> = {},
 ) {
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...initialResponseHeaders }
   let statusCode = 0
   let jsonBody: Record<string, unknown> | undefined
 
   const response = {
+    getHeader: vi.fn((key: string) => {
+      const target = key.toLowerCase()
+      const found = Object.entries(headers).find(([name]) => name.toLowerCase() === target)
+      return found?.[1]
+    }),
     setHeader: vi.fn((key: string, value: string) => {
       headers[key] = value
     }),
@@ -70,7 +76,7 @@ function createHostMocks(
   }
 }
 
-describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
+describe('problem details filter (ADR 0002, Rule 02, F11, H3, M6)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -129,31 +135,31 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
 
   it.each([
     [
-      'BadRequestException (malformed JSON)',
+      'BadRequestException (400 -> ERR_BAD_REQUEST)',
       new BadRequestException('Unexpected token "secret_val" in JSON at position 12'),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      400,
+      ErrorCode.ERR_BAD_REQUEST,
       'secret_val',
     ],
     [
-      'PayloadTooLargeException (413)',
+      'PayloadTooLargeException (413 -> ERR_PAYLOAD_TOO_LARGE)',
       new PayloadTooLargeException('request entity too large: raw_internal_limit'),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      413,
+      ErrorCode.ERR_PAYLOAD_TOO_LARGE,
       'raw_internal_limit',
     ],
     [
-      'UnsupportedMediaTypeException (415)',
+      'UnsupportedMediaTypeException (415 -> ERR_UNSUPPORTED_MEDIA_TYPE)',
       new UnsupportedMediaTypeException('unsupported content-type: secret/type'),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      415,
+      ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
       'secret/type',
     ],
     [
-      'MethodNotAllowedException (405)',
+      'MethodNotAllowedException (405 -> ERR_METHOD_NOT_ALLOWED)',
       new MethodNotAllowedException('Method DELETE not allowed on internal_handler'),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      405,
+      ErrorCode.ERR_METHOD_NOT_ALLOWED,
       'internal_handler',
     ],
     [
@@ -178,10 +184,10 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
       'Cannot GET',
     ],
     [
-      'ConflictException (409 -> safe generic 422, never falsely ERR_CONCURRENT_TX_CONFLICT)',
+      'ConflictException (409 -> ERR_CONFLICT, never falsely ERR_CONCURRENT_TX_CONFLICT)',
       new ConflictException('duplicate email: alice@bank.local'),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      409,
+      ErrorCode.ERR_CONFLICT,
       'alice@bank.local',
     ],
     [
@@ -220,10 +226,10 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
       'ThrottlerException',
     ],
     [
-      'Unmapped 4xx HttpException (406)',
+      'Unmapped 4xx HttpException (406 -> 400 ERR_BAD_REQUEST)',
       new HttpException('not acceptable: internal_mime', 406),
-      422,
-      ErrorCode.ERR_VALIDATION_FAILED,
+      400,
+      ErrorCode.ERR_BAD_REQUEST,
       'internal_mime',
     ],
   ])(
@@ -246,6 +252,7 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
       expect(result.body?.['errorCode']).toBe(expectedCode)
       expect(result.body?.['status']).toBe(expectedStatus)
       expect(result.body?.['type']).toBe(`https://bank.sigma.local/problems/${expectedCode}`)
+      expect(result.body?.['errors']).toBeUndefined()
       expect(String(result.body?.['detail'])).not.toContain(leakedToken)
       expect(warnSpy).toHaveBeenCalledOnce()
       expect(warnSpy).toHaveBeenCalledWith(
@@ -254,6 +261,134 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
       expect(errorSpy).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    [
+      'raw body-parser entity.parse.failed',
+      Object.assign(new SyntaxError('Unexpected token s in JSON: secret_raw_body'), {
+        type: 'entity.parse.failed',
+        status: 400,
+        statusCode: 400,
+        expose: true,
+      }),
+      400,
+      ErrorCode.ERR_BAD_REQUEST,
+      'secret_raw_body',
+    ],
+    [
+      'raw body-parser entity.too.large',
+      Object.assign(new Error('request entity too large: 15mb'), {
+        type: 'entity.too.large',
+        status: 413,
+        statusCode: 413,
+        expose: true,
+      }),
+      413,
+      ErrorCode.ERR_PAYLOAD_TOO_LARGE,
+      '15mb',
+    ],
+    [
+      'raw body-parser encoding.unsupported',
+      Object.assign(new Error('unsupported content encoding "secret-codec"'), {
+        type: 'encoding.unsupported',
+        status: 415,
+        statusCode: 415,
+        expose: true,
+      }),
+      415,
+      ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+      'secret-codec',
+    ],
+    [
+      'raw body-parser charset.unsupported',
+      Object.assign(new Error('unsupported charset "UTF-7-internal"'), {
+        type: 'charset.unsupported',
+        status: 415,
+        statusCode: 415,
+        expose: true,
+      }),
+      415,
+      ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+      'UTF-7-internal',
+    ],
+    [
+      'raw http-errors 405 Method Not Allowed',
+      Object.assign(new Error('Method not allowed: raw_route_leak'), {
+        status: 405,
+        statusCode: 405,
+        expose: true,
+        headers: { Allow: 'GET, POST' },
+      }),
+      405,
+      ErrorCode.ERR_METHOD_NOT_ALLOWED,
+      'raw_route_leak',
+    ],
+    [
+      'raw http-errors 409 Conflict via statusCode fallback',
+      Object.assign(new Error('Conflict on internal_key'), {
+        statusCode: 409,
+        expose: true,
+      }),
+      409,
+      ErrorCode.ERR_CONFLICT,
+      'internal_key',
+    ],
+  ])(
+    'maps %s directly without falling into 500 ERR_INTERNAL (H3)',
+    (_label, exception, expectedStatus, expectedCode, leakedToken) => {
+      const cls = createMock<ClsService>({ getId: () => 'req_parser_001' })
+      const filter = new ProblemDetailsFilter(cls)
+      const { host, getResult } = createHostMocks('/api/v1/transfers')
+      const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+      const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+
+      filter.catch(exception, host)
+
+      const result = getResult()
+      expect(result.statusCode).toBe(expectedStatus)
+      expect(result.body?.['errorCode']).toBe(expectedCode)
+      expect(result.body?.['status']).toBe(expectedStatus)
+      expect(String(result.body?.['detail'])).not.toContain(leakedToken)
+      expect(warnSpy).toHaveBeenCalledOnce()
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
+
+  it('preserves Allow response header on 405 ERR_METHOD_NOT_ALLOWED from response or exception', () => {
+    const cls = createMock<ClsService>({ getId: () => 'req_405_001' })
+    const filter = new ProblemDetailsFilter(cls)
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    // 1. Existing Allow header on response is preserved
+    const preSet = createHostMocks('/api/v1/transfers', {}, { Allow: 'GET, POST' })
+    filter.catch(new MethodNotAllowedException(), preSet.host)
+    expect(preSet.getResult().statusCode).toBe(405)
+    expect(preSet.getResult().headers['Allow']).toBe('GET, POST')
+
+    // 2. Allow header carried on HttpException response object
+    const fromResponseObj = createHostMocks('/api/v1/transfers')
+    filter.catch(
+      new MethodNotAllowedException({ message: 'Not allowed', allow: ['GET', 'HEAD'] }),
+      fromResponseObj.host,
+    )
+    expect(fromResponseObj.getResult().statusCode).toBe(405)
+    expect(fromResponseObj.getResult().headers['Allow']).toBe('GET, HEAD')
+
+    // 3. Allow header carried on http-errors cause wrapped by Nest ExpressAdapter
+    const rawHttpErr = Object.assign(new Error('Method Not Allowed'), {
+      status: 405,
+      statusCode: 405,
+      expose: true,
+      headers: { allow: 'POST' },
+    })
+    const fromCause = createHostMocks('/api/v1/transfers')
+    filter.catch(
+      new HttpException('Method Not Allowed', 405, { cause: rawHttpErr }),
+      fromCause.host,
+    )
+    expect(fromCause.getResult().statusCode).toBe(405)
+    expect(fromCause.getResult().headers['Allow']).toBe('POST')
+  })
 
   it('preserves explicit 403/409 DomainError and ProblemException codes', () => {
     const cls = createMock<ClsService>({ getId: () => 'req_explicit_001' })
@@ -292,7 +427,7 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
-  it('maps 5xx HttpExceptions and unknown errors at error level without leaking details', () => {
+  it('maps 5xx HttpExceptions and unknown errors at error level without leaking details or secrets in logs (M6)', () => {
     const cls = createMock<ClsService>({ getId: () => 'req_err_789' })
     const filter = new ProblemDetailsFilter(cls)
     const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
@@ -316,18 +451,40 @@ describe('problem details filter (ADR 0002, Rule 02, F11)', () => {
     expect(String(serverError.getResult().body?.['detail'])).not.toContain('pg_password')
 
     const unexpected = createHostMocks('/api/v1/transfers')
-    filter.catch(
-      new Error('SELECT * FROM auth_schema.users failed: secret_password'),
-      unexpected.host,
+    const sensitiveError = Object.assign(
+      new Error(
+        'SELECT * FROM auth_schema.users failed: postgres://sigma_app_login:db-pw-leak@pg:5432/sigma_bank Bearer jwt-secret-123 sigma_session=cookie-secret-456 email=alice@bank.local otp=123456',
+      ),
+      {
+        token: 'extra-token-leak',
+        keyBuffer: Buffer.from('raw-secret-buffer'),
+      },
     )
+    filter.catch(sensitiveError, unexpected.host)
     const unexpectedResult = unexpected.getResult()
     expect(unexpectedResult.statusCode).toBe(500)
     expect(unexpectedResult.body?.['errorCode']).toBe(ErrorCode.ERR_INTERNAL)
-    expect(String(unexpectedResult.body?.['detail'])).not.toContain('secret_password')
+    expect(String(unexpectedResult.body?.['detail'])).not.toContain('db-pw-leak')
     expect(String(unexpectedResult.body?.['detail'])).not.toContain('SELECT')
 
     expect(errorSpy).toHaveBeenCalledTimes(3)
     expect(warnSpy).not.toHaveBeenCalled()
+
+    // M6: Verify structured log payloads emitted to Logger.error contain no unredacted secrets/PII
+    const allLoggedPayload = JSON.stringify(errorSpy.mock.calls)
+    for (const secret of [
+      'leaked',
+      'db-pw-leak',
+      'jwt-secret-123',
+      'cookie-secret-456',
+      'alice@bank.local',
+      '123456',
+      'extra-token-leak',
+      'raw-secret-buffer',
+    ]) {
+      expect(allLoggedPayload).not.toContain(secret)
+    }
+    expect(allLoggedPayload).toContain('[REDACTED_BUFFER]')
   })
 
   it('never echoes an invalid client X-Request-Id when the CLS context is missing (issue #75)', () => {

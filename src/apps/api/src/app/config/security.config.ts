@@ -9,6 +9,10 @@ export function createCorsOptions(rawOrigins: string): CorsOptions {
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0)
 
+  if (allowedOrigins.some((origin) => origin.includes('*'))) {
+    throw new Error('Wildcard CORS origins are forbidden when credentials are enabled.')
+  }
+
   return {
     origin: allowedOrigins,
     credentials: true,
@@ -47,6 +51,8 @@ export function createHelmetOptions(nodeEnv: string): HelmetOptions {
       : {
           directives: {
             defaultSrc: ["'self'"],
+            objectSrc: ["'none'"],
+            frameAncestors: ["'none'"],
             scriptSrc: ["'self'", "'unsafe-inline'", SCALAR_CDN_ORIGIN],
             styleSrc: ["'self'", "'unsafe-inline'", SCALAR_CDN_ORIGIN],
             fontSrc: ["'self'", 'data:', SCALAR_CDN_ORIGIN],

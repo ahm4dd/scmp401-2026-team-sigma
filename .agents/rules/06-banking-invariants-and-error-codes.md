@@ -8,13 +8,13 @@
 - HTTP-protocol failures (validation, idempotency header, preconditions, CSRF, rate limit) throw `ProblemException` from `app/` or `presentation/`.
 - `ProblemDetailsFilter` maps codes to statuses from one table in `error-code.ts`. Services never return error objects.
 
-### Allowed Codes (Frozen by S3-02 `#20`)
+### Allowed Codes (Frozen by S3-02 `#20` + `#107`)
 
-The canonical 36-code catalog and HTTP status map are frozen in [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md) and [ADR 0002](../../docs/adr/0002-error-model-and-error-codes.md). Only these codes exist:
+The canonical 41-code catalog and HTTP status map are frozen in [`docs/ui-ux/error_catalog.md`](../../docs/ui-ux/error_catalog.md) and [ADR 0002](../../docs/adr/0002-error-model-and-error-codes.md). Only these codes exist:
 
 **SRS-defined business codes (23, authoritative):** `ERR_ACCOUNT_FROZEN`, `ERR_ACCOUNT_LOCKED`, `ERR_ACCOUNT_STATE_INVALID`, `ERR_CONCURRENT_TX_CONFLICT`, `ERR_DAILY_LIMIT_EXCEEDED`, `ERR_FORBIDDEN_RESOURCE`, `ERR_FORBIDDEN_ROLE`, `ERR_INSUFFICIENT_FUNDS`, `ERR_INVALID_AMOUNT`, `ERR_INVALID_CREDENTIALS`, `ERR_INVALID_DEPOSIT_AMOUNT`, `ERR_INVALID_DESTINATION_ACCOUNT`, `ERR_INVALID_MERCHANT`, `ERR_KYC_MANUAL_REVIEW_REQUIRED`, `ERR_MIN_BALANCE_FLOOR`, `ERR_PAYMENT_DECLINED`, `ERR_PAYMENT_GATEWAY_TIMEOUT`, `ERR_RECOVERY_COOLDOWN_LIMIT`, `ERR_RECOVERY_TOKEN_INVALID`, `ERR_RISK_THRESHOLD_EXCEEDED`, `ERR_SELF_TRANSFER_NOT_ALLOWED`, `ERR_TX_ROLLBACK`, `ERR_UNAUTHORIZED_ACCESS`.
 
-**Protocol & infrastructure codes (10):** `ERR_VALIDATION_FAILED`, `ERR_IDEMPOTENCY_KEY_INVALID`, `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`, `ERR_PRECONDITION_REQUIRED`, `ERR_PRECONDITION_FAILED`, `ERR_CSRF_INVALID`, `ERR_INVALID_DATE_RANGE`, `ERR_RATE_LIMITED`, `ERR_NOT_FOUND`, `ERR_INTERNAL`.
+**Protocol & infrastructure codes (15):** `ERR_BAD_REQUEST`, `ERR_VALIDATION_FAILED`, `ERR_IDEMPOTENCY_KEY_INVALID`, `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH`, `ERR_PRECONDITION_REQUIRED`, `ERR_PRECONDITION_FAILED`, `ERR_CSRF_INVALID`, `ERR_INVALID_DATE_RANGE`, `ERR_METHOD_NOT_ALLOWED`, `ERR_CONFLICT`, `ERR_PAYLOAD_TOO_LARGE`, `ERR_UNSUPPORTED_MEDIA_TYPE`, `ERR_RATE_LIMITED`, `ERR_NOT_FOUND`, `ERR_INTERNAL`.
 
 **Approved SRS-implied extension codes (3):** `ERR_STEP_UP_MFA_REQUIRED`, `ERR_PASSWORD_REUSE_NOT_ALLOWED`, `ERR_DEPOSIT_CEILING_EXCEEDED`.
 
@@ -105,7 +105,7 @@ Full details live in [`docs/ui-ux/api_contract.md`](../../docs/ui-ux/api_contrac
 
 | #   | Topic                                           | Frozen Decision                                                                                       |
 | :-- | :---------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
-| 1   | HTTP status for all 36 codes                    | Mapped in `docs/ui-ux/error_catalog.md` and ADR 0002                                                  |
+| 1   | HTTP status for all 41 codes                    | Mapped in `docs/ui-ux/error_catalog.md` and ADR 0002                                                  |
 | 2   | Deposit `> $50,000` ceiling (`SR-3.2`)          | Reject with `422 ERR_DEPOSIT_CEILING_EXCEEDED` + separate AML staff-verification audit event          |
 | 3   | `LOCKED` vs `FROZEN` / `CLOSED` state ownership | `users.auth_status ∈ {ACTIVE, LOCKED, FROZEN}`; `accounts.status ∈ {ACTIVE, FROZEN, CLOSED}`          |
 | 4   | Code for a wrong TOTP                           | `401 ERR_INVALID_CREDENTIALS` (does not reveal failed factor)                                         |

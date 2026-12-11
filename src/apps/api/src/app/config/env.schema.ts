@@ -73,7 +73,7 @@ function validateSecretField(
     return
   }
 
-  if (value.length < MIN_SECRET_LENGTH) {
+  if (value.trim().length < MIN_SECRET_LENGTH) {
     ctx.addIssue({
       code: 'custom',
       path: [field],
@@ -87,6 +87,84 @@ function validateSecretField(
       path: [field],
       message: `${field} must not use a placeholder value in production.`,
     })
+  }
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase()
+  return (
+    normalized === 'localhost' ||
+    normalized.endsWith('.localhost') ||
+    normalized === '127.0.0.1' ||
+    normalized.startsWith('127.') ||
+    normalized === '[::1]' ||
+    normalized === '::1' ||
+    normalized === '0.0.0.0'
+  )
+}
+
+function validateProductionCorsOrigins(ctx: z.RefinementCtx, rawCorsOrigins: string): void {
+  const origins = rawCorsOrigins
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0)
+
+  if (origins.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['CORS_ORIGINS'],
+      message: 'CORS_ORIGINS must specify at least one explicit origin in production.',
+    })
+    return
+  }
+
+  for (const origin of origins) {
+    if (origin.includes('*')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS must not contain wildcard (*) entries in production.',
+      })
+      continue
+    }
+
+    let parsed: URL
+    try {
+      parsed = new URL(origin)
+    } catch {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS entries must be valid HTTP(S) origins in production.',
+      })
+      continue
+    }
+
+    const isHttpProtocol = parsed.protocol === 'https:' || parsed.protocol === 'http:'
+    const hasUnexpectedParts =
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.pathname !== '/' ||
+      parsed.search !== '' ||
+      parsed.hash !== '' ||
+      origin.endsWith('/')
+
+    if (!isHttpProtocol || hasUnexpectedParts) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS entries must be clean HTTP(S) origins without paths in production.',
+      })
+      continue
+    }
+
+    if (isLoopbackHost(parsed.hostname)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS must not allow localhost or loopback origins in production.',
+      })
+    }
   }
 }
 
@@ -159,6 +237,10 @@ export const envSchema = z
         path: ['REDIS_URL'],
         message: 'REDIS_URL is required outside test and OpenAPI export modes.',
       })
+    }
+
+    if (isProduction) {
+      validateProductionCorsOrigins(ctx, env.CORS_ORIGINS)
     }
 
     validateSecretField(ctx, 'JWT_SECRET', env.JWT_SECRET, requireRuntimeConfig, isProduction)

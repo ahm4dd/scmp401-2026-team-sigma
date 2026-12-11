@@ -2,6 +2,7 @@ import { Catch, HttpException, Injectable, Logger } from '@nestjs/common'
 import { ClsService } from 'nestjs-cls'
 
 import { ProblemException } from '@/app/errors/problem-exception.js'
+import { sanitizeErrorForLog } from '@/app/logger/logger.config.js'
 import { REQUEST_ID_HEADER, resolveRequestId } from '@/app/request-context/request-id.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ERROR_CATALOG, ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
@@ -13,58 +14,142 @@ import type { Request, Response } from 'express'
 
 const PROBLEM_TYPE_PREFIX = 'https://bank.sigma.local/problems/'
 
-interface HttpStatusFallback {
-  readonly errorCode: ErrorCodeValue
-  readonly detail?: string
-}
-
 /**
- * Fallback classification for NestJS/Express HttpExceptions that bypass
- * DomainError and ProblemException (ADR 0002, issue #85 / F11).
+ * Fallback classification for NestJS/Express HttpExceptions and raw
+ * body-parser/http-errors exceptions that bypass DomainError and
+ * ProblemException (ADR 0002, RFC 9110, issues #85 / #107).
  *
  * - Guards MUST throw ProblemException explicitly (ERR_FORBIDDEN_ROLE,
  *   ERR_CSRF_INVALID, ERR_STEP_UP_MFA_REQUIRED); resource-ownership checks in
  *   use cases MUST throw DomainError(ERR_FORBIDDEN_RESOURCE). A bare Nest
- *   ForbiddenException (for example a guard returning `false`) falls back to
- *   ERR_FORBIDDEN_ROLE.
+ *   ForbiddenException falls back to ERR_FORBIDDEN_ROLE.
  * - Domain and protocol conflicts MUST throw DomainError(ERR_CONCURRENT_TX_CONFLICT
  *   | ERR_ACCOUNT_STATE_INVALID) or ProblemException(ERR_IDEMPOTENCY_PAYLOAD_MISMATCH).
- *   A bare Nest ConflictException is never falsely labeled ERR_CONCURRENT_TX_CONFLICT;
- *   it falls back to 422 ERR_VALIDATION_FAILED with a safe generic message.
- * - Express body-parser and client framing errors (400, 405, 413, 415) map to
- *   422 ERR_VALIDATION_FAILED with static safe messages so raw parser details
- *   are never echoed and client errors never become 500 ERR_INTERNAL.
+ *   A bare Nest ConflictException maps to 409 ERR_CONFLICT (never falsely labeled
+ *   ERR_CONCURRENT_TX_CONFLICT).
+ * - RFC 9110 protocol/framing statuses (400, 405, 409, 413, 415) map 1:1 to their
+ *   canonical protocol error codes with static safe messages so raw parser details
+ *   are never echoed and HTTP statuses are never rewritten to 422.
  */
-const HTTP_STATUS_FALLBACK: Readonly<Record<number, HttpStatusFallback>> = {
-  400: {
-    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-    detail: 'Malformed request syntax or unreadable request payload.',
-  },
-  401: { errorCode: ErrorCode.ERR_UNAUTHORIZED_ACCESS },
-  403: { errorCode: ErrorCode.ERR_FORBIDDEN_ROLE },
-  404: { errorCode: ErrorCode.ERR_NOT_FOUND },
-  405: {
-    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-    detail: 'HTTP method is not allowed for this endpoint.',
-  },
-  409: {
-    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-    detail: 'Request conflicts with the current state of the resource.',
-  },
-  412: { errorCode: ErrorCode.ERR_PRECONDITION_FAILED },
-  413: {
-    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-    detail: 'Request payload exceeds the maximum allowed size.',
-  },
-  415: {
-    errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-    detail: 'Unsupported media type.',
-  },
-  422: { errorCode: ErrorCode.ERR_VALIDATION_FAILED },
-  423: { errorCode: ErrorCode.ERR_ACCOUNT_LOCKED },
-  428: { errorCode: ErrorCode.ERR_PRECONDITION_REQUIRED },
-  429: { errorCode: ErrorCode.ERR_RATE_LIMITED },
-  504: { errorCode: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT },
+const HTTP_STATUS_FALLBACK: Readonly<Record<number, ErrorCodeValue>> = {
+  400: ErrorCode.ERR_BAD_REQUEST,
+  401: ErrorCode.ERR_UNAUTHORIZED_ACCESS,
+  403: ErrorCode.ERR_FORBIDDEN_ROLE,
+  404: ErrorCode.ERR_NOT_FOUND,
+  405: ErrorCode.ERR_METHOD_NOT_ALLOWED,
+  409: ErrorCode.ERR_CONFLICT,
+  412: ErrorCode.ERR_PRECONDITION_FAILED,
+  413: ErrorCode.ERR_PAYLOAD_TOO_LARGE,
+  415: ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+  422: ErrorCode.ERR_VALIDATION_FAILED,
+  423: ErrorCode.ERR_ACCOUNT_LOCKED,
+  428: ErrorCode.ERR_PRECONDITION_REQUIRED,
+  429: ErrorCode.ERR_RATE_LIMITED,
+  504: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT,
+}
+
+const BODY_PARSER_TYPE_MAP: Readonly<Record<string, ErrorCodeValue>> = {
+  'entity.parse.failed': ErrorCode.ERR_BAD_REQUEST,
+  'entity.verify.failed': ErrorCode.ERR_BAD_REQUEST,
+  'request.aborted': ErrorCode.ERR_BAD_REQUEST,
+  'request.size.invalid': ErrorCode.ERR_BAD_REQUEST,
+  'stream.encoding.set': ErrorCode.ERR_BAD_REQUEST,
+  'parameters.too.many': ErrorCode.ERR_BAD_REQUEST,
+  'entity.too.large': ErrorCode.ERR_PAYLOAD_TOO_LARGE,
+  'encoding.unsupported': ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+  'charset.unsupported': ErrorCode.ERR_UNSUPPORTED_MEDIA_TYPE,
+}
+
+interface ClassificationResult {
+  readonly errorCode: ErrorCodeValue
+  readonly detail: string
+  readonly errors?: readonly ValidationIssue[]
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null
+}
+
+function parseAllowCandidate(candidate: unknown): string | undefined {
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim()
+    return trimmed.length > 0 && !/[\r\n]/u.test(trimmed) ? trimmed : undefined
+  }
+  if (Array.isArray(candidate)) {
+    const parts = candidate
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && !/[\r\n]/u.test(item))
+    return parts.length > 0 ? parts.join(', ') : undefined
+  }
+  return undefined
+}
+
+function extractAllowFromSource(source: unknown): string | undefined {
+  if (!isRecord(source)) {
+    return undefined
+  }
+  const direct = parseAllowCandidate(source['Allow']) ?? parseAllowCandidate(source['allow'])
+  if (direct !== undefined) {
+    return direct
+  }
+  const headers = source['headers']
+  if (isRecord(headers)) {
+    return parseAllowCandidate(headers['Allow']) ?? parseAllowCandidate(headers['allow'])
+  }
+  return undefined
+}
+
+function classifyHttpStatus(status: number): ClassificationResult {
+  const mappedCode = HTTP_STATUS_FALLBACK[status]
+  if (mappedCode !== undefined) {
+    return {
+      errorCode: mappedCode,
+      detail: ERROR_CATALOG[mappedCode].defaultDetail,
+    }
+  }
+  if (status >= 400 && status < 500) {
+    return {
+      errorCode: ErrorCode.ERR_BAD_REQUEST,
+      detail: ERROR_CATALOG[ErrorCode.ERR_BAD_REQUEST].defaultDetail,
+    }
+  }
+  return {
+    errorCode: ErrorCode.ERR_INTERNAL,
+    detail: ERROR_CATALOG[ErrorCode.ERR_INTERNAL].defaultDetail,
+  }
+}
+
+function extractBodyParserTypeCode(candidate: unknown): ErrorCodeValue | undefined {
+  if (!isRecord(candidate)) {
+    return undefined
+  }
+  const parserType = candidate['type']
+  if (typeof parserType === 'string' && parserType in BODY_PARSER_TYPE_MAP) {
+    return BODY_PARSER_TYPE_MAP[parserType]
+  }
+  return undefined
+}
+
+function extractRawHttpStatus(exception: unknown): number | undefined {
+  if (!isRecord(exception)) {
+    return undefined
+  }
+  const rawStatus =
+    typeof exception['status'] === 'number'
+      ? exception['status']
+      : typeof exception['statusCode'] === 'number'
+        ? exception['statusCode']
+        : undefined
+  if (
+    rawStatus === undefined ||
+    !Number.isInteger(rawStatus) ||
+    rawStatus < 400 ||
+    rawStatus > 599
+  ) {
+    return undefined
+  }
+  return rawStatus
 }
 
 @Injectable()
@@ -100,9 +185,24 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     const logLine = `${request.method} ${instance} ${entry.status} ${errorCode} requestId=${requestId}`
     if (entry.status >= 500) {
-      this.#logger.error(logLine, exception instanceof Error ? exception.stack : undefined)
+      this.#logger.error(
+        {
+          err: sanitizeErrorForLog(exception),
+          errorCode,
+          status: entry.status,
+          requestId,
+        },
+        logLine,
+      )
     } else {
       this.#logger.warn(logLine)
+    }
+
+    if (entry.status === 405) {
+      const allowHeader = this.#resolveAllowHeader(exception, response)
+      if (allowHeader !== undefined) {
+        response.setHeader('Allow', allowHeader)
+      }
     }
 
     response.setHeader('X-Request-Id', requestId)
@@ -111,11 +211,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     response.status(entry.status).json(body)
   }
 
-  #classifyException(exception: unknown): {
-    errorCode: ErrorCodeValue
-    detail: string
-    errors?: readonly ValidationIssue[]
-  } {
+  #classifyException(exception: unknown): ClassificationResult {
     if (exception instanceof DomainError) {
       return {
         errorCode: exception.code,
@@ -132,30 +228,56 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     }
 
     if (exception instanceof HttpException) {
-      const status = exception.getStatus()
-      const fallback = HTTP_STATUS_FALLBACK[status]
-      if (fallback !== undefined) {
+      const parserCode = extractBodyParserTypeCode(exception.cause)
+      if (parserCode !== undefined) {
         return {
-          errorCode: fallback.errorCode,
-          detail: fallback.detail ?? ERROR_CATALOG[fallback.errorCode].defaultDetail,
+          errorCode: parserCode,
+          detail: ERROR_CATALOG[parserCode].defaultDetail,
         }
       }
-      if (status >= 400 && status < 500) {
-        return {
-          errorCode: ErrorCode.ERR_VALIDATION_FAILED,
-          detail: ERROR_CATALOG[ErrorCode.ERR_VALIDATION_FAILED].defaultDetail,
-        }
-      }
+      return classifyHttpStatus(exception.getStatus())
+    }
+
+    const rawParserCode = extractBodyParserTypeCode(exception)
+    if (rawParserCode !== undefined) {
       return {
-        errorCode: ErrorCode.ERR_INTERNAL,
-        detail: ERROR_CATALOG[ErrorCode.ERR_INTERNAL].defaultDetail,
+        errorCode: rawParserCode,
+        detail: ERROR_CATALOG[rawParserCode].defaultDetail,
       }
+    }
+
+    const rawStatus = extractRawHttpStatus(exception)
+    if (rawStatus !== undefined && rawStatus < 500) {
+      return classifyHttpStatus(rawStatus)
     }
 
     return {
       errorCode: ErrorCode.ERR_INTERNAL,
       detail: ERROR_CATALOG[ErrorCode.ERR_INTERNAL].defaultDetail,
     }
+  }
+
+  #resolveAllowHeader(exception: unknown, response: Response): string | undefined {
+    const existing =
+      typeof response.getHeader === 'function' ? response.getHeader('Allow') : undefined
+    if (existing !== undefined) {
+      return undefined
+    }
+    const direct = extractAllowFromSource(exception)
+    if (direct !== undefined) {
+      return direct
+    }
+    if (exception instanceof HttpException) {
+      const fromResponse = extractAllowFromSource(exception.getResponse())
+      if (fromResponse !== undefined) {
+        return fromResponse
+      }
+      return extractAllowFromSource(exception.cause)
+    }
+    if (isRecord(exception)) {
+      return extractAllowFromSource(exception['cause'])
+    }
+    return undefined
   }
 
   #resolveRequestId(request: Request): string {
