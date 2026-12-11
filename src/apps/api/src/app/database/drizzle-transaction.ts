@@ -4,6 +4,7 @@ import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
+import type { ErrorCodeValue } from '@/shared-kernel/domain/errors/error-code.js'
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
 
@@ -25,23 +26,36 @@ interface TransactionState {
 /** SQLSTATEs that ADR 0007 maps to ERR_CONCURRENT_TX_CONFLICT; everything else is ERR_TX_ROLLBACK. */
 const CONCURRENT_CONFLICT_SQLSTATES: ReadonlySet<string> = new Set(['55P03', '40P01', '40001'])
 
+/**
+ * SQLSTATE 23514 (check_violation) trigger constraints mapped to business domain codes
+ * (ADR 0007, ADR 0012, Rule 03). Every other 23514 (including double-entry and
+ * balance-reconciliation triggers) maps to 500 ERR_TX_ROLLBACK.
+ */
+const CHECK_VIOLATION_CONSTRAINT_CODES: Readonly<Record<string, ErrorCodeValue>> = {
+  trg_accounts_debit_within_floor: ErrorCode.ERR_INSUFFICIENT_FUNDS,
+  trg_accounts_opening_floor: ErrorCode.ERR_MIN_BALANCE_FLOOR,
+}
+
 const openTransactions = new WeakMap<TransactionContext, TransactionState>()
 
-function extractSqlState(error: unknown): string | undefined {
+function extractPgProperty(error: unknown, key: 'code' | 'constraint'): string | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined
   }
-  if ('code' in error && typeof error.code === 'string') {
-    return error.code
+  const record = error as Readonly<Record<string, unknown>>
+  const direct = record[key]
+  if (typeof direct === 'string') {
+    return direct
   }
-  if ('cause' in error) {
-    return extractSqlState(error.cause)
+  if ('cause' in record) {
+    return extractPgProperty(record['cause'], key)
   }
   return undefined
 }
 
 /**
- * Translates a driver error into the ADR 0007 / error-catalog code. DomainErrors pass through.
+ * Translates a driver error into the ADR 0007 / ADR 0012 / error-catalog code.
+ * DomainErrors pass through.
  * 23505 is deliberately NOT a concurrency conflict: the catalog reserves it for the idempotency
  * replay path, which callers handle before this mapping; any other unique violation is a
  * rolled-back transaction.
@@ -50,9 +64,17 @@ export function toPersistenceError(error: unknown): DomainError {
   if (error instanceof DomainError) {
     return error
   }
-  const sqlState = extractSqlState(error)
+  const sqlState = extractPgProperty(error, 'code')
   if (sqlState !== undefined && CONCURRENT_CONFLICT_SQLSTATES.has(sqlState)) {
     return new DomainError(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
+  }
+  if (sqlState === '23514') {
+    const constraint = extractPgProperty(error, 'constraint')
+    const mappedCode =
+      constraint !== undefined ? CHECK_VIOLATION_CONSTRAINT_CODES[constraint] : undefined
+    if (mappedCode !== undefined) {
+      return new DomainError(mappedCode)
+    }
   }
   return new DomainError(ErrorCode.ERR_TX_ROLLBACK)
 }

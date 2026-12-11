@@ -53,16 +53,6 @@ const EXPECTED_UPDATABLE_COLUMNS: Record<string, readonly string[]> = {
   ],
   'ledger_schema.ledger_transactions': ['settled_at', 'status'],
   'ledger_schema.payment_holds': ['gateway_reference', 'settled_at', 'status'],
-  'risk_schema.el_nrp_snapshots': [
-    'evaluated_at',
-    'expected_loss',
-    'exposure_at_default',
-    'gross_profit',
-    'loss_given_default',
-    'net_risk_adjusted_profit',
-    'overdraft_suspended',
-    'probability_of_default',
-  ],
   'risk_schema.trust_profiles': [
     'consecutive_negative_cycles',
     'credit_score',
@@ -186,6 +176,11 @@ const IMMUTABLE_COLUMN_UPDATES = [
   {
     target: 'ledger_transactions.source_account_id',
     sql: `UPDATE ledger_schema.ledger_transactions SET source_account_id = gen_random_uuid() WHERE transaction_id = $1`,
+    key: 'transactionId',
+  },
+  {
+    target: 'ledger_transactions.reversed_transaction_id',
+    sql: `UPDATE ledger_schema.ledger_transactions SET reversed_transaction_id = gen_random_uuid() WHERE transaction_id = $1`,
     key: 'transactionId',
   },
   {
@@ -422,5 +417,34 @@ describe('sigma_app column-level update grants and immutable columns (ADR 0003, 
     })
 
     expect(rowCount).toBe(1)
+  })
+
+  it('rejects updates to append-only el_nrp_snapshots even for the schema owner (#103 H5)', async () => {
+    const state = await withRolledBackTransaction(migratorPool, async (client) => {
+      const fixture = await insertFixture(client)
+      const riskProfileId = globalThis.crypto.randomUUID()
+      const snapshotId = globalThis.crypto.randomUUID()
+      await client.query(
+        `INSERT INTO risk_schema.trust_profiles
+           (risk_profile_id, user_id, trust_score, risk_tier, kyc_score, credit_score, tenure_score,
+            penalty_flags, probability_of_default, loss_given_default)
+         VALUES ($1, $2, 80, 'LOW', 35, 30, 15, 0, '0.0200', '0.7500')`,
+        [riskProfileId, fixture.userId],
+      )
+      await client.query(
+        `INSERT INTO risk_schema.el_nrp_snapshots
+           (snapshot_id, risk_profile_id, user_id, account_id, billing_cycle, probability_of_default,
+            exposure_at_default, loss_given_default, expected_loss, gross_profit, net_risk_adjusted_profit)
+         VALUES ($1, $2, $3, $4, '2026-12', '0.0200', '100.0000', '0.7500', '1.5000', '10.0000', '8.5000')`,
+        [snapshotId, riskProfileId, fixture.userId, fixture.accountId],
+      )
+      return sqlStateFor(
+        client,
+        `UPDATE risk_schema.el_nrp_snapshots SET expected_loss = '0.0000' WHERE snapshot_id = $1`,
+        [snapshotId],
+      )
+    })
+
+    expect(state).toBe(INTEGRITY_CONSTRAINT_VIOLATION)
   })
 })

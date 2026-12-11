@@ -43,6 +43,37 @@ describe('drizzle transaction helper (ADR 0007, ADR 0005 outbox binding)', () =>
       },
     )
 
+    it('maps 23514 floor trigger constraints to their ADR 0007 / ADR 0012 domain codes', () => {
+      expect(
+        toPersistenceError({ code: '23514', constraint: 'trg_accounts_debit_within_floor' }).code,
+      ).toBe(ErrorCode.ERR_INSUFFICIENT_FUNDS)
+      expect(
+        toPersistenceError({
+          cause: { code: '23514', constraint: 'trg_accounts_debit_within_floor' },
+        }).code,
+      ).toBe(ErrorCode.ERR_INSUFFICIENT_FUNDS)
+      expect(
+        toPersistenceError({ code: '23514', constraint: 'trg_accounts_opening_floor' }).code,
+      ).toBe(ErrorCode.ERR_MIN_BALANCE_FLOOR)
+      expect(
+        toPersistenceError({
+          cause: { code: '23514', constraint: 'trg_accounts_opening_floor' },
+        }).code,
+      ).toBe(ErrorCode.ERR_MIN_BALANCE_FLOOR)
+    })
+
+    it('maps other 23514 check violations (double-entry, reconciliation, unknown) to ERR_TX_ROLLBACK', () => {
+      expect(
+        toPersistenceError({ code: '23514', constraint: 'trg_ledger_transactions_double_entry' })
+          .code,
+      ).toBe(ErrorCode.ERR_TX_ROLLBACK)
+      expect(
+        toPersistenceError({ code: '23514', constraint: 'trg_accounts_balance_matches_journal' })
+          .code,
+      ).toBe(ErrorCode.ERR_TX_ROLLBACK)
+      expect(toPersistenceError({ code: '23514' }).code).toBe(ErrorCode.ERR_TX_ROLLBACK)
+    })
+
     it('maps 23505 and any other failure to ERR_TX_ROLLBACK, never a conflict', () => {
       expect(toPersistenceError({ code: '23505' }).code).toBe(ErrorCode.ERR_TX_ROLLBACK)
       expect(toPersistenceError(new Error('boom')).code).toBe(ErrorCode.ERR_TX_ROLLBACK)

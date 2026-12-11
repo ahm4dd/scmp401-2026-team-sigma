@@ -7,6 +7,7 @@ import {
   index,
   numeric,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core'
@@ -15,6 +16,8 @@ import {
 import { accounts } from '../accounts/accounts.js'
 import { merchants } from './merchants.js'
 import { ledgerSchema, transactionStatusEnum, transactionTypeEnum } from './schema.js'
+
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 export const ledgerTransactions = ledgerSchema.table(
   'ledger_transactions',
@@ -29,6 +32,8 @@ export const ledgerTransactions = ledgerSchema.table(
     merchantId: uuid('merchant_id').references(() => merchants.merchantId, {
       onDelete: 'restrict',
     }),
+    // Links a compensating reversal transaction to the original immutable transaction (DR-2, ADR 0012).
+    reversedTransactionId: uuid('reversed_transaction_id'),
     transactionType: transactionTypeEnum('transaction_type').notNull(),
     status: transactionStatusEnum('status').notNull(),
     amount: numeric('amount', { precision: 19, scale: 4 }).notNull(),
@@ -47,12 +52,28 @@ export const ledgerTransactions = ledgerSchema.table(
       columns: [table.destinationAccountId],
       foreignColumns: [accounts.accountId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'fk_ledger_tx_reversed_tx_id',
+      columns: [table.reversedTransactionId],
+      foreignColumns: [table.transactionId as AnyPgColumn],
+    }).onDelete('restrict'),
+    uniqueIndex('uq_ledger_tx_reversed_tx_id')
+      .on(table.reversedTransactionId)
+      .where(sql`${table.reversedTransactionId} IS NOT NULL`),
     check('chk_ledger_transactions_amount_positive', sql`${table.amount} > 0`),
     check('chk_ledger_transactions_fee_non_negative', sql`${table.feeAmount} >= 0`),
     check('chk_ledger_transactions_currency_usd', sql`${table.currency} = 'USD'`),
     check(
       'chk_ledger_transactions_distinct_accounts',
       sql`${table.sourceAccountId} IS NULL OR ${table.destinationAccountId} IS NULL OR ${table.sourceAccountId} <> ${table.destinationAccountId}`,
+    ),
+    check(
+      'chk_ledger_tx_reversed_not_self',
+      sql`${table.reversedTransactionId} IS NULL OR ${table.reversedTransactionId} <> ${table.transactionId}`,
+    ),
+    check(
+      'chk_ledger_tx_reversed_requires_status',
+      sql`${table.reversedTransactionId} IS NULL OR ${table.status} = 'REVERSED'`,
     ),
     // Which customer accounts a type touches (api_contract.md §6.5): money enters
     // on DEPOSIT/INTEREST, leaves on WITHDRAWAL/PAYMENT, moves on TRANSFER.

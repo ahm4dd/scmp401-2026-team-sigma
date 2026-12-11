@@ -85,6 +85,20 @@
       "when": 1797008109743,
       "tag": "0011_reporting_views_and_recovery_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797019149195,
+      "tag": "0012_ledger_reversal_reference",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797019149609,
+      "tag": "0013_ledger_triggers_grants_and_views_hardening",
+      "breakpoints": true
     }
   ]
 }
