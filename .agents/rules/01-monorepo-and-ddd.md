@@ -129,6 +129,8 @@ Never admit: context-specific business rules, entities with business methods, mu
 
 `src/apps/api/.dependency-cruiser.mjs` MUST include at least: `no-circular`; `no-cross-module` (except `application/ports/` and `domain/events/`); `app-no-modules`; `shared-kernel-no-modules`; `service-no-database-runtime` (type-only allowed); `presentation-no-database`; `domain-no-external-libs` with `decimal.js` as the **only** allowed npm package; `schema-ownership` per ADR 0003 (each module's `infrastructure/` may import only its own `@workspace/database/<schema>` subpaths); and `contracts-presentation-only` per ADR 0009 (`domain/` and `application/` MUST NOT import `@workspace/contracts` or `zod`). `src/apps/web/.dependency-cruiser.mjs` MUST include `no-circular`, `no-cross-feature`, and `web-no-backend`.
 
+Rules match **resolved** paths, never import specifiers: keep `preserveSymlinks: true` and `tsPreCompilationDeps: true`, never set `includeOnly`, and match packages at both `node_modules/<name>/` and the bare specifier (unresolved). Every rule has a deliberate-violation fixture in `src/apps/<app>/dependency-fixtures/` (`<rule>[.<variant>].ts`; `allowed.*.ts` must stay clean), checked by `src/dependency-rules.spec.ts` (api) and `src/dependency-rules.test.ts` (web) in both `pnpm deps` and `pnpm test`. A new or changed rule MUST come with its fixture.
+
 ## Naming
 
 - Files and directories: `kebab-case` with architectural suffixes (`create-transfer.dto.ts`, `account.aggregate.ts`, `transfer.repository.port.ts`, `money.vo.ts`, `transfer-completed.event.ts`).
