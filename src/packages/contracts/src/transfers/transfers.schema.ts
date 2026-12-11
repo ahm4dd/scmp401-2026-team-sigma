@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { transactionStatusSchema } from '@/common/enums.schema.js'
 import {
   currencySchema,
-  moneyAmountInputSchema,
   moneyAmountOutputSchema,
+  transactionAmountInputSchema,
   uuidV4Schema,
 } from '@/common/money.schema.js'
 
@@ -29,7 +29,7 @@ export const createTransferRequestSchema = z
       description: 'Active destination account UUID (must differ from fromAccountId).',
       examples: ['660e8400-e29b-41d4-a716-446655440001'],
     }),
-    amount: moneyAmountInputSchema.meta({
+    amount: transactionAmountInputSchema.meta({
       description:
         'Positive USD transfer amount with at most 2 decimal places (daily cap $5,000.00; > $2,500.00 requires X-Step-Up-Token, SR-3.4).',
       examples: ['250.00'],

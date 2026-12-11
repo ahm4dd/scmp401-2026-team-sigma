@@ -122,12 +122,15 @@ Shapes are Zod schemas in `@workspace/contracts`, shared with the web app ([ADR 
 // src/packages/contracts/src/transfers/create-transfer.schema.ts
 import { z } from 'zod'
 
-import { moneyAmountInput } from '../common/money.schema.js'
+import { transactionAmountInputSchema } from '@/common/money.schema.js'
 
 export const createTransferRequestSchema = z.strictObject({
   fromAccountId: z.uuid(),
   toAccountId: z.uuid(),
-  amount: moneyAmountInput.meta({ description: 'Up to 2 decimal places', examples: ['250.00'] }),
+  amount: transactionAmountInputSchema.meta({
+    description: 'Up to 2 decimal places',
+    examples: ['250.00'],
+  }),
 })
 export type CreateTransferRequest = z.infer<typeof createTransferRequestSchema>
 ```
@@ -142,8 +145,10 @@ create(@Body({ schema: createTransferRequestSchema }) body: CreateTransferReques
 ```
 
 - A global `StandardSchemaValidationPipe({ errorHttpStatusCode: 422, exceptionFactory })` turns issues into `422 ERR_VALIDATION_FAILED` with `errors[]` (`pointer` per RFC 6901, `detail` without the submitted value).
+- Amount fields carry their SRS code in the contract: `depositAmountInputSchema` (deposits and the account opening deposit) maps to `422 ERR_INVALID_DEPOSIT_AMOUNT`, `transactionAmountInputSchema` (withdrawals, transfers, payments) to `422 ERR_INVALID_AMOUNT` (SR-3.1, SR-3.2, UC-05 1a). The marker lives in a private Zod registry (`invalidAmountErrorRegistry`), so it never reaches OpenAPI, and the regex `pattern` stays in the schema.
+- Precedence: the pipe returns the amount code, with the catalog `detail` and no `errors[]`, only when **every** issue is on a marked amount field whose submitted value is a JSON string. A missing or non-string amount, or any other failing field or unknown key, gives `ERR_VALIDATION_FAILED` with every issue (the amount pointer included) in `errors[]`. Unmarked `moneyAmountInputSchema` fields stay `ERR_VALIDATION_FAILED`.
 - Request bodies use `z.strictObject` (unknown keys rejected); response schemas use `z.object` (unknown keys stripped by `StandardSchemaSerializerInterceptor`).
-- Money is `z.string()` with at most two decimal places, never `z.number()`; the use case parses it with `Money.parsePositiveAmount` and the database stores `numeric(19,4)`.
+- Money is `z.string()` with at most two decimal places, never `z.number()`; the use case parses it with `Money.parsePositiveAmount(value, code)`, passing the same code the contract marker declares, and the database stores `numeric(19,4)`.
 - Describe fields with `.meta({ description, examples })` so they appear in the OpenAPI document.
 
 ---

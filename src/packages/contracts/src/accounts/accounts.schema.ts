@@ -9,9 +9,10 @@ import {
 } from '@/common/enums.schema.js'
 import {
   currencySchema,
-  moneyAmountInputSchema,
+  depositAmountInputSchema,
   moneyAmountOutputSchema,
   rateDecimalOutputSchema,
+  transactionAmountInputSchema,
   uuidV4Schema,
 } from '@/common/money.schema.js'
 import {
@@ -35,7 +36,7 @@ export const accountIdParamSchema = z
 export const createAccountRequestSchema = z
   .strictObject({
     accountType: accountTypeSchema,
-    openingDeposit: moneyAmountInputSchema.optional().meta({
+    openingDeposit: depositAmountInputSchema.optional().meta({
       description:
         'Opening deposit decimal string (required and >= $100.00 for SAVINGS accounts, SR-2.3).',
       examples: ['250.00'],
@@ -233,7 +234,7 @@ export const transactionHistoryResponseSchema = createCursorListResponseSchema(
 
 export const createDepositRequestSchema = z
   .strictObject({
-    amount: moneyAmountInputSchema.meta({
+    amount: depositAmountInputSchema.meta({
       description:
         'Positive USD deposit amount with at most 2 decimal places (ceiling $50,000.00, SR-3.2).',
       examples: ['500.00'],
@@ -275,7 +276,7 @@ export const depositResponseSchema = z
 
 export const createWithdrawalRequestSchema = z
   .strictObject({
-    amount: moneyAmountInputSchema.meta({
+    amount: transactionAmountInputSchema.meta({
       description:
         'Positive USD withdrawal amount with at most 2 decimal places (daily cap $2,000.00, SR-3.1).',
       examples: ['400.00'],

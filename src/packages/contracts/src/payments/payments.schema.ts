@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { transactionStatusSchema } from '@/common/enums.schema.js'
 import {
   currencySchema,
-  moneyAmountInputSchema,
   moneyAmountOutputSchema,
+  transactionAmountInputSchema,
   uuidV4Schema,
 } from '@/common/money.schema.js'
 import {
@@ -114,7 +114,7 @@ export const createPaymentRequestSchema = z
         description: 'Customer bill or invoice reference passed to the external payment gateway.',
         examples: ['INV-2026-12-88412'],
       }),
-    amount: moneyAmountInputSchema.meta({
+    amount: transactionAmountInputSchema.meta({
       description: 'Principal USD payment amount P with at most 2 decimal places (SR-3.5).',
       examples: ['145.75'],
     }),
