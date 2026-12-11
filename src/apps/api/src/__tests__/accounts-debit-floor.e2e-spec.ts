@@ -18,6 +18,10 @@ interface AccountSeed {
   readonly minBalanceFloor?: string
 }
 
+// Opens an account directly at a balance, without journal history. That breaks
+// the balance-to-journal reconciliation checked at COMMIT (ADR 0012), which is
+// fine here: these cases test the immediate debit trigger and always roll back.
+// The opening floor and reconciliation are covered by ledger-double-entry.
 async function openAccount(client: Client, seed: AccountSeed): Promise<string> {
   const accountId = randomUUID()
   await client.query(
@@ -267,20 +271,6 @@ describe('accounts debit-only overdraft and savings floor backstop (SR-2.2, SR-2
         [accountId],
       )
       expect((await readAccount(accountId)).balance).toBe('0.0000')
-    })
-  })
-
-  describe('account opening', () => {
-    it('rejects opening a Current account beyond its overdraft limit', async () => {
-      await expect(
-        openAccount(client, { type: 'CURRENT', balance: '-500.0100', overdraftLimit: '500.0000' }),
-      ).rejects.toMatchObject(FLOOR_VIOLATION)
-    })
-
-    it('rejects opening a Savings account below B_min', async () => {
-      await expect(
-        openAccount(client, { type: 'SAVINGS', balance: '99.9900' }),
-      ).rejects.toMatchObject(FLOOR_VIOLATION)
     })
   })
 

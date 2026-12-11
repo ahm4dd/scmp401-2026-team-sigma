@@ -5,15 +5,19 @@
 -- Precedence & Sources:
 --   - SRS v2.1 (UR-1..9, DR-1..4, SR-1.1..4.4)
 --   - ADRs 0003 (Roles & Schema Isolation), 0004 (Idempotency),
---     0005 (Outbox & Audit Hash Chain), 0006 (Money Precision), 0007 (Locking)
+--     0005 (Outbox & Audit Hash Chain), 0006 (Money Precision),
+--     0007 (Locking), 0012 (Double-Entry Ledger & GL Accounts)
 --   - Frozen Contract: docs/ui-ux/api_contract.md §6
 --   - Physical ERD: docs/database/erd-physical.drawio
---   - Drizzle Migrations: src/packages/database/drizzle/0000..0003
+--   - Drizzle Migrations: src/packages/database/drizzle/0000..0005
 --
 -- Design Properties:
 --   - Repeatable execution against an existing database (no CREATE DATABASE).
 --   - Zero business tables in public schema.
---   - Zero cross-schema physical FOREIGN KEY constraints (logical UUID REFs).
+--   - No cross-context physical FOREIGN KEYs (logical UUID REFs). The only
+--     cross-schema FKs join ledger_schema to accounts_schema, both owned by
+--     the accounts context (ADR 0012).
+--   - Double entry (DR-2) and balance = journal sum are enforced at COMMIT.
 --   - All monetary amounts are numeric(19,4); rates/PD/LGD are numeric(6,4).
 --   - Append-only enforcement on journal_entries, audit_logs, and login_logs.
 --   - Column-level UPDATE grants for sigma_app plus immutable-column triggers
@@ -118,6 +122,14 @@ BEGIN
     WHERE n.nspname = 'ledger_schema' AND t.typname = 'journal_entry_side_enum'
   ) THEN
     CREATE TYPE "ledger_schema"."journal_entry_side_enum" AS ENUM ('DEBIT', 'CREDIT');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_type t
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'ledger_schema' AND t.typname = 'gl_account_class_enum'
+  ) THEN
+    CREATE TYPE "ledger_schema"."gl_account_class_enum" AS ENUM ('ASSET', 'LIABILITY', 'INCOME', 'EXPENSE');
   END IF;
 
   IF NOT EXISTS (
@@ -354,7 +366,7 @@ CREATE INDEX IF NOT EXISTS "idx_accounts_user_id"
   ON "accounts_schema"."accounts" USING btree ("user_id");
 
 -- Retired static floor CHECKs (#67): re-running this file on an older database
--- converges it on the debit-only trigger in section 8b.
+-- converges it on the debit-only trigger in section 8.
 ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT IF EXISTS "chk_accounts_balance_within_overdraft";
 ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT IF EXISTS "chk_accounts_savings_balance_floor";
 
@@ -430,10 +442,20 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."ledger_transactions" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "settled_at" timestamp with time zone,
   CONSTRAINT "ledger_transactions_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants" ("merchant_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "ledger_transactions_source_account_id_accounts_account_id_fk" FOREIGN KEY ("source_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "fk_ledger_tx_destination_account" FOREIGN KEY ("destination_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_ledger_transactions_amount_positive" CHECK ("amount" > 0),
   CONSTRAINT "chk_ledger_transactions_fee_non_negative" CHECK ("fee_amount" >= 0),
   CONSTRAINT "chk_ledger_transactions_currency_usd" CHECK ("currency" = 'USD'),
-  CONSTRAINT "chk_ledger_transactions_distinct_accounts" CHECK ("source_account_id" IS NULL OR "destination_account_id" IS NULL OR "source_account_id" <> "destination_account_id")
+  CONSTRAINT "chk_ledger_transactions_distinct_accounts" CHECK ("source_account_id" IS NULL OR "destination_account_id" IS NULL OR "source_account_id" <> "destination_account_id"),
+  -- Customer accounts a type touches (api_contract.md §6.5); GL legs live in journal_entries.
+  CONSTRAINT "chk_ledger_transactions_shape_by_type" CHECK (
+    ("transaction_type" IN ('DEPOSIT', 'INTEREST') AND "source_account_id" IS NULL AND "destination_account_id" IS NOT NULL AND "merchant_id" IS NULL)
+    OR ("transaction_type" = 'WITHDRAWAL' AND "source_account_id" IS NOT NULL AND "destination_account_id" IS NULL AND "merchant_id" IS NULL)
+    OR ("transaction_type" = 'TRANSFER' AND "source_account_id" IS NOT NULL AND "destination_account_id" IS NOT NULL AND "merchant_id" IS NULL)
+    OR ("transaction_type" = 'PAYMENT' AND "source_account_id" IS NOT NULL AND "destination_account_id" IS NULL AND "merchant_id" IS NOT NULL)
+  ),
+  CONSTRAINT "chk_ledger_transactions_pending_only_payment" CHECK ("status" <> 'PENDING_SETTLEMENT' OR "transaction_type" = 'PAYMENT')
 );
 
 CREATE INDEX IF NOT EXISTS "idx_ledger_tx_source_type_created"
@@ -446,16 +468,46 @@ CREATE INDEX IF NOT EXISTS "idx_ledger_tx_aml_flagged"
   ON "ledger_schema"."ledger_transactions" USING btree ("created_at" DESC)
   WHERE ("aml_flagged" = true);
 
+-- Internal chart of accounts (ADR 0012): the other leg of every posting that is
+-- not customer-to-customer. Reference data only; no stored balance.
+CREATE TABLE IF NOT EXISTS "ledger_schema"."gl_accounts" (
+  "gl_account_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "gl_code" varchar(32) NOT NULL,
+  "name" varchar(120) NOT NULL,
+  "gl_class" "ledger_schema"."gl_account_class_enum" NOT NULL,
+  "currency" char(3) DEFAULT 'USD' NOT NULL,
+  "is_active" boolean DEFAULT true NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "uq_gl_accounts_gl_code" UNIQUE ("gl_code"),
+  CONSTRAINT "chk_gl_accounts_gl_code_format" CHECK ("gl_code" ~ '^[A-Z][A-Z0-9_]*$'),
+  CONSTRAINT "chk_gl_accounts_currency_usd" CHECK ("currency" = 'USD')
+);
+
+INSERT INTO "ledger_schema"."gl_accounts" ("gl_account_id", "gl_code", "name", "gl_class")
+VALUES
+  ('0a000000-0000-4000-8000-000000000001', 'CASH_CLEARING', 'Cash and external funds clearing', 'ASSET'),
+  ('0a000000-0000-4000-8000-000000000002', 'MERCHANT_SETTLEMENT', 'Payments owed to merchants via the gateway', 'LIABILITY'),
+  ('0a000000-0000-4000-8000-000000000003', 'FEE_INCOME', 'Payment fee income', 'INCOME'),
+  ('0a000000-0000-4000-8000-000000000004', 'INTEREST_EXPENSE', 'Savings interest expense', 'EXPENSE')
+ON CONFLICT ("gl_account_id") DO NOTHING;
+
+-- One leg names exactly one account: a customer account (credit raises its
+-- balance, debit lowers it) or an internal GL account (no balance_after).
 CREATE TABLE IF NOT EXISTS "ledger_schema"."journal_entries" (
   "journal_entry_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "transaction_id" uuid NOT NULL,
-  "account_id" uuid NOT NULL,
+  "account_id" uuid,
   "side" "ledger_schema"."journal_entry_side_enum" NOT NULL,
   "amount" numeric(19, 4) NOT NULL,
-  "balance_after" numeric(19, 4) NOT NULL,
+  "balance_after" numeric(19, 4),
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "gl_account_id" uuid,
   CONSTRAINT "journal_entries_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
-  CONSTRAINT "chk_journal_entries_amount_positive" CHECK ("amount" > 0)
+  CONSTRAINT "journal_entries_account_id_accounts_account_id_fk" FOREIGN KEY ("account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "journal_entries_gl_account_id_gl_accounts_gl_account_id_fk" FOREIGN KEY ("gl_account_id") REFERENCES "ledger_schema"."gl_accounts" ("gl_account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "chk_journal_entries_amount_positive" CHECK ("amount" > 0),
+  CONSTRAINT "chk_journal_entries_exactly_one_account" CHECK (num_nonnulls("account_id", "gl_account_id") = 1),
+  CONSTRAINT "chk_journal_entries_balance_after_customer_only" CHECK (("account_id" IS NULL) = ("balance_after" IS NULL))
 );
 
 CREATE INDEX IF NOT EXISTS "idx_journal_entries_transaction_id"
@@ -463,6 +515,10 @@ CREATE INDEX IF NOT EXISTS "idx_journal_entries_transaction_id"
 
 CREATE INDEX IF NOT EXISTS "idx_journal_entries_account_created"
   ON "ledger_schema"."journal_entries" USING btree ("account_id", "created_at" DESC, "journal_entry_id" DESC);
+
+CREATE INDEX IF NOT EXISTS "idx_journal_entries_gl_account_created"
+  ON "ledger_schema"."journal_entries" USING btree ("gl_account_id", "created_at" DESC)
+  WHERE ("gl_account_id" IS NOT NULL);
 
 CREATE TABLE IF NOT EXISTS "ledger_schema"."payment_holds" (
   "payment_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -479,6 +535,7 @@ CREATE TABLE IF NOT EXISTS "ledger_schema"."payment_holds" (
   CONSTRAINT "uq_payment_holds_transaction_id" UNIQUE ("transaction_id"),
   CONSTRAINT "payment_holds_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions" ("transaction_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "payment_holds_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants" ("merchant_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
+  CONSTRAINT "payment_holds_source_account_id_accounts_account_id_fk" FOREIGN KEY ("source_account_id") REFERENCES "accounts_schema"."accounts" ("account_id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "chk_payment_holds_amount_positive" CHECK ("amount" > 0),
   CONSTRAINT "chk_payment_holds_fee_non_negative" CHECK ("fee_amount" >= 0)
 );
@@ -563,55 +620,107 @@ CREATE INDEX IF NOT EXISTS "idx_login_logs_email_occurred"
   ON "audit_schema"."login_logs" USING btree ("email_attempted", "occurred_at" DESC);
 
 -- -----------------------------------------------------------------------------
--- 8. Deferred Double-Entry Zero-Sum Constraint Trigger (DR-2)
+-- 8. Ledger Integrity: Debit Floor, Opening Floor, Reconciliation, Double Entry
+--    (DR-2, SR-2.2, SR-2.3, SR-2.4, SR-3.5, ADR 0007, ADR 0012)
+--    Sign convention: customer balance = Σ credits − Σ debits.
+--    SQLSTATE 23514 constraint -> ERR_* mapping for the accounts infrastructure:
+--      trg_accounts_debit_within_floor       -> 422 ERR_INSUFFICIENT_FUNDS
+--      trg_accounts_opening_floor            -> 422 ERR_MIN_BALANCE_FLOOR
+--      trg_ledger_transactions_double_entry  -> 500 ERR_TX_ROLLBACK
+--      trg_accounts_balance_matches_journal  -> 500 ERR_TX_ROLLBACK
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"()
+-- 8a. Effective balance floor of a customer account (SR-2.2, SR-2.3).
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_account_floor"(
+  p_account_type "accounts_schema"."account_type_enum",
+  p_status "accounts_schema"."account_status_enum",
+  p_overdraft_limit numeric,
+  p_min_balance_floor numeric
+)
+RETURNS numeric
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_account_type = 'SAVINGS' AND p_status <> 'CLOSED' THEN p_min_balance_floor
+    ELSE -p_overdraft_limit
+  END;
+$$;
+
+-- 8b. Debit backstop (#67), now UPDATE-only: opening balances come from journal
+--     postings in the opening transaction and are checked at COMMIT (section 8c).
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW."balance" >= OLD."balance"
+    OR NEW."balance" >= "accounts_schema"."fn_account_floor"(
+      NEW."account_type", NEW."status", NEW."overdraft_limit", NEW."min_balance_floor"
+    ) THEN
+    RETURN NEW;
+  END IF;
+
+  -- Forced post: settlement of a hold authorized earlier (SR-3.5, ADR 0007).
+  IF EXISTS (
+    SELECT 1
+    FROM "ledger_schema"."payment_holds" ph
+    WHERE ph."source_account_id" = NEW."account_id"
+      AND ph."status" = 'PENDING_SETTLEMENT'
+      AND ph."amount" + ph."fee_amount" = OLD."balance" - NEW."balance"
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Debit floor violated on account %', NEW."account_id"
+    USING
+      ERRCODE = 'check_violation',
+      CONSTRAINT = 'trg_accounts_debit_within_floor',
+      SCHEMA = 'accounts_schema',
+      TABLE = 'accounts';
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_accounts_debit_within_floor" ON "accounts_schema"."accounts";
+CREATE TRIGGER "trg_accounts_debit_within_floor"
+BEFORE UPDATE OF "balance" ON "accounts_schema"."accounts"
+FOR EACH ROW
+EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"();
+
+-- 8c. Opening floor at COMMIT: an account opened in this transaction must end
+--     the transaction at or above its floor (UC-02 4a: Savings opening >= B_min).
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_opening_floor"()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE
-  v_tx_type "ledger_schema"."transaction_type_enum";
-  v_debit_sum numeric(19, 4);
-  v_credit_sum numeric(19, 4);
+  v_account record;
 BEGIN
-  SELECT lt."transaction_type"
-  INTO v_tx_type
-  FROM "ledger_schema"."ledger_transactions" lt
-  WHERE lt."transaction_id" = NEW."transaction_id";
+  SELECT a."balance", a."account_type", a."status", a."overdraft_limit", a."min_balance_floor"
+  INTO v_account
+  FROM "accounts_schema"."accounts" a
+  WHERE a."account_id" = NEW."account_id";
 
-  IF v_tx_type IN ('TRANSFER', 'PAYMENT') THEN
-    SELECT
-      COALESCE(SUM(je."amount") FILTER (WHERE je."side" = 'DEBIT'), 0.0000),
-      COALESCE(SUM(je."amount") FILTER (WHERE je."side" = 'CREDIT'), 0.0000)
-    INTO v_debit_sum, v_credit_sum
-    FROM "ledger_schema"."journal_entries" je
-    WHERE je."transaction_id" = NEW."transaction_id";
-
-    IF v_debit_sum <= 0 OR v_credit_sum <= 0 OR v_debit_sum <> v_credit_sum THEN
-      RAISE EXCEPTION
-        'DR-2 double-entry conservation violated for transaction %: debits=%, credits=%',
-        NEW."transaction_id",
-        v_debit_sum,
-        v_credit_sum
-        USING ERRCODE = 'check_violation';
-    END IF;
+  IF FOUND AND v_account."balance" < "accounts_schema"."fn_account_floor"(
+    v_account."account_type", v_account."status", v_account."overdraft_limit", v_account."min_balance_floor"
+  ) THEN
+    RAISE EXCEPTION 'Opening balance below floor on account %', NEW."account_id"
+      USING
+        ERRCODE = 'check_violation',
+        CONSTRAINT = 'trg_accounts_opening_floor',
+        SCHEMA = 'accounts_schema',
+        TABLE = 'accounts';
   END IF;
 
   RETURN NULL;
 END;
 $$;
-
-DROP TRIGGER IF EXISTS "trg_journal_entries_zero_sum" ON "ledger_schema"."journal_entries";
-
-CREATE CONSTRAINT TRIGGER "trg_journal_entries_zero_sum"
-AFTER INSERT ON "ledger_schema"."journal_entries"
+DROP TRIGGER IF EXISTS "trg_accounts_opening_floor" ON "accounts_schema"."accounts";
+CREATE CONSTRAINT TRIGGER "trg_accounts_opening_floor"
+AFTER INSERT ON "accounts_schema"."accounts"
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
-EXECUTE FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"();
+EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_opening_floor"();
 
--- -----------------------------------------------------------------------------
--- 8b. Immutable-Column Triggers (ADR 0003, #74)
--- -----------------------------------------------------------------------------
+-- 8d. Immutable-Column Triggers (ADR 0003, #74)
 -- Defence in depth behind the column-level grants: reject changes to financial
 -- and ownership columns for every role, owner included. Corrections are new
 -- compensating rows. The accounts context owns accounts_schema and
@@ -706,60 +815,181 @@ EXECUTE FUNCTION "audit_schema"."fn_reject_immutable_column_update"(
   'payload', 'created_at'
 );
 
--- -----------------------------------------------------------------------------
--- 8c. Debit-Only Overdraft & Savings Floor Backstop (SR-2.2, SR-2.3, SR-2.4,
---     ADR 0007). Limits gate debits only: lowering L_max on an overdrawn
---     account succeeds and blocks further debits. 23514 with constraint
---     'trg_accounts_debit_within_floor' maps to 422 ERR_INSUFFICIENT_FUNDS.
--- -----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"()
-RETURNS trigger
+-- 8e. Reconciliation: a customer balance always equals its journal sum.
+CREATE OR REPLACE FUNCTION "ledger_schema"."fn_assert_account_reconciled"(p_account_id uuid)
+RETURNS void
 LANGUAGE plpgsql
 AS $$
 DECLARE
-  v_floor numeric(19, 4);
+  v_balance numeric(19, 4);
+  v_journal_balance numeric;
 BEGIN
-  IF NEW."account_type" = 'SAVINGS' AND NEW."status" <> 'CLOSED' THEN
-    v_floor := NEW."min_balance_floor";
-  ELSE
-    v_floor := -NEW."overdraft_limit";
+  SELECT a."balance"
+  INTO v_balance
+  FROM "accounts_schema"."accounts" a
+  WHERE a."account_id" = p_account_id;
+
+  IF NOT FOUND THEN
+    RETURN;
   END IF;
 
-  IF NEW."balance" >= v_floor THEN
-    RETURN NEW;
+  SELECT COALESCE(SUM(CASE WHEN je."side" = 'CREDIT' THEN je."amount" ELSE -je."amount" END), 0)
+  INTO v_journal_balance
+  FROM "ledger_schema"."journal_entries" je
+  WHERE je."account_id" = p_account_id;
+
+  IF v_balance <> v_journal_balance THEN
+    RAISE EXCEPTION 'Balance of account % does not equal its journal sum', p_account_id
+      USING
+        ERRCODE = 'check_violation',
+        CONSTRAINT = 'trg_accounts_balance_matches_journal',
+        SCHEMA = 'accounts_schema',
+        TABLE = 'accounts';
   END IF;
-
-  IF TG_OP = 'UPDATE' THEN
-    IF NEW."balance" >= OLD."balance" THEN
-      RETURN NEW;
-    END IF;
-
-    IF EXISTS (
-      SELECT 1
-      FROM "ledger_schema"."payment_holds" ph
-      WHERE ph."source_account_id" = NEW."account_id"
-        AND ph."status" = 'PENDING_SETTLEMENT'
-        AND ph."amount" + ph."fee_amount" = OLD."balance" - NEW."balance"
-    ) THEN
-      RETURN NEW;
-    END IF;
-  END IF;
-
-  RAISE EXCEPTION 'Debit floor violated on account %', NEW."account_id"
-    USING
-      ERRCODE = 'check_violation',
-      CONSTRAINT = 'trg_accounts_debit_within_floor',
-      SCHEMA = 'accounts_schema',
-      TABLE = 'accounts';
 END;
 $$;
-
-DROP TRIGGER IF EXISTS "trg_accounts_debit_within_floor" ON "accounts_schema"."accounts";
-
-CREATE TRIGGER "trg_accounts_debit_within_floor"
-BEFORE INSERT OR UPDATE OF "balance" ON "accounts_schema"."accounts"
+CREATE OR REPLACE FUNCTION "accounts_schema"."fn_enforce_account_reconciled"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM "ledger_schema"."fn_assert_account_reconciled"(NEW."account_id");
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_accounts_balance_matches_journal" ON "accounts_schema"."accounts";
+CREATE CONSTRAINT TRIGGER "trg_accounts_balance_matches_journal"
+AFTER INSERT OR UPDATE OF "balance" ON "accounts_schema"."accounts"
+DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW
-EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"();
+EXECUTE FUNCTION "accounts_schema"."fn_enforce_account_reconciled"();
+
+-- 8e. Double entry per ledger transaction, checked at COMMIT (DR-2).
+--     PENDING_SETTLEMENT / FAILED: no legs (a hold is a memo; a failure moves no money).
+--     COMPLETED / REVERSED:
+--       - at least two legs;
+--       - Σ debits = Σ credits = amount + fee_amount;
+--       - customer DEBIT legs only on source_account_id, totalling amount + fee_amount;
+--       - customer CREDIT legs only on destination_account_id, totalling amount;
+--       - no account (customer or GL) on both sides;
+--       - every customer account on the transaction reconciles with its journal sum.
+CREATE OR REPLACE FUNCTION "ledger_schema"."fn_assert_double_entry"(p_transaction_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_tx record;
+  v_total numeric(19, 4);
+  v_leg_count integer;
+  v_debits numeric;
+  v_credits numeric;
+  v_source_debits numeric;
+  v_destination_credits numeric;
+  v_misplaced_legs integer;
+  v_problem text;
+BEGIN
+  SELECT lt."status", lt."amount", lt."fee_amount", lt."source_account_id", lt."destination_account_id"
+  INTO v_tx
+  FROM "ledger_schema"."ledger_transactions" lt
+  WHERE lt."transaction_id" = p_transaction_id;
+
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  SELECT
+    COUNT(*),
+    COALESCE(SUM(je."amount") FILTER (WHERE je."side" = 'DEBIT'), 0),
+    COALESCE(SUM(je."amount") FILTER (WHERE je."side" = 'CREDIT'), 0),
+    COALESCE(SUM(je."amount") FILTER (
+      WHERE je."side" = 'DEBIT' AND je."account_id" = v_tx."source_account_id"
+    ), 0),
+    COALESCE(SUM(je."amount") FILTER (
+      WHERE je."side" = 'CREDIT' AND je."account_id" = v_tx."destination_account_id"
+    ), 0),
+    COUNT(*) FILTER (
+      WHERE je."account_id" IS NOT NULL
+        AND (
+          (je."side" = 'DEBIT' AND je."account_id" IS DISTINCT FROM v_tx."source_account_id")
+          OR (je."side" = 'CREDIT' AND je."account_id" IS DISTINCT FROM v_tx."destination_account_id")
+        )
+    )
+  INTO v_leg_count, v_debits, v_credits, v_source_debits, v_destination_credits, v_misplaced_legs
+  FROM "ledger_schema"."journal_entries" je
+  WHERE je."transaction_id" = p_transaction_id;
+
+  v_total := v_tx."amount" + v_tx."fee_amount";
+
+  IF v_tx."status" IN ('PENDING_SETTLEMENT', 'FAILED') THEN
+    IF v_leg_count > 0 THEN
+      v_problem := format('a %s transaction must not post journal legs', v_tx."status");
+    END IF;
+  ELSIF v_leg_count < 2 THEN
+    v_problem := format('%s journal leg(s); at least two are required', v_leg_count);
+  ELSIF v_debits <> v_total OR v_credits <> v_total THEN
+    v_problem := format('debits=%s credits=%s, expected %s each', v_debits, v_credits, v_total);
+  ELSIF v_misplaced_legs > 0 THEN
+    v_problem := 'a customer leg is not on the transaction''s source (debit) or destination (credit) account';
+  ELSIF v_tx."source_account_id" IS NOT NULL AND v_source_debits <> v_total THEN
+    v_problem := format('source debits=%s, expected %s', v_source_debits, v_total);
+  ELSIF v_tx."destination_account_id" IS NOT NULL AND v_destination_credits <> v_tx."amount" THEN
+    v_problem := format('destination credits=%s, expected %s', v_destination_credits, v_tx."amount");
+  ELSIF EXISTS (
+    SELECT 1
+    FROM "ledger_schema"."journal_entries" je
+    WHERE je."transaction_id" = p_transaction_id
+    GROUP BY je."account_id", je."gl_account_id"
+    HAVING COUNT(DISTINCT je."side") > 1
+  ) THEN
+    v_problem := 'an account is both debited and credited';
+  END IF;
+
+  IF v_problem IS NOT NULL THEN
+    RAISE EXCEPTION 'DR-2 double entry violated for ledger transaction %: %', p_transaction_id, v_problem
+      USING
+        ERRCODE = 'check_violation',
+        CONSTRAINT = 'trg_ledger_transactions_double_entry',
+        SCHEMA = 'ledger_schema',
+        TABLE = 'ledger_transactions';
+  END IF;
+
+  IF v_tx."source_account_id" IS NOT NULL THEN
+    PERFORM "ledger_schema"."fn_assert_account_reconciled"(v_tx."source_account_id");
+  END IF;
+  IF v_tx."destination_account_id" IS NOT NULL THEN
+    PERFORM "ledger_schema"."fn_assert_account_reconciled"(v_tx."destination_account_id");
+  END IF;
+END;
+$$;
+CREATE OR REPLACE FUNCTION "ledger_schema"."fn_enforce_double_entry"()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE'
+    OR (TG_OP = 'UPDATE' AND OLD."transaction_id" IS DISTINCT FROM NEW."transaction_id") THEN
+    PERFORM "ledger_schema"."fn_assert_double_entry"(OLD."transaction_id");
+  END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    PERFORM "ledger_schema"."fn_assert_double_entry"(NEW."transaction_id");
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS "trg_journal_entries_zero_sum" ON "ledger_schema"."journal_entries";
+DROP FUNCTION IF EXISTS "ledger_schema"."fn_enforce_double_entry_zero_sum"();
+DROP TRIGGER IF EXISTS "trg_journal_entries_double_entry" ON "ledger_schema"."journal_entries";
+CREATE CONSTRAINT TRIGGER "trg_journal_entries_double_entry"
+AFTER INSERT OR UPDATE OR DELETE ON "ledger_schema"."journal_entries"
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION "ledger_schema"."fn_enforce_double_entry"();
+DROP TRIGGER IF EXISTS "trg_ledger_transactions_double_entry" ON "ledger_schema"."ledger_transactions";
+CREATE CONSTRAINT TRIGGER "trg_ledger_transactions_double_entry"
+AFTER INSERT OR UPDATE ON "ledger_schema"."ledger_transactions"
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW
+EXECUTE FUNCTION "ledger_schema"."fn_enforce_double_entry"();
 
 -- -----------------------------------------------------------------------------
 -- 9. Read-Only Reporting Views (SR-4.2, SR-4.3, ADR 0003)
@@ -878,6 +1108,7 @@ ALTER TYPE "accounts_schema"."account_status_enum" OWNER TO sigma_migrator;
 ALTER TYPE "ledger_schema"."transaction_type_enum" OWNER TO sigma_migrator;
 ALTER TYPE "ledger_schema"."transaction_status_enum" OWNER TO sigma_migrator;
 ALTER TYPE "ledger_schema"."journal_entry_side_enum" OWNER TO sigma_migrator;
+ALTER TYPE "ledger_schema"."gl_account_class_enum" OWNER TO sigma_migrator;
 ALTER TYPE "audit_schema"."audit_outcome_enum" OWNER TO sigma_migrator;
 ALTER TYPE "audit_schema"."outbox_status_enum" OWNER TO sigma_migrator;
 
@@ -897,6 +1128,7 @@ ALTER TABLE "ledger_schema"."merchants" OWNER TO sigma_migrator;
 ALTER TABLE "ledger_schema"."ledger_transactions" OWNER TO sigma_migrator;
 ALTER TABLE "ledger_schema"."journal_entries" OWNER TO sigma_migrator;
 ALTER TABLE "ledger_schema"."payment_holds" OWNER TO sigma_migrator;
+ALTER TABLE "ledger_schema"."gl_accounts" OWNER TO sigma_migrator;
 ALTER TABLE "audit_schema"."outbox_events" OWNER TO sigma_migrator;
 ALTER TABLE "audit_schema"."audit_logs" OWNER TO sigma_migrator;
 ALTER TABLE "audit_schema"."login_logs" OWNER TO sigma_migrator;
@@ -904,10 +1136,15 @@ ALTER TABLE "audit_schema"."login_logs" OWNER TO sigma_migrator;
 ALTER VIEW "accounts_schema"."v_financial_summary" OWNER TO sigma_migrator;
 ALTER VIEW "audit_schema"."v_security_audit" OWNER TO sigma_migrator;
 ALTER VIEW "risk_schema"."v_risk_exposure" OWNER TO sigma_migrator;
-ALTER FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"() OWNER TO sigma_migrator;
 ALTER FUNCTION "ledger_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
 ALTER FUNCTION "audit_schema"."fn_reject_immutable_column_update"() OWNER TO sigma_migrator;
+ALTER FUNCTION "accounts_schema"."fn_account_floor"("accounts_schema"."account_type_enum", "accounts_schema"."account_status_enum", numeric, numeric) OWNER TO sigma_migrator;
 ALTER FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"() OWNER TO sigma_migrator;
+ALTER FUNCTION "accounts_schema"."fn_enforce_account_opening_floor"() OWNER TO sigma_migrator;
+ALTER FUNCTION "accounts_schema"."fn_enforce_account_reconciled"() OWNER TO sigma_migrator;
+ALTER FUNCTION "ledger_schema"."fn_assert_account_reconciled"(uuid) OWNER TO sigma_migrator;
+ALTER FUNCTION "ledger_schema"."fn_assert_double_entry"(uuid) OWNER TO sigma_migrator;
+ALTER FUNCTION "ledger_schema"."fn_enforce_double_entry"() OWNER TO sigma_migrator;
 
 REVOKE ALL ON SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" FROM PUBLIC;
@@ -916,8 +1153,15 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA "auth_schema", "risk_schema", "accounts_sc
 
 GRANT USAGE ON SCHEMA "auth_schema", "risk_schema", "accounts_schema", "ledger_schema", "audit_schema" TO sigma_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "audit_schema" TO sigma_app;
-GRANT EXECUTE ON FUNCTION "ledger_schema"."fn_enforce_double_entry_zero_sum"() TO sigma_app;
-GRANT EXECUTE ON FUNCTION "accounts_schema"."fn_enforce_account_debit_floor"() TO sigma_app;
+GRANT EXECUTE ON FUNCTION
+  "accounts_schema"."fn_account_floor"("accounts_schema"."account_type_enum", "accounts_schema"."account_status_enum", numeric, numeric),
+  "accounts_schema"."fn_enforce_account_debit_floor"(),
+  "accounts_schema"."fn_enforce_account_opening_floor"(),
+  "accounts_schema"."fn_enforce_account_reconciled"(),
+  "ledger_schema"."fn_assert_account_reconciled"(uuid),
+  "ledger_schema"."fn_assert_double_entry"(uuid),
+  "ledger_schema"."fn_enforce_double_entry"()
+TO sigma_app;
 
 GRANT SELECT, INSERT ON
   "auth_schema"."users",
@@ -1045,6 +1289,9 @@ GRANT UPDATE ("status", "gateway_reference", "settled_at")
 -- it hashes into the audit chain is immutable.
 GRANT UPDATE ("status", "retry_count", "next_retry_at", "processed_at")
   ON "audit_schema"."outbox_events" TO sigma_app;
+
+-- Reference data: the API reads the chart of accounts; only migrations change it.
+GRANT SELECT ON "ledger_schema"."gl_accounts" TO sigma_app;
 
 GRANT SELECT, INSERT ON
   "auth_schema"."password_history",

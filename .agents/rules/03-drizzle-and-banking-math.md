@@ -124,7 +124,7 @@ const [first] = await tx.select().from(accounts).where(eq(accounts.id, firstId))
 const [second] = await tx.select().from(accounts).where(eq(accounts.id, secondId)).for('update')
 ```
 
-Infrastructure maps SQLSTATE to domain errors: `55P03`, `40P01`, `40001` → `ERR_CONCURRENT_TX_CONFLICT`; `23505` on the idempotency key → replay path (ADR 0004); `23514` with constraint `trg_accounts_debit_within_floor` → `ERR_INSUFFICIENT_FUNDS`; anything else → `ERR_TX_ROLLBACK`.
+Infrastructure maps SQLSTATE to domain errors: `55P03`, `40P01`, `40001` → `ERR_CONCURRENT_TX_CONFLICT`; `23505` on the idempotency key → replay path (ADR 0004); `23514` with constraint `trg_accounts_debit_within_floor` → `ERR_INSUFFICIENT_FUNDS`; `23514` with constraint `trg_accounts_opening_floor` → `ERR_MIN_BALANCE_FLOOR`; `23514` with `trg_ledger_transactions_double_entry` or `trg_accounts_balance_matches_journal` and anything else → `ERR_TX_ROLLBACK` (ADR 0007, ADR 0012).
 
 Overdraft (`-L_max`) and Savings floor (`B_min`) limits gate **debits only** (SR-2.2, SR-3.1). Never add a static `CHECK` on `balance`: lowering `L_max` on an overdrawn account (SR-2.4) MUST succeed. The aggregate enforces the limit; the trigger `trg_accounts_debit_within_floor` is the database backstop. A payment settlement debits the balance before it marks its hold `COMPLETED` (ADR 0007).
 
@@ -132,7 +132,8 @@ Payments: commit the `PENDING_SETTLEMENT` hold → call the gateway outside any 
 
 ## Double-Entry & Outbox
 
-- Every transfer/payment writes one `DEBIT` and one `CREDIT` journal row; `Σ debits = Σ credits` per ledger transaction, asserted in a test.
+- Every completed or reversed ledger transaction (`DEPOSIT`, `WITHDRAWAL`, `TRANSFER`, `PAYMENT`, `INTEREST`) writes balanced `DEBIT` and `CREDIT` journal rows (`Σ debits = Σ credits = amount + fee_amount`, no account on both sides), using `ledger_schema.gl_accounts` (`CASH_CLEARING`, `MERCHANT_SETTLEMENT`, `FEE_INCOME`, `INTEREST_EXPENSE`) for non-customer legs (ADR 0012). `PENDING_SETTLEMENT` and `FAILED` transactions post zero legs.
+- Customer accounts follow the bank-liability sign convention (`accounts.balance = Σ credits − Σ debits`). Commit-time `DEFERRABLE INITIALLY DEFERRED` constraint triggers (`trg_ledger_transactions_double_entry`, `trg_journal_entries_double_entry`, `trg_accounts_balance_matches_journal`, `trg_accounts_opening_floor`) enforce conservation, reconciliation, and opening floors at `COMMIT`. New accounts open at `0.0000` and post their opening `DEPOSIT` in the same transaction.
 - A failed transaction writes no balance change, no journal row, no idempotency row, and no outbox event.
 - The outbox worker polls with `FOR UPDATE SKIP LOCKED`, serializes audit appends with `pg_advisory_xact_lock`, and is idempotent on `event_id` (ADR 0005).
 

@@ -20,19 +20,20 @@ An ADR never changes a requirement. If a decision would require an SRS change, s
 
 ## Index
 
-| ADR                                                     | Title                                                   | Status   |
-| :------------------------------------------------------ | :------------------------------------------------------ | :------- |
-| [0001](./0001-record-architecture-decisions.md)         | Record architecture decisions                           | Accepted |
-| [0002](./0002-error-model-and-error-codes.md)           | Error model: `DomainError`, `ProblemException`, catalog | Proposed |
-| [0003](./0003-database-roles-and-schema-isolation.md)   | Database roles and schema-isolation enforcement         | Proposed |
-| [0004](./0004-idempotency-processing.md)                | Idempotency processing for financial mutations          | Proposed |
-| [0005](./0005-outbox-worker-and-audit-hash-chain.md)    | Outbox worker and audit hash chain                      | Proposed |
-| [0006](./0006-money-arithmetic.md)                      | Money arithmetic and the `Money` value object           | Proposed |
-| [0007](./0007-concurrency-control-for-ledger-writes.md) | Concurrency control for ledger writes                   | Proposed |
-| [0008](./0008-runtime-and-dependency-baseline.md)       | Runtime and dependency version baseline                 | Proposed |
-| [0009](./0009-zod-contracts-and-openapi.md)             | Zod contracts, Standard Schema validation, and OpenAPI  | Proposed |
-| [0010](./0010-tool-neutral-agent-instructions.md)       | Tool-neutral agent instructions                         | Proposed |
-| [0011](./0011-issue-lifecycle-and-board-automation.md)  | Issue lifecycle and board automation                    | Proposed |
+| ADR                                                     | Title                                                    | Status   |
+| :------------------------------------------------------ | :------------------------------------------------------- | :------- |
+| [0001](./0001-record-architecture-decisions.md)         | Record architecture decisions                            | Accepted |
+| [0002](./0002-error-model-and-error-codes.md)           | Error model: `DomainError`, `ProblemException`, catalog  | Proposed |
+| [0003](./0003-database-roles-and-schema-isolation.md)   | Database roles and schema-isolation enforcement          | Proposed |
+| [0004](./0004-idempotency-processing.md)                | Idempotency processing for financial mutations           | Proposed |
+| [0005](./0005-outbox-worker-and-audit-hash-chain.md)    | Outbox worker and audit hash chain                       | Proposed |
+| [0006](./0006-money-arithmetic.md)                      | Money arithmetic and the `Money` value object            | Proposed |
+| [0007](./0007-concurrency-control-for-ledger-writes.md) | Concurrency control for ledger writes                    | Proposed |
+| [0008](./0008-runtime-and-dependency-baseline.md)       | Runtime and dependency version baseline                  | Proposed |
+| [0009](./0009-zod-contracts-and-openapi.md)             | Zod contracts, Standard Schema validation, and OpenAPI   | Proposed |
+| [0010](./0010-tool-neutral-agent-instructions.md)       | Tool-neutral agent instructions                          | Proposed |
+| [0011](./0011-issue-lifecycle-and-board-automation.md)  | Issue lifecycle and board automation                     | Proposed |
+| [0012](./0012-double-entry-ledger-and-gl-accounts.md)   | Double-entry ledger enforcement and internal GL accounts | Proposed |
 
 ## Statuses
 

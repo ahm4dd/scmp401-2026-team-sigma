@@ -24,3 +24,14 @@ export const journalEntrySideEnum = ledgerSchema.enum('journal_entry_side_enum',
   'DEBIT',
   'CREDIT',
 ])
+
+/**
+ * Class of an internal (general-ledger) account. Customer CURRENT/SAVINGS
+ * accounts are bank liabilities and live in accounts_schema (ADR 0012).
+ */
+export const glAccountClassEnum = ledgerSchema.enum('gl_account_class_enum', [
+  'ASSET',
+  'LIABILITY',
+  'INCOME',
+  'EXPENSE',
+])

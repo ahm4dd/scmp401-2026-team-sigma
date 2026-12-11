@@ -38,6 +38,9 @@ try {
   console.log(
     '  - Merchants      : UTIL-POWER-01 ($0.0000), TELECOM-FIBER-01 ($1.5000), UTIL-WATER-01 ($0.0000)',
   )
+  console.log(
+    '  - Opening balances posted as DEPOSIT journal pairs against CASH_CLEARING (balance = journal sum).',
+  )
 } finally {
   await client.end()
 }

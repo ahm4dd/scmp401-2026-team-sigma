@@ -1,6 +1,18 @@
 import { desc, sql } from 'drizzle-orm'
-import { boolean, char, check, index, numeric, timestamp, uuid, varchar } from 'drizzle-orm/pg-core'
+import {
+  boolean,
+  char,
+  check,
+  foreignKey,
+  index,
+  numeric,
+  timestamp,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core'
 
+// oxlint-disable-next-line import/no-relative-parent-imports -- Drizzle Kit requires relative paths across schemas (Rule 03, ADR 0012)
+import { accounts } from '../accounts/accounts.js'
 import { merchants } from './merchants.js'
 import { ledgerSchema, transactionStatusEnum, transactionTypeEnum } from './schema.js'
 
@@ -8,8 +20,11 @@ export const ledgerTransactions = ledgerSchema.table(
   'ledger_transactions',
   {
     transactionId: uuid('transaction_id').primaryKey().defaultRandom(),
-    // Logical cross-schema references to accounts_schema.accounts(account_id) (ADR 0003)
-    sourceAccountId: uuid('source_account_id'),
+    // Customer accounts only; internal GL legs appear in journal_entries (ADR 0012).
+    // accounts_schema and ledger_schema share one owning context, so these are physical FKs.
+    sourceAccountId: uuid('source_account_id').references(() => accounts.accountId, {
+      onDelete: 'restrict',
+    }),
     destinationAccountId: uuid('destination_account_id'),
     merchantId: uuid('merchant_id').references(() => merchants.merchantId, {
       onDelete: 'restrict',
@@ -26,12 +41,32 @@ export const ledgerTransactions = ledgerSchema.table(
     settledAt: timestamp('settled_at', { withTimezone: true }),
   },
   (table) => [
+    // Explicit name <= 63 bytes to avoid PostgreSQL identifier truncation.
+    foreignKey({
+      name: 'fk_ledger_tx_destination_account',
+      columns: [table.destinationAccountId],
+      foreignColumns: [accounts.accountId],
+    }).onDelete('restrict'),
     check('chk_ledger_transactions_amount_positive', sql`${table.amount} > 0`),
     check('chk_ledger_transactions_fee_non_negative', sql`${table.feeAmount} >= 0`),
     check('chk_ledger_transactions_currency_usd', sql`${table.currency} = 'USD'`),
     check(
       'chk_ledger_transactions_distinct_accounts',
       sql`${table.sourceAccountId} IS NULL OR ${table.destinationAccountId} IS NULL OR ${table.sourceAccountId} <> ${table.destinationAccountId}`,
+    ),
+    // Which customer accounts a type touches (api_contract.md §6.5): money enters
+    // on DEPOSIT/INTEREST, leaves on WITHDRAWAL/PAYMENT, moves on TRANSFER.
+    check(
+      'chk_ledger_transactions_shape_by_type',
+      sql`(${table.transactionType} IN ('DEPOSIT', 'INTEREST') AND ${table.sourceAccountId} IS NULL AND ${table.destinationAccountId} IS NOT NULL AND ${table.merchantId} IS NULL)
+        OR (${table.transactionType} = 'WITHDRAWAL' AND ${table.sourceAccountId} IS NOT NULL AND ${table.destinationAccountId} IS NULL AND ${table.merchantId} IS NULL)
+        OR (${table.transactionType} = 'TRANSFER' AND ${table.sourceAccountId} IS NOT NULL AND ${table.destinationAccountId} IS NOT NULL AND ${table.merchantId} IS NULL)
+        OR (${table.transactionType} = 'PAYMENT' AND ${table.sourceAccountId} IS NOT NULL AND ${table.destinationAccountId} IS NULL AND ${table.merchantId} IS NOT NULL)`,
+    ),
+    // Only a payment has a PENDING_SETTLEMENT hold phase (SR-3.5).
+    check(
+      'chk_ledger_transactions_pending_only_payment',
+      sql`${table.status} <> 'PENDING_SETTLEMENT' OR ${table.transactionType} = 'PAYMENT'`,
     ),
     index('idx_ledger_tx_source_type_created').on(
       table.sourceAccountId,

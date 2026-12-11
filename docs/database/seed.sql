@@ -8,6 +8,8 @@
 --   3. Admin Auditor   (ADMIN_AUDITOR)
 --   4. Bank Staff      (BANK_STAFF)
 --   + 3 active registered billers/merchants in ledger_schema.merchants
+--   + Opening balances posted as DEPOSIT ledger transactions (DEBIT CASH_CLEARING /
+--     CREDIT customer) so balance = Σ credits − Σ debits from day one (DR-2, ADR 0012)
 --
 -- Security Notes:
 --   - All passwords are stored strictly as BCrypt cost-12 hashes (never plaintext).
@@ -355,6 +357,7 @@ ON CONFLICT ("account_id", "billing_cycle") DO NOTHING;
 
 -- -----------------------------------------------------------------------------
 -- 3. accounts_schema: Alice Current Account & Bob Savings Account
+--    Accounts open at 0.0000; section 4b posts their opening deposits.
 -- -----------------------------------------------------------------------------
 INSERT INTO "accounts_schema"."accounts" (
   "account_id",
@@ -377,7 +380,7 @@ VALUES
     'CURRENT',
     'ACTIVE',
     'USD',
-    1250.0000,
+    0.0000,
     500.0000,
     0.0000,
     0.0000,
@@ -390,7 +393,7 @@ VALUES
     'SAVINGS',
     'ACTIVE',
     'USD',
-    500.0000,
+    0.0000,
     0.0000,
     100.0000,
     0.0250,
@@ -463,6 +466,133 @@ VALUES
     true
   )
 ON CONFLICT ("merchant_id") DO NOTHING;
+
+-- -----------------------------------------------------------------------------
+-- 4b. ledger_schema: Opening-Balance Deposits (DR-2, ADR 0012)
+--     Each opening balance is a COMPLETED DEPOSIT: DEBIT CASH_CLEARING (internal
+--     asset) / CREDIT the customer account (bank liability). A deposit is posted
+--     only when its fixed transaction_id is new, so re-running never credits
+--     twice. The balance is then set to the account's journal sum, which also
+--     repairs databases seeded before journal history existed.
+--     The opening deposits are covered by the genesis system.seeded audit event
+--     in section 5; the seed writes no per-deposit outbox event.
+-- -----------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_opening record;
+  v_cash_clearing uuid;
+  v_journal_balance numeric(19, 4);
+BEGIN
+  SELECT "gl_account_id"
+  INTO STRICT v_cash_clearing
+  FROM "ledger_schema"."gl_accounts"
+  WHERE "gl_code" = 'CASH_CLEARING';
+
+  FOR v_opening IN
+    SELECT *
+    FROM (
+      VALUES
+        (
+          '550e8400-d000-41d4-a716-446655440000'::uuid,
+          '550e8400-e29b-41d4-a716-446655440000'::uuid,
+          1250.0000::numeric(19, 4),
+          '550e8400-d001-41d4-a716-446655440000'::uuid,
+          '550e8400-d002-41d4-a716-446655440000'::uuid
+        ),
+        (
+          '660e8400-d000-41d4-a716-446655440001'::uuid,
+          '660e8400-e29b-41d4-a716-446655440001'::uuid,
+          500.0000::numeric(19, 4),
+          '660e8400-d001-41d4-a716-446655440001'::uuid,
+          '660e8400-d002-41d4-a716-446655440001'::uuid
+        )
+    ) AS o ("transaction_id", "account_id", "amount", "debit_entry_id", "credit_entry_id")
+  LOOP
+    INSERT INTO "ledger_schema"."ledger_transactions" (
+      "transaction_id",
+      "destination_account_id",
+      "transaction_type",
+      "status",
+      "amount",
+      "fee_amount",
+      "currency",
+      "reference_note",
+      "aml_flagged",
+      "created_at",
+      "settled_at"
+    )
+    VALUES (
+      v_opening."transaction_id",
+      v_opening."account_id",
+      'DEPOSIT',
+      'COMPLETED',
+      v_opening."amount",
+      0.0000,
+      'USD',
+      'OPENING_BALANCE',
+      false,
+      '2026-12-01T00:00:00.000Z',
+      '2026-12-01T00:00:00.000Z'
+    )
+    ON CONFLICT ("transaction_id") DO NOTHING;
+
+    IF NOT FOUND THEN
+      CONTINUE;
+    END IF;
+
+    SELECT COALESCE(SUM(CASE WHEN je."side" = 'CREDIT' THEN je."amount" ELSE -je."amount" END), 0)
+      + v_opening."amount"
+    INTO v_journal_balance
+    FROM "ledger_schema"."journal_entries" je
+    WHERE je."account_id" = v_opening."account_id";
+
+    INSERT INTO "ledger_schema"."journal_entries" (
+      "journal_entry_id",
+      "transaction_id",
+      "gl_account_id",
+      "side",
+      "amount",
+      "balance_after",
+      "created_at"
+    )
+    VALUES (
+      v_opening."debit_entry_id",
+      v_opening."transaction_id",
+      v_cash_clearing,
+      'DEBIT',
+      v_opening."amount",
+      NULL,
+      '2026-12-01T00:00:00.000Z'
+    );
+
+    INSERT INTO "ledger_schema"."journal_entries" (
+      "journal_entry_id",
+      "transaction_id",
+      "account_id",
+      "side",
+      "amount",
+      "balance_after",
+      "created_at"
+    )
+    VALUES (
+      v_opening."credit_entry_id",
+      v_opening."transaction_id",
+      v_opening."account_id",
+      'CREDIT',
+      v_opening."amount",
+      v_journal_balance,
+      '2026-12-01T00:00:00.000Z'
+    );
+
+    UPDATE "accounts_schema"."accounts"
+    SET
+      "balance" = v_journal_balance,
+      "version" = CASE WHEN "balance" = v_journal_balance THEN "version" ELSE "version" + 1 END,
+      "updated_at" = now()
+    WHERE "account_id" = v_opening."account_id";
+  END LOOP;
+END
+$$;
 
 -- -----------------------------------------------------------------------------
 -- 5. audit_schema: Genesis Outbox Event & Hash-Chained Audit Entry (ADR 0005)

@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { check, index, numeric, timestamp, unique, uuid, varchar } from 'drizzle-orm/pg-core'
 
+// oxlint-disable-next-line import/no-relative-parent-imports -- Drizzle Kit requires relative paths across schemas (Rule 03, ADR 0012)
+import { accounts } from '../accounts/accounts.js'
 import { ledgerTransactions } from './ledger-transactions.js'
 import { merchants } from './merchants.js'
 import { ledgerSchema, transactionStatusEnum } from './schema.js'
@@ -12,8 +14,10 @@ export const paymentHolds = ledgerSchema.table(
     transactionId: uuid('transaction_id')
       .notNull()
       .references(() => ledgerTransactions.transactionId, { onDelete: 'restrict' }),
-    // Logical cross-schema reference to accounts_schema.accounts(account_id) (ADR 0003)
-    sourceAccountId: uuid('source_account_id').notNull(),
+    // accounts_schema shares the owning context with ledger_schema: physical FK (ADR 0012)
+    sourceAccountId: uuid('source_account_id')
+      .notNull()
+      .references(() => accounts.accountId, { onDelete: 'restrict' }),
     merchantId: uuid('merchant_id')
       .notNull()
       .references(() => merchants.merchantId, { onDelete: 'restrict' }),
