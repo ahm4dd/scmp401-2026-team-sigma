@@ -107,7 +107,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Dependency rules
+      # Runs depcruise on src/ and the negative-fixture specs (api + web) so
+      # CI fails if any rule stops matching its deliberate violation (#66).
+      - name: Dependency rules and negative fixtures
         run: pnpm deps
 
       - name: Build

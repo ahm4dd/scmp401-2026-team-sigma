@@ -13,8 +13,8 @@ const pkg = (...names) => {
   return `(^|/)node_modules/(${alternatives})(/|$)|^(${alternatives})(/|$)`
 }
 
-/** Any file of the API app, reached by a relative path from web or a workspace path. */
-const API_APP = '(^|/)apps/api/|^(\\.\\./)+api/'
+/** Any file of the API app or database package, reached by a relative or workspace path. */
+const BACKEND_WORKSPACE = '(^|/)apps/api/|^(\\.\\./)+api/|(^|/)packages/database(/|$)'
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 export default {
@@ -44,7 +44,7 @@ export default {
         'The web SPA must never import @workspace/database, drizzle-orm, pg, @nestjs/*, or apps/api (Rule 01, Rule 04).',
       from: { path: '^src/' },
       to: {
-        path: [pkg('@workspace/database', 'drizzle-orm', 'pg', '@nestjs/[^/]+'), API_APP],
+        path: [pkg('@workspace/database', 'drizzle-orm', 'pg', '@nestjs/[^/]+'), BACKEND_WORKSPACE],
       },
     },
   ],

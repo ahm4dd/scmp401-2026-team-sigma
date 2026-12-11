@@ -13,17 +13,20 @@ const pkg = (...names) => {
   return `(^|/)node_modules/(${alternatives})(/|$)|^(${alternatives})(/|$)`
 }
 
-const DATABASE_RUNTIME = pkg('@workspace/database', 'drizzle-orm', 'pg')
+const DATABASE_RUNTIME = [
+  pkg('@workspace/database', 'drizzle-orm', 'pg'),
+  '(^|/)packages/database(/|$)',
+]
 
-/** Matches `@workspace/database/<schema>` subpath imports for the listed schemas. */
+/** Matches `@workspace/database/<schema>` subpath imports (or relative paths) for the listed schemas. */
 const databaseSchema = (schemas) => {
   const alternatives = schemas.join('|')
-  return `(^|/)node_modules/@workspace/database/(dist|src)/schemas/(${alternatives})/|^@workspace/database/(${alternatives})$`
+  return `(^|/)(node_modules/@workspace|packages)/database/(dist|src)/schemas/(${alternatives})/|^@workspace/database/(${alternatives})$`
 }
 
 /** The root barrel re-exports every schema, so importing it bypasses schema ownership. */
 const DATABASE_BARREL =
-  '(^|/)node_modules/@workspace/database/(dist|src)/index\\.|^@workspace/database$'
+  '(^|/)(node_modules/@workspace|packages)/database/(dist|src)/index\\.|^@workspace/database$'
 
 /** ADR 0003 schema ownership: owning module → the schemas its infrastructure/ may import. */
 const SCHEMA_OWNERS = {
@@ -143,7 +146,7 @@ export default {
         path: '^(src/modules/[^/]+/(domain|application)/|src/shared-kernel/)',
         pathNot: '\\.spec\\.ts$',
       },
-      to: { path: pkg('@workspace/contracts', 'zod') },
+      to: { path: [pkg('@workspace/contracts', 'zod'), '(^|/)packages/contracts(/|$)'] },
     },
     ...schemaOwnershipRules,
     {

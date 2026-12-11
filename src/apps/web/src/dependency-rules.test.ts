@@ -14,7 +14,7 @@ import type { ICruiseResult } from 'dependency-cruiser'
 // firing. dependency-fixtures/ mirrors this app's src/ layout and holds one
 // deliberate violation per rule (`<rule>[.<variant>].ts`) plus `allowed.*.ts`
 // files that must stay clean. It lives outside src/, so lint, typecheck,
-// build, and `pnpm deps` never see it.
+// build, and `depcruise src` never see it.
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url))
 const FIXTURES_DIR = join(APP_DIR, 'dependency-fixtures')
 const CONFIG_FILE = join(APP_DIR, '.dependency-cruiser.mjs')
@@ -53,7 +53,10 @@ function violatedRules(fixture: string): string[] {
   if (module === undefined) {
     throw new Error(`${fixture} was not cruised.`)
   }
-  const names = module.dependencies.flatMap(({ rules = [] }) => rules.map(({ name }) => name))
+  const names = [
+    ...(module.rules ?? []).map(({ name }) => name),
+    ...module.dependencies.flatMap(({ rules = [] }) => rules.map(({ name }) => name)),
+  ]
   return [...new Set(names)].toSorted()
 }
 

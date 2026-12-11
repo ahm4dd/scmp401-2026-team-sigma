@@ -405,7 +405,7 @@ Personal settings go in gitignored files (`.claude/settings.local.json`, `CLAUDE
 Boundary enforcement is mechanical:
 
 - `oxlint` catches style issues, `drizzle/enforce-*-with-where`, and test-quality rules.
-- `dependency-cruiser` (after `S3-19`) enforces layer direction, domain purity (`decimal.js` only), cross-context isolation, schema ownership, and web/backend separation. Its rules match resolved paths (`preserveSymlinks`, no `includeOnly`). Each rule has a deliberate-violation fixture in `src/apps/<app>/dependency-fixtures/`, and `pnpm test` fails if a rule stops matching it; add a fixture with every new rule.
+- `dependency-cruiser` (after `S3-19`) enforces layer direction, domain purity (`decimal.js` only), cross-context isolation, schema ownership, and web/backend separation. Its rules match resolved paths (`preserveSymlinks`, no `includeOnly`). Each rule has a deliberate-violation fixture in `src/apps/<app>/dependency-fixtures/`, and both `pnpm deps` and `pnpm test` fail if a rule stops matching it; add a fixture with every new rule.
 - CI enforces formatting, commit conventions, coverage, contract drift, and migrations.
 - Code review catches what tools cannot: business-rule placement, error-code choice, and test quality.
 

@@ -13,7 +13,7 @@
     "format:check": "oxfmt --check src vite.config.ts vitest.config.mts oxlint.config.ts .dependency-cruiser.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deps": "depcruise src --config .dependency-cruiser.mjs"
+    "deps": "depcruise src --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "catalog:",
