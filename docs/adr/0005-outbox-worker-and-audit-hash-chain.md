@@ -1,7 +1,7 @@
 # 0005 — Outbox Worker and Audit Hash Chain
 
 - **Status:** Proposed
-- **Date:** 2026-12-09
+- **Date:** 2026-12-09 (amended 2026-12-11 for `#75`: poison-message handling)
 - **Deciders:** System Architects
 - **Requirements:** DR-4, SR-1.2 (lockout audit + notification), SR-4.4, NFR External (Legal)
 
@@ -25,10 +25,23 @@ Option 2.
 - A notification failure marks the outbox row for retry with backoff. It never rolls back or alters the original ledger transaction.
 - Tests call the worker's `processBatch()` method directly. No sleeps.
 
+### Poison Messages (amendment, `#75`)
+
+Because appends are serialized, one event that can never be appended would otherwise be retried forever at the head of the queue and stall the whole chain. Audit appends MUST NOT be blockable by request input.
+
+- Each event is appended in its own transaction (or savepoint), so a failure rolls back only that event's audit row and never a sibling's.
+- A failed append increments `retry_count` and sets `next_retry_at` with exponential backoff. The poll selects only `status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at <= now())`, so a row waiting to retry MUST NOT hold back later rows.
+- After a bounded number of attempts, or at once for a non-retryable error (SQLSTATE class `22` data exceptions, or class `23` constraint violations other than the `event_id` unique replay), the worker MUST set `status = 'FAILED'` and `processed_at`, and raise an alert: an `error` log line with `event_id`, `event_type`, the SQLSTATE and the attempt count, never the payload. The attempt limit is a named constant or validated config value chosen by S3-23.
+- The chain links only rows that were appended: the next entry's `prev_hash` is the `entry_hash` of the last committed audit row. A `FAILED` event leaves no entry and no placeholder. Chain verification MUST follow `prev_hash` links and MUST NOT assume `chain_seq` is gap-free (identity values are consumed by rolled-back appends).
+- Chain order is append order. A retried event may be appended after later events; `occurred_at` keeps the business time.
+- A `FAILED` row is never edited into the chain. After the cause is fixed, an operator re-queues it (new attempt, `PENDING`) and it is appended at the current head. Unresolved `FAILED` rows MUST be visible to `BANK_STAFF`/`ADMIN_AUDITOR` (Admin Risk Report or an operational view), because each one is a missing DR-4 audit record until resolved.
+- Producers bound audit-bound fields at the source so poison rows stay exceptional: the request id is validated at ingress to fit `request_id varchar(64)` (Rule 02), and `OutboxWriter` SHOULD reject a payload whose audit fields exceed their column widths before the business transaction commits.
+
 The BullMQ mention in the architecture specification is superseded by this ADR.
 
 ## Consequences
 
 - Positive: no new infrastructure; one source of truth; chain order is guaranteed by the database.
 - Negative: polling adds latency (seconds) to audit and notification delivery. Acceptable: both are asynchronous by design (architecture spec §2.3, AP side).
-- Follow-up: S3-11 adds `outbox_events` and audit tables; S3-23 implements the worker; S3-24 verifies chain integrity in `AdminRiskReporting.spec.ts`.
+- Negative: a `FAILED` event is a missing audit record until an operator resolves it; the alert and the staff-visible list exist so it cannot go unnoticed.
+- Follow-up: S3-11 adds `outbox_events` and audit tables (`outbox_status_enum` already has `FAILED`; `retry_count` and `next_retry_at` exist); S3-23 implements the worker, including the poison-message path; S3-24 verifies chain integrity in `AdminRiskReporting.spec.ts`, including that a poison event becomes `FAILED` and later events still chain.
