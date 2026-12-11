@@ -12,12 +12,17 @@
 --     CREDIT customer) so balance = Σ credits − Σ debits from day one (DR-2, ADR 0012)
 --
 -- Security Notes:
---   - All passwords are stored strictly as BCrypt cost-12 hashes (never plaintext;
---     password inputs are capped at 72 UTF-8 bytes to prevent silent BCrypt truncation).
---   - All MFA secrets, KYC IDs, and phone numbers are AES-256-GCM encrypted dev fixtures
---     in `v1:<iv>:<tag>:<ciphertext>` format (F13).
+--   - All passwords are stored strictly as BCrypt cost-12 ($2b$12$...) hashes (never
+--     plaintext; password inputs are capped at 72 UTF-8 bytes to prevent silent BCrypt
+--     truncation).
+--   - All MFA secrets, KYC IDs, and phone numbers are real AES-256-GCM ciphertexts in
+--     `v1:<iv_b64>:<tag_b64>:<ciphertext_b64>` format (F13, F18) encrypted with the
+--     local-dev `MFA_ENCRYPTION_KEY` from `.env.example` using unique deterministic
+--     dev IVs so this seed stays idempotent and contains zero plaintext secrets.
 --   - All backup codes are 64-char lowercase hex HMAC-SHA256(BACKUP_CODE_PEPPER, normalized_code)
---     digests (never unsalted SHA-256, F13).
+--     digests computed with `.env.example`'s `BACKUP_CODE_PEPPER` (never unsalted SHA-256, F13).
+--   - Run `pnpm db:seed` (local development only) to apply this file and print the
+--     corresponding local-dev login table. Never execute in production.
 --   - Idempotent via ON CONFLICT DO NOTHING; safe to execute repeatedly in local/CI DBs.
 -- =============================================================================
 
@@ -45,13 +50,13 @@ VALUES
     '11111111-1111-4111-8111-111111111111',
     'alice@sigma.local',
     'Alice Carter',
-    'v1:5da57dd52cf57263ff7a1287:22bbdbecd64d4342b94ea2ba87e54311:438e6b60d7e0e18e39ecfc',
-    '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2',
+    'v1:tKjKliwIfx6tUR3n:cZ5J9dkLDUuUEu79ZzLkzQ==:nQfLaMYJUi7ufHk=',
+    '$2b$12$Sa6AQPslRnRYAVgkQ.6Lau/lAUdbhRDZ4CzTdpiSxjmmWOO66MAqC',
     'CUSTOMER',
     'ACTIVE',
     true,
     true,
-    'v1:7b1e4d040399af70b5d1e7be:f85cfbb159e2e7a34f91a373cdcd43f4:2152e9e392d16db644b79c4931c76da529916c',
+    'v1:REKCGFGSC4RqaRx9:+49JrdFPKJ5bYPglsoFSLg==:KQIXJHY7E2RxXFvGVniLQuTO',
     0,
     1
   ),
@@ -59,13 +64,13 @@ VALUES
     '22222222-2222-4222-8222-222222222222',
     'bob@sigma.local',
     'Bob Mercer',
-    'v1:1d97b8d536021200106b02c3:eb6610648bf9433e9a88b013e01d6e81:07fc51802ab67c300deefe',
-    '$2a$12$F8wWEyUZ8lbrVITOpL..buzkWNDH.o6zevkBLmNpLWYLz7dtyVLQa',
+    'v1:2vp1JoIev+bud2fd:C+UPHr4uSRzaUtSWsVyL9w==:otj3j0qbjU56TdU=',
+    '$2b$12$4USGlJ4pji7ttHqpElqbJ.DH.C4TNc71p7SqdmZsf9qsvJKzPR1oC',
     'CUSTOMER',
     'ACTIVE',
     true,
     true,
-    'v1:d2c1f51a9de8b664e935a37a:3d0806c2d48297088bd9d2ef4587d7d2:9d0e91f8304e49e9fd9621002e41758b8c',
+    'v1:RGR34C9SeC6I3Wzo:tITyJ5z6r4uqh0lxoCW6Xg==:he6vUF9YphKo5dGP0Re1oA==',
     0,
     1
   ),
@@ -73,8 +78,8 @@ VALUES
     '33333333-3333-4333-8333-333333333333',
     'auditor@sigma.local',
     'Elena Vance',
-    'v1:cfa2bba6ea5649e9c534bc15:b6305d76de4164e7f4b1aeedd7a881eb:5df84ce33dda3e72940f39',
-    '$2a$12$n8ZYmUIdKtXPLZeqs9Gr6u2QD/s62BkxMRaVL7Do2iFHOHGVPS5Lm',
+    'v1:3vJnZQw+8zBaoNfF:FkS/zEI0Fq+y22yaUg8mEw==:RS832WKWpv2HfFc=',
+    '$2b$12$21FNp1rS57yzN8bZY5ZOMuSyW1rRWQC13bAcn9fsGjjbT7mL6uevy',
     'ADMIN_AUDITOR',
     'ACTIVE',
     true,
@@ -87,8 +92,8 @@ VALUES
     '44444444-4444-4444-8444-444444444444',
     'staff@sigma.local',
     'Marcus Holloway',
-    'v1:0672aa3b717f646b71fe7c7d:607b30676ee014ffabde72ae5ff3043d:1ae981dcf0c0eb6c6e0714',
-    '$2a$12$OWa3baEHfGPGPWVRuAxeV.jdjX/0KgNvIIkYSwGk3nYOGYB5Fprsa',
+    'v1:q51po/wB6ROJiR82:43y1PT61m4XMmaXZfHXJdg==:olGFHiTqGDa4ppY=',
+    '$2b$12$npJd4W3gnBmqFPs8OlpmWuoumxJeJmil2Zb8f8A/Rev4sK42TDZA6',
     'BANK_STAFF',
     'ACTIVE',
     true,
@@ -108,22 +113,22 @@ VALUES
   (
     '11111111-aaaa-4111-8111-111111111101',
     '11111111-1111-4111-8111-111111111111',
-    '$2a$12$FqHFWMC0VLeAMF3aW8cehuDDn7RqtU1iiCpsGGsXXo9FEhijH/5B2'
+    '$2b$12$Sa6AQPslRnRYAVgkQ.6Lau/lAUdbhRDZ4CzTdpiSxjmmWOO66MAqC'
   ),
   (
     '22222222-aaaa-4222-8222-222222222201',
     '22222222-2222-4222-8222-222222222222',
-    '$2a$12$F8wWEyUZ8lbrVITOpL..buzkWNDH.o6zevkBLmNpLWYLz7dtyVLQa'
+    '$2b$12$4USGlJ4pji7ttHqpElqbJ.DH.C4TNc71p7SqdmZsf9qsvJKzPR1oC'
   ),
   (
     '33333333-aaaa-4333-8333-333333333301',
     '33333333-3333-4333-8333-333333333333',
-    '$2a$12$n8ZYmUIdKtXPLZeqs9Gr6u2QD/s62BkxMRaVL7Do2iFHOHGVPS5Lm'
+    '$2b$12$21FNp1rS57yzN8bZY5ZOMuSyW1rRWQC13bAcn9fsGjjbT7mL6uevy'
   ),
   (
     '44444444-aaaa-4444-8444-444444444401',
     '44444444-4444-4444-8444-444444444444',
-    '$2a$12$OWa3baEHfGPGPWVRuAxeV.jdjX/0KgNvIIkYSwGk3nYOGYB5Fprsa'
+    '$2b$12$npJd4W3gnBmqFPs8OlpmWuoumxJeJmil2Zb8f8A/Rev4sK42TDZA6'
   )
 ON CONFLICT ("password_history_id") DO NOTHING;
 
@@ -140,7 +145,7 @@ VALUES
     '11111111-bbbb-4111-8111-111111111101',
     '11111111-1111-4111-8111-111111111111',
     'TOTP',
-    'v1:7e8df6b2210e79abf5cd6d87:6110eecb7ebe757f05d77b254901dcda:bc59906aa936c74e5e7165eb2dc4bdb6',
+    'v1:Q29yQUDFfrVr8Ue+:woBdMa6JzvBeArtakNSBkw==:QmBUaJLQ0bQ0Hk0jCnRuJGti/7WceQfbm5EasBgq+ic=',
     true,
     '2026-12-01T00:00:00.000Z'
   ),
@@ -148,7 +153,7 @@ VALUES
     '22222222-bbbb-4222-8222-222222222201',
     '22222222-2222-4222-8222-222222222222',
     'TOTP',
-    'v1:05147bae8935bf751fda50ad:c0bc2e7da659e1eb242040148ed2377b:438c0ebe2f6e1929641cca3d89510fc0',
+    'v1:58fXUwAKgn+qEdIk:BsH8KMQWtZvcQNM/asLN8g==:GS4tvxlwFstWFDQ2vO2lH0oJn5Hr25+mEQaKRh8Kk4g=',
     true,
     '2026-12-01T00:00:00.000Z'
   ),
@@ -156,7 +161,7 @@ VALUES
     '33333333-bbbb-4333-8333-333333333301',
     '33333333-3333-4333-8333-333333333333',
     'TOTP',
-    'v1:4f40ae9d101d03004fe235e5:204c08c99aa8c7067a69fa992b46ddcc:ba169065234942023ffc2b5648351ac0',
+    'v1:uI2zDMHzHKCv1kel:fvLqUMPN3HUXvmZkIBQ25Q==:NqurrxxjXppS6igwsdCLhSrapY5mOumYcx1hCB4AD80=',
     true,
     '2026-12-01T00:00:00.000Z'
   ),
@@ -164,7 +169,7 @@ VALUES
     '44444444-bbbb-4444-8444-444444444401',
     '44444444-4444-4444-8444-444444444444',
     'TOTP',
-    'v1:60a87c68dc6666947e42b3fc:373c2f69164e1c8ed75b86bc65399ecd:901c88d3aeea7694323b5e7f783432ff',
+    'v1:2XSVjHicZDoTiH4n:SdoyQd9qM6Nczf+cizFEMw==:MYdlz1YEfWoIDT1/G64eIe10f7fsfvymX3GocvRlPAk=',
     true,
     '2026-12-01T00:00:00.000Z'
   )
@@ -179,32 +184,32 @@ VALUES
   (
     '11111111-cccc-4111-8111-111111111101',
     '11111111-1111-4111-8111-111111111111',
-    'b9d8bb40bf5484a187545cb441b42d320a61d5f09e87ed1f702a913c7db7d2cf'
+    'bcac3343d11104104bc4edff605cddbaa10db6553758ac7afae9a12927bc1e25'
   ),
   (
     '11111111-cccc-4111-8111-111111111102',
     '11111111-1111-4111-8111-111111111111',
-    '7d67dec545bd1c5cd62a722ada7ec8e324ce7100984de410b78dffa0977b83f6'
+    '0d8d671fdaaea5cbdb27d5764e40f2c14e2090642e893abc3a178672977072dc'
   ),
   (
     '22222222-cccc-4222-8222-222222222201',
     '22222222-2222-4222-8222-222222222222',
-    '86f6ac424e833db567317352a69669fdfc93998d9bb944e08d77a1cb1d5f7c7c'
+    '3367afb2633ccd5d814eaed19a17afd9d4c39f5a883d537fe8edd900744021b5'
   ),
   (
     '22222222-cccc-4222-8222-222222222202',
     '22222222-2222-4222-8222-222222222222',
-    '1c5f39c25a63bf33a057b37f9908d310f7def100488b4c9e6f233c8946486a90'
+    '601645dd2db0456c7c575af28f25dd2a35bad806d9fbfb61d6c3c62726ce211f'
   ),
   (
     '33333333-cccc-4333-8333-333333333301',
     '33333333-3333-4333-8333-333333333333',
-    '8898adcbfe8c55f2abb6a4865944f410cd872fa234cc36e13caf474f8b71013f'
+    '137f3d99bb97b6104f16865720fb54310e99e8db3994f5ba249f8a71110b4240'
   ),
   (
     '44444444-cccc-4444-8444-444444444401',
     '44444444-4444-4444-8444-444444444444',
-    '127fea1a4fcbb1ba37c4a037f5f36662c9048bfb9b6a397f182a1893028cd52d'
+    '4208bbceb25cd237245f0fd090aaaa77bb8765ca5dcf14e2a814aefa8baf4ef0'
   )
 ON CONFLICT ("backup_code_id") DO NOTHING;
 
