@@ -839,7 +839,7 @@
         <mxCell id="pn_tx_spec" value="&lt;b&gt;PHYSICAL TX, DOUBLE ENTRY &amp;amp; AUDIT CHAIN SPEC&lt;/b&gt;&lt;hr style='border:0;border-top:1px solid #EA580C;margin:4px 0;'&gt;&lt;div style='text-align:left;padding:6px;line-height:1.36;'&gt;&lt;b&gt;1. ACID Ledger Transaction (ADR 0007, ADR 0012, SR-3.4):&lt;/b&gt;&lt;br&gt;   BEGIN ISOLATION LEVEL READ COMMITTED;&lt;br&gt;   SET LOCAL lock_timeout = &amp;#x27;2000ms&amp;#x27;;&lt;br&gt;   Lock accounts via SELECT ... FOR UPDATE ORDER BY account_id ASC.&lt;br&gt;   Same commit writes: accounts (version = version + 1),&lt;br&gt;   ledger_transactions, &amp;gt;=2 journal_entries (customer + gl_accounts&lt;br&gt;   for non-transfers; SUM D = SUM C = amount + fee), idempotency_keys,&lt;br&gt;   and audit_schema.outbox_events. Deferred triggers verify DR-2 &amp;amp;&lt;br&gt;   balance = SUM C - SUM D at COMMIT.&lt;br&gt;   SQLSTATE 55P03/40P01/40001 -&amp;gt; 409 ERR_CONCURRENT_TX_CONFLICT.&lt;br&gt;&lt;b&gt;2. Durable Idempotency (ADR 0004):&lt;/b&gt;&lt;br&gt;   UNIQUE(user_id, method, path, idempotency_key), 24h expires_at.&lt;br&gt;   request_hash = SHA-256(method + &amp;#x27;\n&amp;#x27; + path + &amp;#x27;\n&amp;#x27; + RFC8785(body)).&lt;br&gt;   SQLSTATE 23505 -&amp;gt; replay (same hash) or 409 Mismatch.&lt;br&gt;&lt;b&gt;3. Outbox &amp;amp; 12-Field SHA-256 Audit Chain (ADR 0005 #90):&lt;/b&gt;&lt;br&gt;   Worker polls outbox_events via FOR UPDATE SKIP LOCKED (seq_no).&lt;br&gt;   Acquires pg_advisory_xact_lock, computes:&lt;br&gt;   entry_hash = SHA-256(prev_hash || RFC8785(12 canonical fields)).&lt;br&gt;   Genesis prev_hash = 64x&amp;#x27;0&amp;#x27;. Outbox rows prunable (no FK from audit_logs).&lt;/div&gt;" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=8;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontColor=#0F172A;fontSize=10.5;" vertex="1" parent="1">
           <mxGeometry x="55" y="1740" width="500" height="640" as="geometry" />
         </mxCell>
-        <mxCell id="pe_u_sess" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.1361;exitDx=0;exitDy=0;entryX=0.0;entryY=0.249;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_sessions">
+        <mxCell id="pe_u_sess" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.1302;exitDx=0;exitDy=0;entryX=0.0;entryY=0.249;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_sessions">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="pe_u_mfa" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.499;exitY=0.0;exitDx=0;exitDy=0;entryX=0.4988;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_mfa_factors">
@@ -856,45 +856,48 @@
         <mxCell id="pe_u_rec" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.8894;exitDx=0;exitDy=0;entryX=0.0;entryY=0.1533;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_recovery_tokens">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_u_bak" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7029;exitDx=0;exitDy=0;entryX=0.0;entryY=0.457;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_mfa_backup_codes">
+        <mxCell id="pe_u_bak" value="user_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7072;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4229;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_mfa_backup_codes">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1140" y="520" />
+              <mxPoint x="1140" y="536" />
               <mxPoint x="1140" y="665" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_trust" value="user_id REF,UK (1 : 1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERmandOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.576;exitDx=0;exitDy=0;entryX=0.0;entryY=0.1837;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_trust_profiles">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_u_trust" value="user_id REF,UK (1 : 0..1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.564;exitDx=0;exitDy=0;entryX=0.0;entryY=0.1606;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_trust_profiles">
+          <mxGeometry x="-0.05" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="1650" y="464" />
-              <mxPoint x="1650" y="280" />
+              <mxPoint x="1646" y="470" />
+              <mxPoint x="1646" y="280" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_eval" value="user_id REF (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6168;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_risk_evaluations">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_u_eval" value="user_id REF (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6117;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_risk_evaluations">
+          <mxGeometry x="0.52" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="1666" y="482" />
-              <mxPoint x="1666" y="104" />
+              <mxPoint x="1664" y="492" />
+              <mxPoint x="1664" y="104" />
               <mxPoint x="2635" y="104" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_snap" value="user_id REF (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6291;exitDx=0;exitDy=0;entryX=0.0;entryY=0.2128;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_el_nrp_snapshots">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_u_snap" value="user_id REF (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6594;exitDx=0;exitDy=0;entryX=0.0;entryY=0.2128;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_el_nrp_snapshots">
+          <mxGeometry x="0.32" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="1680" y="500" />
+              <mxPoint x="1680" y="514" />
               <mxPoint x="1680" y="1018" />
               <mxPoint x="2325" y="1018" />
               <mxPoint x="2325" y="700" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_tp_eval" value="risk_profile_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.1837;exitDx=0;exitDy=0;entryX=0.0;entryY=0.1939;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_trust_profiles" target="pt_risk_evaluations">
+        <mxCell id="pe_tp_eval" value="risk_profile_id FK&lt;br&gt;(1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.1674;exitDx=0;exitDy=0;entryX=0.0;entryY=0.1941;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_trust_profiles" target="pt_risk_evaluations">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_tp_snap" value="risk_profile_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4155;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_trust_profiles" target="pt_el_nrp_snapshots">
+        <mxCell id="pe_tp_snap" value="risk_profile_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;entryX=0.0;entryY=0.3723;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_trust_profiles" target="pt_el_nrp_snapshots">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1970" y="760" />
@@ -904,13 +907,15 @@
         <mxCell id="pe_acc_daily" value="account_id FK (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#15803D;fontSize=10;fontStyle=1;fontColor=#15803D;labelBackgroundColor=#FFFFFF;exitX=0.499;exitY=1.0;exitDx=0;exitDy=0;entryX=0.499;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_account_daily_balances">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_acc_eval" value="account_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.1768;exitDx=0;exitDy=0;entryX=1.0;entryY=0.1939;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_risk_evaluations">
+        <mxCell id="pe_acc_eval" value="account_id? REF&lt;br&gt;(0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.1776;exitDx=0;exitDy=0;entryX=1.0;entryY=0.1941;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_risk_evaluations">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_acc_snap" value="account_id REF,UK1 (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.8333;exitDx=0;exitDy=0;entryX=1.0;entryY=0.4155;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_el_nrp_snapshots">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_acc_snap" value="account_id REF,UK1&lt;br&gt;(1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.22;exitY=1.0;exitDx=0;exitDy=0;entryX=1.0;entryY=0.3723;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_el_nrp_snapshots">
+          <mxGeometry x="-0.45" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="2970" y="540" />
+              <mxPoint x="3165" y="670" />
+              <mxPoint x="2970" y="670" />
               <mxPoint x="2970" y="760" />
             </Array>
           </mxGeometry>
@@ -926,29 +931,30 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_idemp" value="user_id REF,UK1 (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.8277;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_idempotency_keys">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_u_idemp" value="user_id REF,UK1 (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.7918;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_idempotency_keys">
+          <mxGeometry x="0.58" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="14" y="575" />
-              <mxPoint x="14" y="1265" />
+              <mxPoint x="16" y="575" />
+              <mxPoint x="16" y="1265" />
               <mxPoint x="305" y="1265" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_login" value="user_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7528;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4982;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_login_logs">
+        <mxCell id="pe_u_login" value="user_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7592;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4982;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_login_logs">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="592" y="542" />
+              <mxPoint x="592" y="560" />
               <mxPoint x="592" y="1098" />
               <mxPoint x="2108" y="1098" />
               <mxPoint x="2108" y="2145" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_u_audit" value="actor_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7937;exitDx=0;exitDy=0;entryX=0.3482;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_audit_logs">
+        <mxCell id="pe_u_audit" value="actor_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.8113;exitDx=0;exitDy=0;entryX=0.3482;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_users" target="pt_audit_logs">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="610" y="560" />
+              <mxPoint x="610" y="584" />
               <mxPoint x="610" y="1128" />
               <mxPoint x="3110" y="1128" />
             </Array>
@@ -972,11 +978,12 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="pe_acc_audit" value="account_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5808;exitDx=0;exitDy=0;entryX=0.6518;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_audit_logs">
-          <mxGeometry relative="1" as="geometry">
+        <mxCell id="pe_acc_audit" value="account_id? REF (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.5596;exitDx=0;exitDy=0;entryX=0.6518;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_accounts" target="pt_audit_logs">
+          <mxGeometry x="0.58" relative="1" as="geometry">
+            <mxPoint as="offset" />
             <Array as="points">
-              <mxPoint x="3622" y="440" />
-              <mxPoint x="3622" y="1224" />
+              <mxPoint x="3620" y="440" />
+              <mxPoint x="3620" y="1224" />
               <mxPoint x="3280" y="1224" />
             </Array>
           </mxGeometry>
@@ -1007,10 +1014,10 @@
         <mxCell id="pe_tx_journal" value="transaction_id FK (SUM D = SUM C) (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_ledger_transactions" target="pt_journal_entries">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_merch_tx" value="merchant_id? FK (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.4065;exitDx=0;exitDy=0;entryX=1.0;entryY=0.2525;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_merchants" target="pt_ledger_transactions">
+        <mxCell id="pe_merch_tx" value="merchant_id? FK (0..1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERzeroToOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.3915;exitDx=0;exitDy=0;entryX=1.0;entryY=0.2582;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_merchants" target="pt_ledger_transactions">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="pe_tx_hold" value="transaction_id FK,UK (1 : 0..1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6818;exitDx=0;exitDy=0;entryX=0.0;entryY=0.3427;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_ledger_transactions" target="pt_payment_holds">
+        <mxCell id="pe_tx_hold" value="transaction_id FK,UK (1 : 0..1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6338;exitDx=0;exitDy=0;entryX=0.0;entryY=0.3274;entryDx=0;entryDy=0;" edge="1" parent="1" source="pt_ledger_transactions" target="pt_payment_holds">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1357" y="1650" />
