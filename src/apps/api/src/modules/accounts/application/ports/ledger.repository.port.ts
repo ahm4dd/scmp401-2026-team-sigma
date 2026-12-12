@@ -105,13 +105,13 @@ export interface LedgerRepositoryPort {
     utcDayEnd: Date,
   ): Promise<Money>
   getDailyTransferTotalUtc(
-    tx: TransactionContext,
+    tx: TransactionContext | undefined,
     accountId: string,
     utcDayStart: Date,
     utcDayEnd: Date,
   ): Promise<Money>
   getDailyOutboundTotalForUserUtc(
-    tx: TransactionContext,
+    tx: TransactionContext | undefined,
     userId: string,
     utcDayStart: Date,
     utcDayEnd: Date,

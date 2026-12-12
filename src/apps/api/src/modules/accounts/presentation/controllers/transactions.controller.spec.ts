@@ -6,6 +6,7 @@ import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
 import type { TransactionHistoryResponse } from '@workspace/contracts/accounts'
 import type { Request, Response } from 'express'
+import type { ClsService } from 'nestjs-cls'
 
 describe('transactions controller', () => {
   it('delegates query filters to AccountsService and sets Cache-Control: no-store', async () => {
@@ -18,7 +19,8 @@ describe('transactions controller', () => {
     const service = {
       getTransactionHistory: vi.fn().mockResolvedValue(responseBody),
     } as unknown as AccountsService
-    const controller = new TransactionsController(service)
+    const cls = { getId: () => 'req-123' } as unknown as ClsService
+    const controller = new TransactionsController(service, cls)
 
     const headers = new Map<string, string>()
     const res = {

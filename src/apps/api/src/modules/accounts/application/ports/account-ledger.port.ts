@@ -37,6 +37,14 @@ export interface LockedTransferAccounts {
   readonly destination: AccountLedgerSnapshot | null
 }
 
+export interface TransferPreFlightContext {
+  readonly source: AccountLedgerSnapshot | null
+  readonly destination: AccountLedgerSnapshot | null
+  readonly sourcePendingHolds: Money
+  readonly dailyTransferTotalUtc: Money
+  readonly dailyOutboundTotalUtc: Money
+}
+
 export interface ApplyTransferPostingInput {
   readonly source: AccountLedgerSnapshot
   readonly newSourceBalance: Money
@@ -85,6 +93,13 @@ export interface AccountLedgerPort {
     destinationAccountId: string,
     cooldownOwnerUserId?: string,
   ): Promise<LockedTransferAccounts>
+  getTransferPreFlightContext(
+    sourceAccountId: string,
+    destinationAccountId: string,
+    actorUserId: string,
+    utcDayStart: Date,
+    utcDayEnd: Date,
+  ): Promise<TransferPreFlightContext>
   getPendingHoldTotal(tx: TransactionContext, accountId: string): Promise<Money>
   getEffectiveOverdraftLimit(userId: string): Promise<Money | undefined>
   getDailyTransferTotalUtc(

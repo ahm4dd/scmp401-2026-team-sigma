@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import {
-  DrizzleAccountsUnitOfWork,
-  toAccountsPersistenceError,
-} from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
-import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
+import { DrizzleAccountsUnitOfWork } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { DrizzleExecutor } from '@/app/database/drizzle-transaction.js'
@@ -15,59 +11,6 @@ function makeConfig(lockTimeoutMs = 5000): ConfigService {
     getOrThrow: vi.fn().mockReturnValue(lockTimeoutMs),
   } as unknown as ConfigService
 }
-
-describe('toAccountsPersistenceError', () => {
-  it('returns existing DomainError unchanged', () => {
-    const err = new DomainError(ErrorCode.ERR_NOT_FOUND, 'missing')
-    expect(toAccountsPersistenceError(err)).toBe(err)
-  })
-
-  it('maps SQLSTATE 23514 trg_accounts_debit_within_floor to ERR_INSUFFICIENT_FUNDS', () => {
-    const err = toAccountsPersistenceError({
-      code: '23514',
-      constraint: 'trg_accounts_debit_within_floor',
-    })
-    expect(err).toBeInstanceOf(DomainError)
-    expect(err.code).toBe(ErrorCode.ERR_INSUFFICIENT_FUNDS)
-  })
-
-  it('maps SQLSTATE 23514 trg_accounts_opening_floor inside cause to ERR_MIN_BALANCE_FLOOR', () => {
-    const err = toAccountsPersistenceError({
-      cause: {
-        code: '23514',
-        constraint: 'trg_accounts_opening_floor',
-      },
-    })
-    expect(err).toBeInstanceOf(DomainError)
-    expect(err.code).toBe(ErrorCode.ERR_MIN_BALANCE_FLOOR)
-  })
-
-  it('maps other SQLSTATE 23514 constraints to ERR_TX_ROLLBACK', () => {
-    const err = toAccountsPersistenceError({
-      code: '23514',
-      constraint: 'some_other_check_constraint',
-    })
-    expect(err.code).toBe(ErrorCode.ERR_TX_ROLLBACK)
-  })
-
-  it('maps SQLSTATE 55P03/40P01/40001 to ERR_CONCURRENT_TX_CONFLICT via toPersistenceError', () => {
-    expect(toAccountsPersistenceError({ code: '55P03' }).code).toBe(
-      ErrorCode.ERR_CONCURRENT_TX_CONFLICT,
-    )
-    expect(toAccountsPersistenceError({ code: '40P01' }).code).toBe(
-      ErrorCode.ERR_CONCURRENT_TX_CONFLICT,
-    )
-    expect(toAccountsPersistenceError({ code: '40001' }).code).toBe(
-      ErrorCode.ERR_CONCURRENT_TX_CONFLICT,
-    )
-  })
-
-  it('handles primitive and unknown errors safely as ERR_TX_ROLLBACK', () => {
-    expect(toAccountsPersistenceError(null).code).toBe(ErrorCode.ERR_TX_ROLLBACK)
-    expect(toAccountsPersistenceError('boom').code).toBe(ErrorCode.ERR_TX_ROLLBACK)
-    expect(toAccountsPersistenceError({ message: 'no code' }).code).toBe(ErrorCode.ERR_TX_ROLLBACK)
-  })
-})
 
 describe('drizzle accounts unit of work', () => {
   it('throws ERR_INTERNAL when DB_TOKEN is null', async () => {

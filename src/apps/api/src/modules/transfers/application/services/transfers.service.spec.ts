@@ -84,6 +84,17 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
     accountLedgerPort.getEffectiveOverdraftLimit.mockResolvedValue(Money.fromDb('500.0000'))
     accountLedgerPort.getDailyTransferTotalUtc.mockResolvedValue(Money.zero())
     accountLedgerPort.getDailyOutboundTotalForUserUtc.mockResolvedValue(Money.zero())
+    accountLedgerPort.getTransferPreFlightContext.mockResolvedValue({
+      source: makeSnapshot({ balance: Money.fromDb('5000.0000') }),
+      destination: makeSnapshot({
+        accountId: DST_ID,
+        userId: USER_B,
+        balance: Money.fromDb('100.0000'),
+      }),
+      sourcePendingHolds: Money.zero(),
+      dailyTransferTotalUtc: Money.zero(),
+      dailyOutboundTotalUtc: Money.zero(),
+    })
     accountLedgerPort.applyTransferPosting.mockResolvedValue(undefined)
     accountLedgerPort.recordStandaloneAudit.mockResolvedValue(undefined)
 
@@ -127,7 +138,7 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
     expect(accountLedgerPort.executeInTransaction).not.toHaveBeenCalled()
   })
 
-  it('requires valid step-up MFA token strictly above $2,500.00 before opening DB tx', async () => {
+  it('requires valid step-up MFA token strictly above $2,500.00, normalizes amount.toDb(), and skips verifyStepUpToken when pre-flight domain checks fail', async () => {
     await expect(
       service.createTransfer(createBaseCommand({ amount: '2500.01' })),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
@@ -138,14 +149,62 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
       action: 'TRANSFER',
       fromAccountId: SRC_ID,
       toAccountId: DST_ID,
-      amount: '2500.01',
+      amount: '2500.0100',
     })
     expect(accountLedgerPort.executeInTransaction).not.toHaveBeenCalled()
     expect(accountLedgerPort.recordStandaloneAudit).toHaveBeenCalledTimes(1)
 
+    // Pre-flight insufficient funds fails BEFORE calling single-use verifyStepUpToken
+    vi.clearAllMocks()
+    accountLedgerPort.findIdempotencyOutsideTx.mockResolvedValue(null)
+    recoveryCooldownPort.isInRecoveryCooldown.mockResolvedValue(false)
+    accountLedgerPort.getEffectiveOverdraftLimit.mockResolvedValue(Money.fromDb('500.0000'))
+    accountLedgerPort.getTransferPreFlightContext.mockResolvedValueOnce({
+      source: makeSnapshot({ balance: Money.fromDb('100.0000') }),
+      destination: makeSnapshot({
+        accountId: DST_ID,
+        userId: USER_B,
+        balance: Money.fromDb('100.0000'),
+      }),
+      sourcePendingHolds: Money.zero(),
+      dailyTransferTotalUtc: Money.zero(),
+      dailyOutboundTotalUtc: Money.zero(),
+    })
+    await expect(
+      service.createTransfer(createBaseCommand({ amount: '3000', stepUpToken: 'step-up-valid' })),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INSUFFICIENT_FUNDS }))
+    expect(stepUpMfaPort.verifyStepUpToken).not.toHaveBeenCalled()
+    expect(accountLedgerPort.executeInTransaction).not.toHaveBeenCalled()
+
+    // Pre-flight non-owner source and missing source fail BEFORE calling verifyStepUpToken
+    accountLedgerPort.getTransferPreFlightContext.mockResolvedValueOnce({
+      source: makeSnapshot({ userId: USER_B, balance: Money.fromDb('5000.0000') }),
+      destination: makeSnapshot({ accountId: DST_ID, userId: USER_B }),
+      sourcePendingHolds: Money.zero(),
+      dailyTransferTotalUtc: Money.zero(),
+      dailyOutboundTotalUtc: Money.zero(),
+    })
+    await expect(
+      service.createTransfer(createBaseCommand({ amount: '3000', stepUpToken: 'step-up-valid' })),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_FORBIDDEN_RESOURCE }))
+    expect(stepUpMfaPort.verifyStepUpToken).not.toHaveBeenCalled()
+
+    accountLedgerPort.getTransferPreFlightContext.mockResolvedValueOnce({
+      source: null,
+      destination: null,
+      sourcePendingHolds: Money.zero(),
+      dailyTransferTotalUtc: Money.zero(),
+      dailyOutboundTotalUtc: Money.zero(),
+    })
+    await expect(
+      service.createTransfer(createBaseCommand({ amount: '3000', stepUpToken: 'step-up-valid' })),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }))
+    expect(stepUpMfaPort.verifyStepUpToken).not.toHaveBeenCalled()
+
+    // Un-normalized amount string ("3000") is normalized to "3000.0000" when verifying step-up token
     stepUpMfaPort.verifyStepUpToken.mockResolvedValueOnce(true)
     accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
-      source: makeSnapshot({ balance: Money.fromDb('3000.0000') }),
+      source: makeSnapshot({ balance: Money.fromDb('4000.0000') }),
       destination: makeSnapshot({
         accountId: DST_ID,
         userId: USER_B,
@@ -154,13 +213,16 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
     })
 
     const result = await service.createTransfer(
-      createBaseCommand({ amount: '2500.01', stepUpToken: 'step-up-valid' }),
+      createBaseCommand({ amount: '3000', stepUpToken: 'step-up-valid' }),
+    )
+    expect(stepUpMfaPort.verifyStepUpToken).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: '3000.0000' }),
     )
     expect(result).toEqual({
       replayed: false,
       body: expect.objectContaining({
-        amount: '2500.0100',
-        balanceAfter: '499.9900',
+        amount: '3000.0000',
+        balanceAfter: '1000.0000',
       }),
     })
   })

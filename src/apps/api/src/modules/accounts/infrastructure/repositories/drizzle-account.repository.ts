@@ -1,11 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { accountDailyBalances, accounts } from '@workspace/database/accounts'
-import { and, asc, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
-import { drizzleExecutorOf } from '@/app/database/drizzle-transaction.js'
+import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
 import { AccountAggregate } from '@/modules/accounts/domain/aggregates/account.aggregate.js'
-import { toAccountsPersistenceError } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
@@ -71,7 +70,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         .limit(1)
       return row ? toAggregate(row) : null
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -89,7 +88,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         .for('update')
       return row ? toAggregate(row) : null
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -100,21 +99,22 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
     const db = this.#executor(tx)
     const sortedIds = [...new Set(accountIds)].toSorted()
     const result = new Map<string, AccountAggregate>()
+    if (sortedIds.length === 0) {
+      return result
+    }
     try {
-      for (const accountId of sortedIds) {
-        const [row] = await db
-          .select()
-          .from(accounts)
-          .where(eq(accounts.accountId, accountId))
-          .limit(1)
-          .for('update')
-        if (row !== undefined) {
-          result.set(row.accountId, toAggregate(row))
-        }
+      const rows = await db
+        .select()
+        .from(accounts)
+        .where(inArray(accounts.accountId, sortedIds))
+        .orderBy(asc(accounts.accountId))
+        .for('update')
+      for (const row of rows) {
+        result.set(row.accountId, toAggregate(row))
       }
       return result
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -150,7 +150,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         total: countRows[0]?.count ?? 0,
       }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -167,7 +167,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         .orderBy(asc(accounts.accountId))
       return rows.map((row) => row.accountId)
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -192,7 +192,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         updatedAt: account.updatedAt,
       })
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -207,7 +207,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         })
         .where(eq(accounts.accountId, account.id))
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -222,9 +222,6 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         .update(accounts)
         .set({
           balance: patch.balance.toDb(),
-          overdraftLimit: patch.overdraftLimit.toDb(),
-          status: patch.status,
-          freezeReasonCode: patch.freezeReasonCode,
           version: patch.version,
           updatedAt: patch.updatedAt,
         })
@@ -235,7 +232,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         throw new DomainError(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
       }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -261,7 +258,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
           },
         })
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -289,7 +286,7 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         .returning({ accountId: accounts.accountId })
       return updated.length
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 }

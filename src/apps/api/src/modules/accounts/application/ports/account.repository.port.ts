@@ -22,9 +22,6 @@ export interface ListAccountsByUserResult {
 export interface AccountMutationPatch {
   readonly id: string
   readonly balance: Money
-  readonly overdraftLimit: Money
-  readonly status: AccountStatusValue
-  readonly freezeReasonCode: string | null
   readonly version: number
   readonly updatedAt: Date
 }

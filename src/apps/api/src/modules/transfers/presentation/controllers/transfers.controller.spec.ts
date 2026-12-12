@@ -6,6 +6,7 @@ import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { TransfersService } from '@/modules/transfers/application/services/transfers.service.js'
 import type { TransferResponse } from '@workspace/contracts/transfers'
 import type { Request, Response } from 'express'
+import type { ClsService } from 'nestjs-cls'
 
 const FROM_ID = '00000000-0000-4000-8000-000000000001'
 const TO_ID = '00000000-0000-4000-8000-000000000002'
@@ -53,7 +54,8 @@ describe('transfers controller', () => {
         .mockResolvedValueOnce({ replayed: false, status: 201, body: dto })
         .mockResolvedValueOnce({ replayed: true, status: 201, body: dto }),
     } as unknown as TransfersService
-    const controller = new TransfersController(service)
+    const cls = { getId: () => 'req-1' } as unknown as ClsService
+    const controller = new TransfersController(service, cls)
 
     const req1 = {
       user: { userId: 'user-1', role: Role.CUSTOMER },
@@ -104,7 +106,8 @@ describe('transfers controller', () => {
     const service = {
       getTransferById: vi.fn().mockResolvedValue(dto),
     } as unknown as TransfersService
-    const controller = new TransfersController(service)
+    const cls = { getId: () => 'req-9' } as unknown as ClsService
+    const controller = new TransfersController(service, cls)
 
     const { res, headers } = makeMockRes()
     const out = await controller.getTransferById(

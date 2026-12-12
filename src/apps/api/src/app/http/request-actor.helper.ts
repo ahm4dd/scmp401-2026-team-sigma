@@ -1,10 +1,11 @@
 import { ProblemException } from '@/app/errors/problem-exception.js'
-import { generateRequestId, REQUEST_ID_HEADER } from '@/app/request-context/request-id.js'
+import { REQUEST_ID_HEADER, resolveRequestId } from '@/app/request-context/request-id.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { Request } from 'express'
+import type { ClsService } from 'nestjs-cls'
 
 export interface AuthenticatedActor {
   readonly userId: string
@@ -41,10 +42,11 @@ export function extractAuthenticatedActor(request: Request): AuthenticatedActor 
   }
 }
 
-export function extractRequestId(request: Request): string {
-  const header = request.headers[REQUEST_ID_HEADER]
-  if (typeof header === 'string' && header.trim().length > 0) {
-    return header.slice(0, 64)
+export function extractRequestId(request: Request, cls?: Pick<ClsService, 'getId'>): string {
+  const clsId: unknown = cls?.getId()
+  if (typeof clsId === 'string' && clsId.trim().length > 0) {
+    return clsId.slice(0, 64)
   }
-  return generateRequestId()
+  // Same strict syntax validation as RequestContextMiddleware; never trust unvalidated headers.
+  return resolveRequestId(request.headers[REQUEST_ID_HEADER]).requestId.slice(0, 64)
 }

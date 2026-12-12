@@ -23,13 +23,11 @@ import {
   withdrawalResponseSchema,
 } from '@workspace/contracts/accounts'
 import { problemDetailsSchema, uuidV4Schema } from '@workspace/contracts/common'
+import { ClsService } from 'nestjs-cls'
 
+import { extractIdempotencyContext } from '@/app/http/idempotency-header.helper.js'
+import { extractAuthenticatedActor, extractRequestId } from '@/app/http/request-actor.helper.js'
 import { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
-import { extractIdempotencyContext } from '@/modules/accounts/presentation/helpers/idempotency-header.helper.js'
-import {
-  extractAuthenticatedActor,
-  extractRequestId,
-} from '@/modules/accounts/presentation/helpers/request-actor.helper.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { Idempotent } from '@/shared-kernel/infrastructure/decorators/idempotent.decorator.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
@@ -60,7 +58,10 @@ function matchesIfNoneMatch(headerValue: string | string[] | undefined, etag: st
 @ApiTags('Accounts')
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly cls: ClsService,
+  ) {}
 
   @Post()
   @Roles(Role.CUSTOMER, Role.BANK_STAFF)
@@ -89,7 +90,7 @@ export class AccountsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AccountResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
 
     const account = await this.accountsService.createAccount({
       actorId: actor.userId,
@@ -168,7 +169,7 @@ export class AccountsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AccountResponse | undefined> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
 
     const account = await this.accountsService.getAccountById({
       accountId,
@@ -221,7 +222,7 @@ export class AccountsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<DepositResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
     const idempotency = extractIdempotencyContext(req, actor.userId, body)
 
     const result = await this.accountsService.deposit({
@@ -275,7 +276,7 @@ export class AccountsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<WithdrawalResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
     const idempotency = extractIdempotencyContext(req, actor.userId, body)
 
     const result = await this.accountsService.withdraw({

@@ -13,13 +13,11 @@ import {
 import { ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import { problemDetailsSchema, uuidV4Schema } from '@workspace/contracts/common'
 import { createTransferRequestSchema, transferResponseSchema } from '@workspace/contracts/transfers'
+import { ClsService } from 'nestjs-cls'
 
+import { extractIdempotencyContext } from '@/app/http/idempotency-header.helper.js'
+import { extractAuthenticatedActor, extractRequestId } from '@/app/http/request-actor.helper.js'
 import { TransfersService } from '@/modules/transfers/application/services/transfers.service.js'
-import { extractTransferIdempotencyContext } from '@/modules/transfers/presentation/helpers/idempotency-header.helper.js'
-import {
-  extractAuthenticatedActor,
-  extractRequestId,
-} from '@/modules/transfers/presentation/helpers/request-actor.helper.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { Idempotent } from '@/shared-kernel/infrastructure/decorators/idempotent.decorator.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
@@ -30,7 +28,10 @@ import type { Request, Response } from 'express'
 @ApiTags('Transfers')
 @Controller('transfers')
 export class TransfersController {
-  constructor(private readonly transfersService: TransfersService) {}
+  constructor(
+    private readonly transfersService: TransfersService,
+    private readonly cls: ClsService,
+  ) {}
 
   @Post()
   @Roles(Role.CUSTOMER)
@@ -67,8 +68,8 @@ export class TransfersController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TransferResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
-    const idempotency = extractTransferIdempotencyContext(req, actor.userId, body)
+    const requestId = extractRequestId(req, this.cls)
+    const idempotency = extractIdempotencyContext(req, actor.userId, body)
     const rawStepUp = req.headers['x-step-up-token']
     const stepUpToken = typeof rawStepUp === 'string' ? rawStepUp : undefined
 
@@ -114,7 +115,7 @@ export class TransfersController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TransferResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
 
     const receipt = await this.transfersService.getTransferById({
       transferId,

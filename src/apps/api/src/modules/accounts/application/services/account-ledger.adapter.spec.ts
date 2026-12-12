@@ -112,6 +112,16 @@ describe('account ledger adapter', () => {
     await expect(adapter.getEffectiveOverdraftLimit(USER_ID)).resolves.toEqual(
       Money.fromDb('500.0000'),
     )
+
+    accountRepository.findById
+      .mockResolvedValueOnce(makeAccount(SRC_ID, '3000.0000'))
+      .mockResolvedValueOnce(null)
+    const preFlight = await adapter.getTransferPreFlightContext(SRC_ID, DST_ID, USER_ID, NOW, NOW)
+    expect(preFlight.source?.accountId).toBe(SRC_ID)
+    expect(preFlight.destination).toBeNull()
+    expect(preFlight.sourcePendingHolds).toEqual(Money.fromDb('50.0000'))
+    expect(preFlight.dailyTransferTotalUtc).toEqual(Money.fromDb('100.0000'))
+    expect(preFlight.dailyOutboundTotalUtc).toEqual(Money.fromDb('150.0000'))
   })
 
   it('locks transfer accounts and handles missing source or destination gracefully', async () => {

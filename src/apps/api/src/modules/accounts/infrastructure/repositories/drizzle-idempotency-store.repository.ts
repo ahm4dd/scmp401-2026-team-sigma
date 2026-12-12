@@ -3,8 +3,7 @@ import { idempotencyKeys } from '@workspace/database/ledger'
 import { and, eq, gt, lte } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
-import { drizzleExecutorOf } from '@/app/database/drizzle-transaction.js'
-import { toAccountsPersistenceError } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
+import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
@@ -71,7 +70,7 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
           ),
         )
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -90,7 +89,7 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
         expiresAt: input.expiresAt,
       })
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -124,7 +123,7 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
         responseBody: row.responseBody,
       }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 }

@@ -9,8 +9,7 @@ import {
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
-import { drizzleExecutorOf } from '@/app/database/drizzle-transaction.js'
-import { toAccountsPersistenceError } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
+import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
@@ -63,7 +62,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         )
       return Money.fromDb(row?.total ?? '0.0000')
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -95,7 +94,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
       }
       return result
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -123,12 +122,12 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         )
       return Money.fromDb(row?.total ?? '0.0000')
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
   async getDailyTransferTotalUtc(
-    tx: TransactionContext,
+    tx: TransactionContext | undefined,
     accountId: string,
     utcDayStart: Date,
     utcDayEnd: Date,
@@ -151,12 +150,12 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         )
       return Money.fromDb(row?.total ?? '0.0000')
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
   async getDailyOutboundTotalForUserUtc(
-    tx: TransactionContext,
+    tx: TransactionContext | undefined,
     userId: string,
     utcDayStart: Date,
     utcDayEnd: Date,
@@ -180,7 +179,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         )
       return Money.fromDb(row?.total ?? '0.0000')
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -259,7 +258,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         )
       }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -404,7 +403,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
 
       return { items, hasMore }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 
@@ -448,11 +447,17 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         return null
       }
 
-      const debitLeg = legRows.find(
-        (leg) => leg.accountId === txRow.sourceAccountId && leg.side === 'DEBIT',
+      const isReversal =
+        typeof txRow.reversedTransactionId === 'string' && txRow.reversedTransactionId.length > 0
+      const sourceExpectedSide = isReversal ? 'CREDIT' : 'DEBIT'
+      const destinationExpectedSide = isReversal ? 'DEBIT' : 'CREDIT'
+
+      const sourceLeg = legRows.find(
+        (leg) => leg.accountId === txRow.sourceAccountId && leg.side === sourceExpectedSide,
       )
-      const creditLeg = legRows.find(
-        (leg) => leg.accountId === txRow.destinationAccountId && leg.side === 'CREDIT',
+      const destinationLeg = legRows.find(
+        (leg) =>
+          leg.accountId === txRow.destinationAccountId && leg.side === destinationExpectedSide,
       )
 
       return {
@@ -466,19 +471,19 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         amount: Money.fromDb(txRow.amount),
         currency: 'USD',
         sourceBalanceAfter:
-          debitLeg?.balanceAfter !== null && debitLeg?.balanceAfter !== undefined
-            ? Money.fromDb(debitLeg.balanceAfter)
+          sourceLeg?.balanceAfter !== null && sourceLeg?.balanceAfter !== undefined
+            ? Money.fromDb(sourceLeg.balanceAfter)
             : null,
         destinationBalanceAfter:
-          creditLeg?.balanceAfter !== null && creditLeg?.balanceAfter !== undefined
-            ? Money.fromDb(creditLeg.balanceAfter)
+          destinationLeg?.balanceAfter !== null && destinationLeg?.balanceAfter !== undefined
+            ? Money.fromDb(destinationLeg.balanceAfter)
             : null,
         amlFlagged: txRow.amlFlagged,
         referenceNote: txRow.referenceNote,
         createdAt: txRow.createdAt,
       }
     } catch (error) {
-      throw toAccountsPersistenceError(error)
+      throw toPersistenceError(error)
     }
   }
 

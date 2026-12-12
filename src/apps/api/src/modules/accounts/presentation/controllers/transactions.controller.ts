@@ -5,12 +5,10 @@ import {
   transactionHistoryResponseSchema,
 } from '@workspace/contracts/accounts'
 import { problemDetailsSchema } from '@workspace/contracts/common'
+import { ClsService } from 'nestjs-cls'
 
+import { extractAuthenticatedActor, extractRequestId } from '@/app/http/request-actor.helper.js'
 import { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
-import {
-  extractAuthenticatedActor,
-  extractRequestId,
-} from '@/modules/accounts/presentation/helpers/request-actor.helper.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
 
@@ -23,7 +21,10 @@ import type { Request, Response } from 'express'
 @ApiTags('Accounts')
 @Controller('transactions')
 export class TransactionsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly cls: ClsService,
+  ) {}
 
   @Get('history')
   @Roles(Role.CUSTOMER, Role.BANK_STAFF, Role.ADMIN_AUDITOR)
@@ -50,7 +51,7 @@ export class TransactionsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<TransactionHistoryResponse> {
     const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req)
+    const requestId = extractRequestId(req, this.cls)
 
     const result = await this.accountsService.getTransactionHistory({
       actorId: actor.userId,

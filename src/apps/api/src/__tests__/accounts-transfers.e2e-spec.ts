@@ -163,6 +163,44 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
     expect(res.body.errorCode).toBe(ErrorCode.ERR_UNAUTHORIZED_ACCESS)
   })
 
+  it('correlates outbox_events requestId with canonical X-Request-Id when header is missing or invalid', async () => {
+    const missingHeaderRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserA))
+      .send({ accountType: 'CURRENT' })
+      .expect(201)
+
+    const generatedReqId = missingHeaderRes.headers['x-request-id'] as string
+    expect(generatedReqId).toMatch(/^req_/u)
+
+    const outboxMissing = await db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, missingHeaderRes.body.accountId as string))
+    expect(outboxMissing[0]?.payload).toMatchObject({
+      audit: { requestId: generatedReqId },
+    })
+
+    const invalidHeaderRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserA))
+      .set('x-request-id', 'bad request id!')
+      .send({ accountType: 'CURRENT' })
+      .expect(201)
+
+    const canonicalReqId = invalidHeaderRes.headers['x-request-id'] as string
+    expect(canonicalReqId).toMatch(/^req_/u)
+    expect(canonicalReqId).not.toBe('bad request id!')
+
+    const outboxInvalid = await db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, invalidHeaderRes.body.accountId as string))
+    expect(outboxInvalid[0]?.payload).toMatchObject({
+      audit: { requestId: canonicalReqId },
+    })
+  })
+
   it('creates CURRENT and SAVINGS accounts with risk tiers, ETag, and double-entry opening deposits', async () => {
     // Low-risk CURRENT with $250 opening deposit
     const curRes = await request(app.getHttpServer())

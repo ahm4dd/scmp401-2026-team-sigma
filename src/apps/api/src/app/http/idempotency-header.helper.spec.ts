@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import { ProblemException } from '@/app/errors/problem-exception.js'
-import { extractIdempotencyContext } from '@/modules/accounts/presentation/helpers/idempotency-header.helper.js'
+import { extractIdempotencyContext } from '@/app/http/idempotency-header.helper.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { Request } from 'express'
 
 const KEY_1 = '11111111-1111-4111-8111-111111111111'
 
-describe('accounts idempotency-header.helper', () => {
+describe('shared http idempotency-header.helper', () => {
   it('produces canonical SHA-256 hash invariant to key ordering', () => {
     const reqA = {
       headers: { 'x-idempotency-key': KEY_1 },

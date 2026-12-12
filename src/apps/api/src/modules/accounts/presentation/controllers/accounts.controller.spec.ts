@@ -11,10 +11,15 @@ import type {
   WithdrawalResponse,
 } from '@workspace/contracts/accounts'
 import type { Request, Response } from 'express'
+import type { ClsService } from 'nestjs-cls'
 
 const ACCOUNT_ID = '00000000-0000-4000-8000-000000000001'
 const USER_ID = '00000000-0000-4000-8000-000000000010'
 const IDEM_KEY = '11111111-1111-4111-8111-111111111111'
+
+function makeCls(id = 'req-cls-1'): ClsService {
+  return { getId: () => id } as unknown as ClsService
+}
 
 function makeAccountDto(version = 3): AccountResponse {
   return {
@@ -57,7 +62,7 @@ describe('accounts controller', () => {
     const service = {
       createAccount: vi.fn().mockResolvedValue(dto),
     } as unknown as AccountsService
-    const controller = new AccountsController(service)
+    const controller = new AccountsController(service, makeCls())
     const req = {
       user: { userId: USER_ID, role: Role.CUSTOMER },
       headers: { 'x-request-id': 'req-1' },
@@ -82,7 +87,7 @@ describe('accounts controller', () => {
     const service = {
       listMyAccounts: vi.fn().mockResolvedValue(payload),
     } as unknown as AccountsService
-    const controller = new AccountsController(service)
+    const controller = new AccountsController(service, makeCls())
     const req = {
       user: { userId: USER_ID, role: Role.CUSTOMER },
       headers: {},
@@ -103,7 +108,7 @@ describe('accounts controller', () => {
     const service = {
       getAccountById: vi.fn().mockResolvedValue(dto),
     } as unknown as AccountsService
-    const controller = new AccountsController(service)
+    const controller = new AccountsController(service, makeCls())
 
     // No If-None-Match -> 200 DTO + ETag
     const { res: res1, headers: h1, getStatus: s1 } = makeMockRes()
@@ -162,7 +167,7 @@ describe('accounts controller', () => {
         .mockResolvedValueOnce({ replayed: false, status: 201, body: depBody })
         .mockResolvedValueOnce({ replayed: true, status: 201, body: depBody }),
     } as unknown as AccountsService
-    const controller = new AccountsController(service)
+    const controller = new AccountsController(service, makeCls())
     const req = {
       user: { userId: USER_ID, role: Role.CUSTOMER },
       headers: { 'x-idempotency-key': IDEM_KEY },
@@ -203,7 +208,7 @@ describe('accounts controller', () => {
         .mockResolvedValueOnce({ replayed: false, status: 201, body: wdBody })
         .mockResolvedValueOnce({ replayed: true, status: 201, body: wdBody }),
     } as unknown as AccountsService
-    const controller = new AccountsController(service)
+    const controller = new AccountsController(service, makeCls())
     const req = {
       user: { userId: USER_ID, role: Role.CUSTOMER },
       headers: { 'x-idempotency-key': IDEM_KEY },

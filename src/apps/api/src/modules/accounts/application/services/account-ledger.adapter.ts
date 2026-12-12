@@ -18,6 +18,7 @@ import type {
   LockedTransferAccounts,
   TransferIdempotencyContext,
   TransferIdempotencyReplayResult,
+  TransferPreFlightContext,
   TransferReceiptRecord,
 } from '@/modules/accounts/application/ports/account-ledger.port.js'
 import type { AccountRepositoryPort } from '@/modules/accounts/application/ports/account.repository.port.js'
@@ -93,6 +94,41 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
     return {
       source: source ? toSnapshot(source) : null,
       destination: destination ? toSnapshot(destination) : null,
+    }
+  }
+
+  async getTransferPreFlightContext(
+    sourceAccountId: string,
+    destinationAccountId: string,
+    actorUserId: string,
+    utcDayStart: Date,
+    utcDayEnd: Date,
+  ): Promise<TransferPreFlightContext> {
+    const [source, destination, sourcePendingHolds, dailyTransferTotalUtc, dailyOutboundTotalUtc] =
+      await Promise.all([
+        this.accountRepository.findById(sourceAccountId),
+        this.accountRepository.findById(destinationAccountId),
+        this.ledgerRepository.getPendingHoldTotal(sourceAccountId),
+        this.ledgerRepository.getDailyTransferTotalUtc(
+          undefined,
+          sourceAccountId,
+          utcDayStart,
+          utcDayEnd,
+        ),
+        this.ledgerRepository.getDailyOutboundTotalForUserUtc(
+          undefined,
+          actorUserId,
+          utcDayStart,
+          utcDayEnd,
+        ),
+      ])
+
+    return {
+      source: source ? toSnapshot(source) : null,
+      destination: destination ? toSnapshot(destination) : null,
+      sourcePendingHolds,
+      dailyTransferTotalUtc,
+      dailyOutboundTotalUtc,
     }
   }
 
@@ -187,9 +223,6 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
       {
         id: source.accountId,
         balance: input.newSourceBalance,
-        overdraftLimit: source.overdraftLimit,
-        status: source.status,
-        freezeReasonCode: source.freezeReasonCode,
         version: source.version + 1,
         updatedAt: input.occurredAt,
       },
@@ -201,9 +234,6 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
       {
         id: destination.accountId,
         balance: input.newDestinationBalance,
-        overdraftLimit: destination.overdraftLimit,
-        status: destination.status,
-        freezeReasonCode: destination.freezeReasonCode,
         version: destination.version + 1,
         updatedAt: input.occurredAt,
       },

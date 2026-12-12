@@ -132,22 +132,22 @@ describe('drizzle account repository', () => {
     ).rejects.toMatchObject({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT })
   })
 
-  it('findByIdsForUpdate deduplicates and locks IDs in ascending order', async () => {
+  it('findByIdsForUpdate deduplicates and locks IDs in one ascending sorted batch query', async () => {
     const rowA = makeAccountRow({ accountId: ACCOUNT_A })
     const rowB = makeAccountRow({ accountId: ACCOUNT_B })
-    const lockedOrder: string[] = []
-    const forMock = vi
-      .fn()
-      .mockResolvedValueOnce([rowA])
-      .mockResolvedValueOnce([rowB])
-      .mockResolvedValueOnce([])
+    const whereExprs: string[] = []
+    const orderByExprs: string[] = []
+    const forMock = vi.fn().mockResolvedValueOnce([rowA, rowB]).mockResolvedValueOnce([])
     const txExec = {
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn((expr: unknown) => {
-            lockedOrder.push(inspect(expr, { depth: 4 }))
+            whereExprs.push(inspect(expr, { depth: 4 }))
             return {
-              limit: vi.fn().mockReturnValue({ for: forMock }),
+              orderBy: vi.fn((orderExpr: unknown) => {
+                orderByExprs.push(inspect(orderExpr, { depth: 4 }))
+                return { for: forMock }
+              }),
             }
           }),
         }),
@@ -155,15 +155,22 @@ describe('drizzle account repository', () => {
     }
 
     const repo = new DrizzleAccountRepository(null)
+    const emptyMap = await withMockTx(txExec, (tx) => repo.findByIdsForUpdate(tx, []))
+    expect(emptyMap.size).toBe(0)
+    expect(txExec.select).not.toHaveBeenCalled()
+
     const map = await withMockTx(txExec, (tx) =>
       repo.findByIdsForUpdate(tx, [ACCOUNT_B, ACCOUNT_A, ACCOUNT_B]),
     )
 
-    expect(txExec.select).toHaveBeenCalledTimes(2)
+    expect(txExec.select).toHaveBeenCalledTimes(1)
+    expect(forMock).toHaveBeenCalledWith('update')
     expect([...map.keys()]).toEqual([ACCOUNT_A, ACCOUNT_B])
-    expect(lockedOrder).toHaveLength(2)
-    expect(lockedOrder[0]).toContain(ACCOUNT_A)
-    expect(lockedOrder[1]).toContain(ACCOUNT_B)
+    expect(whereExprs[0]).toContain(ACCOUNT_A)
+    expect(whereExprs[0]).toContain(ACCOUNT_B)
+    const whereSummary = String(whereExprs[0])
+    expect(whereSummary.indexOf(ACCOUNT_A)).toBeLessThan(whereSummary.indexOf(ACCOUNT_B))
+    expect(orderByExprs).toHaveLength(1)
 
     // Missing row omitted from map; DB error mapped
     const missingMap = await withMockTx(txExec, (tx) => repo.findByIdsForUpdate(tx, [ACCOUNT_A]))
@@ -293,6 +300,7 @@ describe('drizzle account repository', () => {
     const onConflictMock = vi.fn().mockResolvedValue(undefined)
     const returningMock = vi.fn().mockResolvedValueOnce([{ accountId: ACCOUNT_A }])
     const suspendReturning = vi.fn().mockResolvedValueOnce([{ accountId: ACCOUNT_A }])
+    const updateSetMock = vi.fn()
 
     const txExec = {
       insert: vi.fn().mockReturnValue({
@@ -304,10 +312,13 @@ describe('drizzle account repository', () => {
         }),
       }),
       update: vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: returningMock,
-          }),
+        set: vi.fn((patch: unknown) => {
+          updateSetMock(patch)
+          return {
+            where: vi.fn().mockReturnValue({
+              returning: returningMock,
+            }),
+          }
         }),
       }),
     }
@@ -320,19 +331,22 @@ describe('drizzle account repository', () => {
 
       await repo.setOpeningBalance(tx, agg)
 
+      const updatedAt = new Date('2026-12-01T00:05:00.000Z')
       await repo.updateBalanceAndVersion(
         tx,
         {
           id: ACCOUNT_A,
           balance: Money.fromDb('200.0000'),
-          overdraftLimit: Money.fromDb('200.0000'),
-          status: 'ACTIVE',
-          freezeReasonCode: null,
           version: 2,
-          updatedAt: new Date(),
+          updatedAt,
         },
         1,
       )
+      expect(updateSetMock).toHaveBeenLastCalledWith({
+        balance: '200.0000',
+        version: 2,
+        updatedAt,
+      })
 
       await repo.upsertDailyBalance(tx, {
         accountId: ACCOUNT_A,
@@ -352,9 +366,6 @@ describe('drizzle account repository', () => {
           {
             id: ACCOUNT_A,
             balance: Money.fromDb('200.0000'),
-            overdraftLimit: Money.fromDb('200.0000'),
-            status: 'ACTIVE',
-            freezeReasonCode: null,
             version: 2,
             updatedAt: new Date(),
           },
@@ -421,9 +432,6 @@ describe('drizzle account repository', () => {
           {
             id: ACCOUNT_A,
             balance: Money.fromDb('200.0000'),
-            overdraftLimit: Money.fromDb('200.0000'),
-            status: 'ACTIVE',
-            freezeReasonCode: null,
             version: 2,
             updatedAt: new Date(),
           },

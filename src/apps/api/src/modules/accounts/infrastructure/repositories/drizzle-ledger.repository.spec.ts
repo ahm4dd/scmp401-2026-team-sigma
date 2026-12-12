@@ -544,6 +544,43 @@ describe('drizzle ledger repository', () => {
     expect(record?.sourceBalanceAfter?.toDb()).toBe('125.0000')
     expect(record?.destinationBalanceAfter?.toDb()).toBe('275.0000')
 
+    // Compensating reversal transfer (reversedTransactionId !== null) uses inverted leg sides (CREDIT source, DEBIT destination)
+    const reversalTx = {
+      ...baseTx,
+      transactionId: TX_2,
+      reversedTransactionId: TX_1,
+      status: 'REVERSED' as const,
+    }
+    const dbReversal = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValueOnce([reversalTx]) }),
+          }),
+        })
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValueOnce([
+              { accountId: ACCT_A, userId: USER_A },
+              { accountId: ACCT_B, userId: USER_B },
+            ]),
+          }),
+        })
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValueOnce([
+              { accountId: ACCT_A, side: 'CREDIT', balanceAfter: '200.0000' },
+              { accountId: ACCT_B, side: 'DEBIT', balanceAfter: '200.0000' },
+            ]),
+          }),
+        }),
+    } as unknown as DrizzleExecutor
+    const reversalRecord = await new DrizzleLedgerRepository(dbReversal).findTransferById(TX_2)
+    expect(reversalRecord?.status).toBe('REVERSED')
+    expect(reversalRecord?.sourceBalanceAfter?.toDb()).toBe('200.0000')
+    expect(reversalRecord?.destinationBalanceAfter?.toDb()).toBe('200.0000')
+
     // Zero-leg transfer -> nullable balanceAfter fields
     const dbZeroLeg = {
       select: vi

@@ -128,16 +128,63 @@ export class TransfersService {
       }
     }
 
+    // Query auth cooldown and risk suspension outside the row-locked DB transaction (ADR 0007).
+    const [inRecoveryCooldown, riskCurrentOverdraftLimit] = await Promise.all([
+      this.recoveryCooldownPort.isInRecoveryCooldown(command.actorId, preCheckNow),
+      this.accountLedgerPort.getEffectiveOverdraftLimit(command.actorId),
+    ])
+
     const requiresStepUp = TransferAggregate.requiresStepUpMfa(amount)
     let stepUpVerified = false
     if (requiresStepUp) {
+      // Pre-validate accounts, daily limits, and balance capacity on pool reads before touching
+      // single-use step-up MFA so deterministic domain errors never burn the token (ADR 0007).
+      const { utcDayStart, utcDayEnd } = getUtcDayRange(preCheckNow)
+      const preFlight = await this.accountLedgerPort.getTransferPreFlightContext(
+        command.fromAccountId,
+        command.toAccountId,
+        command.actorId,
+        utcDayStart,
+        utcDayEnd,
+      )
+      try {
+        if (!preFlight.source) {
+          throw new DomainError(ErrorCode.ERR_NOT_FOUND)
+        }
+        if (preFlight.source.userId !== command.actorId) {
+          throw new DomainError(ErrorCode.ERR_FORBIDDEN_RESOURCE)
+        }
+        TransferAggregate.execute({
+          transferId: '00000000-0000-4000-8000-000000000000',
+          eventId: '00000000-0000-4000-8000-000000000000',
+          actorUserId: command.actorId,
+          source: preFlight.source,
+          destination: preFlight.destination,
+          amount,
+          sourcePendingHolds: preFlight.sourcePendingHolds,
+          riskCurrentOverdraftLimit,
+          dailyTransferTotalUtc: preFlight.dailyTransferTotalUtc,
+          dailyOutboundTotalUtc: preFlight.dailyOutboundTotalUtc,
+          inRecoveryCooldown,
+          stepUpVerified: true,
+          referenceNote,
+          occurredAt: preCheckNow,
+        })
+      } catch (error) {
+        if (error instanceof DomainError) {
+          await this.#auditTransferFailureSafely(command, amount, error)
+        }
+        throw error
+      }
+
+      // Intentional SR-3.4 gate: step-up MFA is required strictly above $2,500.00.
       stepUpVerified = await this.stepUpMfaPort.verifyStepUpToken({
         userId: command.actorId,
         token: (command.stepUpToken ?? '').trim(),
         action: 'TRANSFER',
         fromAccountId: command.fromAccountId,
         toAccountId: command.toAccountId,
-        amount: command.amount,
+        amount: amount.toDb(),
       })
       if (!stepUpVerified) {
         const err = new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
@@ -145,12 +192,6 @@ export class TransfersService {
         throw err
       }
     }
-
-    // Query auth cooldown and risk suspension outside the row-locked DB transaction (ADR 0007).
-    const [inRecoveryCooldown, riskCurrentOverdraftLimit] = await Promise.all([
-      this.recoveryCooldownPort.isInRecoveryCooldown(command.actorId, preCheckNow),
-      this.accountLedgerPort.getEffectiveOverdraftLimit(command.actorId),
-    ])
 
     try {
       return await this.accountLedgerPort.executeInTransaction<TransferMutationResult>(
