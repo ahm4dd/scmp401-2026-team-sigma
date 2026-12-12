@@ -1,1 +1,364 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-surface: #faf8f5;
+  --color-on-surface: #1c1917;
+  --color-surface-card: #ffffff;
+  --color-on-surface-card: #1c1917;
+  --color-surface-recessed: #f2eee8;
+  --color-on-surface-recessed: #1c1917;
+  --color-on-surface-muted: #57534e;
+  --color-outline: #e6e1d8;
+
+  /* Compatibility aliases */
+  --color-canvas: #faf8f5;
+  --color-border: #e6e1d8;
+  --color-ink: #1c1917;
+  --color-muted: #57534e;
+
+  --color-primary: #1e4337;
+  --color-on-primary: #ffffff;
+  --color-primary-hover: #163329;
+  --color-on-primary-hover: #ffffff;
+  --color-primary-tint: #ecf3f0;
+  --color-on-primary-tint: #1e4337;
+
+  --color-error: #991b1b;
+  --color-error-bg: #fdf1f1;
+  --color-error-border: #f5c2c2;
+
+  --color-caution: #9a3412;
+  --color-caution-bg: #fdf4ec;
+  --color-caution-border: #f3d5b5;
+
+  --color-success: #166534;
+  --color-success-bg: #eff7f1;
+  --color-success-border: #c6e2ce;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 36px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 24px;
+
+  --font-display:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-balance:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-headline:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-title:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-body:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --font-label:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --font-mono:
+    'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-display-balance: 32px;
+  --text-display-balance--line-height: 38px;
+  --text-display-balance--letter-spacing: -0.8px;
+  --text-display-balance--font-weight: 600;
+
+  --text-balance-card: 26px;
+  --text-balance-card--line-height: 32px;
+  --text-balance-card--letter-spacing: -0.65px;
+  --text-balance-card--font-weight: 600;
+
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 30px;
+  --text-headline-lg--letter-spacing: -0.6px;
+  --text-headline-lg--font-weight: 600;
+
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 26px;
+  --text-headline-md--letter-spacing: -0.5px;
+  --text-headline-md--font-weight: 600;
+
+  --text-title-md: 16px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--letter-spacing: -0.25px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 15px;
+  --text-body-lg--line-height: 22px;
+  --text-body-lg--letter-spacing: 0px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 21px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 19px;
+  --text-body-sm--letter-spacing: 0px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0px;
+  --text-label-lg--font-weight: 500;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.1px;
+  --text-label-sm--font-weight: 500;
+
+  --text-mono-otp: 20px;
+  --text-mono-otp--line-height: 28px;
+  --text-mono-otp--letter-spacing: 0px;
+  --text-mono-otp--font-weight: 600;
+
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 18px;
+  --text-mono-md--letter-spacing: 0px;
+  --text-mono-md--font-weight: 500;
+
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+  --text-mono-sm--letter-spacing: 0px;
+  --text-mono-sm--font-weight: 400;
+
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-surface-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-confirm-wash: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --duration-tactile: 150ms;
+  --duration-reveal: 200ms;
+  --duration-surface-enter: 220ms;
+  --duration-confirm-wash: 300ms;
+}
+
+body {
+  font-family:
+    'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-color: #faf8f5;
+  color: #1c1917;
+}
+
+.font-mono-tabular {
+  font-family:
+    'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.whisper-shadow {
+  box-shadow:
+    0 1px 2px rgba(28, 25, 23, 0.04),
+    0 8px 24px -12px rgba(28, 25, 23, 0.06);
+}
+
+.pill-shadow {
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
+}
+
+.spotlight-surface {
+  position: relative;
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-opacity: 0;
+  transition:
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spotlight-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--spot-opacity);
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: radial-gradient(
+    260px circle at var(--spot-x) var(--spot-y),
+    rgba(30, 67, 55, 0.055),
+    rgba(242, 238, 232, 0.08) 45%,
+    transparent 75%
+  );
+  z-index: 0;
+}
+
+.spotlight-surface:hover {
+  border-color: rgba(30, 67, 55, 0.24);
+  box-shadow:
+    0 1px 3px rgba(28, 25, 23, 0.05),
+    0 10px 26px -14px rgba(30, 67, 55, 0.12);
+}
+
+.spotlight-surface > * {
+  position: relative;
+  z-index: 1;
+}
+
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.disclosure-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.disclosure-inner {
+  overflow: hidden;
+}
+
+@keyframes spin-subtle {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner-ring {
+  animation: spin-subtle 750ms linear infinite;
+}
+
+@keyframes otp-digit-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-otp-digit-pop {
+  animation: otp-digit-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes otp-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  14% {
+    transform: translateX(-10px);
+  }
+  28% {
+    transform: translateX(10px);
+  }
+  42% {
+    transform: translateX(-7px);
+  }
+  56% {
+    transform: translateX(7px);
+  }
+  72% {
+    transform: translateX(-3px);
+  }
+  86% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-otp-shake {
+  animation: otp-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes digit-roll-up {
+  from {
+    transform: translateY(85%);
+    opacity: 0.25;
+  }
+  to {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+}
+
+.animate-digit-roll-up {
+  animation: digit-roll-up 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes digit-roll-down {
+  from {
+    transform: translateY(-85%);
+    opacity: 0.25;
+  }
+  to {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+}
+
+.animate-digit-roll-down {
+  animation: digit-roll-down 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes receipt-stroke-draw {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-receipt-stroke-draw {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: receipt-stroke-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes workspace-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-workspace-fade-in {
+  animation: workspace-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media print {
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { ModalDepthProvider } from '@workspace/ui'
 import { useMemo } from 'react'
 
 import { createQueryClient } from '@/lib/query-client.js'
@@ -11,5 +12,10 @@ export interface AppProvidersProps {
 
 export function AppProviders({ children }: AppProvidersProps) {
   const queryClient = useMemo(() => createQueryClient(), [])
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ModalDepthProvider>{children}</ModalDepthProvider>
+    </QueryClientProvider>
+  )
 }
