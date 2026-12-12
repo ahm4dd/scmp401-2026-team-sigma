@@ -374,3 +374,63 @@ describe('env schema production CORS_ORIGINS guard (M8)', () => {
     )
   })
 })
+
+describe('env schema rate-limit defaults and production bounds (S3-21)', () => {
+  it('defaults rate-limit settings to SAS §4.3 100 req/min API and 5 req/min auth', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test' })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.RATE_LIMIT_TTL_MS).toBe(60_000)
+    expect(result.data?.RATE_LIMIT_DEFAULT_MAX).toBe(100)
+    expect(result.data?.RATE_LIMIT_AUTH_MAX).toBe(5)
+    expect(result.data?.RATE_LIMIT_KEY_PREFIX).toBeUndefined()
+  })
+
+  it('allows non-production rate-limit overrides for isolated E2E tests', () => {
+    const result = envSchema.safeParse({
+      NODE_ENV: 'test',
+      RATE_LIMIT_TTL_MS: '60000',
+      RATE_LIMIT_DEFAULT_MAX: '3',
+      RATE_LIMIT_AUTH_MAX: '200',
+      RATE_LIMIT_KEY_PREFIX: 'sigma:e2e',
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.RATE_LIMIT_DEFAULT_MAX).toBe(3)
+    expect(result.data?.RATE_LIMIT_AUTH_MAX).toBe(200)
+    expect(result.data?.RATE_LIMIT_KEY_PREFIX).toBe('sigma:e2e')
+  })
+
+  it('rejects loosened rate limits when NODE_ENV is production', () => {
+    const result = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      RATE_LIMIT_TTL_MS: '1000',
+      RATE_LIMIT_DEFAULT_MAX: '101',
+      RATE_LIMIT_AUTH_MAX: '6',
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['RATE_LIMIT_TTL_MS'] }),
+    )
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['RATE_LIMIT_DEFAULT_MAX'] }),
+    )
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['RATE_LIMIT_AUTH_MAX'] }),
+    )
+  })
+
+  it('defaults TRUST_PROXY_HOPS to 0 and accepts 1..10 while rejecting out-of-range values', () => {
+    const defaults = envSchema.safeParse({ NODE_ENV: 'test' })
+    expect(defaults.success).toBe(true)
+    expect(defaults.data?.TRUST_PROXY_HOPS).toBe(0)
+
+    const valid = envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '2' })
+    expect(valid.success).toBe(true)
+    expect(valid.data?.TRUST_PROXY_HOPS).toBe(2)
+
+    expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '-1' }).success).toBe(false)
+    expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '11' }).success).toBe(false)
+  })
+})

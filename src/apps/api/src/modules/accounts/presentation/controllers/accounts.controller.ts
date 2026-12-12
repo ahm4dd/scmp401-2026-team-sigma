@@ -25,6 +25,7 @@ import {
 import { problemDetailsSchema, uuidV4Schema } from '@workspace/contracts/common'
 import { ClsService } from 'nestjs-cls'
 
+import { formatStrongEtag, matchesIfNoneMatch } from '@/app/http/etag-precondition.helper.js'
 import { extractIdempotencyContext } from '@/app/http/idempotency-header.helper.js'
 import { extractAuthenticatedActor, extractRequestId } from '@/app/http/request-actor.helper.js'
 import { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
@@ -43,17 +44,6 @@ import type {
   WithdrawalResponse,
 } from '@workspace/contracts/accounts'
 import type { Request, Response } from 'express'
-
-function matchesIfNoneMatch(headerValue: string | string[] | undefined, etag: string): boolean {
-  if (headerValue === undefined) {
-    return false
-  }
-  const raw = Array.isArray(headerValue) ? headerValue.join(',') : headerValue
-  return raw
-    .split(',')
-    .map((candidate) => candidate.trim())
-    .some((candidate) => candidate === '*' || candidate === etag)
-}
 
 @ApiTags('Accounts')
 @Controller('accounts')
@@ -101,7 +91,7 @@ export class AccountsController {
       ownerUserId: body.ownerUserId,
     })
 
-    res.setHeader('ETag', `"v${account.version}"`)
+    res.setHeader('ETag', formatStrongEtag(account.version))
     res.setHeader('Cache-Control', 'no-store')
     return account
   }
@@ -178,7 +168,7 @@ export class AccountsController {
       requestId,
     })
 
-    const etag = `"v${account.version}"`
+    const etag = formatStrongEtag(account.version)
     res.setHeader('ETag', etag)
     res.setHeader('Cache-Control', 'no-store')
 
@@ -223,7 +213,7 @@ export class AccountsController {
   ): Promise<DepositResponse> {
     const actor = extractAuthenticatedActor(req)
     const requestId = extractRequestId(req, this.cls)
-    const idempotency = extractIdempotencyContext(req, actor.userId, body)
+    const idempotency = extractIdempotencyContext(req, actor.userId, body, this.cls)
 
     const result = await this.accountsService.deposit({
       accountId,
@@ -277,7 +267,7 @@ export class AccountsController {
   ): Promise<WithdrawalResponse> {
     const actor = extractAuthenticatedActor(req)
     const requestId = extractRequestId(req, this.cls)
-    const idempotency = extractIdempotencyContext(req, actor.userId, body)
+    const idempotency = extractIdempotencyContext(req, actor.userId, body, this.cls)
 
     const result = await this.accountsService.withdraw({
       accountId,

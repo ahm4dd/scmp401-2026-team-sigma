@@ -31,6 +31,9 @@ export function createCorsOptions(rawOrigins: string): CorsOptions {
       'Idempotent-Replayed',
       'Retry-After',
       'X-Content-SHA256',
+      'X-RateLimit-Limit',
+      'X-RateLimit-Remaining',
+      'X-RateLimit-Reset',
       'X-Request-Id',
     ],
   }

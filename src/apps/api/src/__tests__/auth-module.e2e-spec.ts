@@ -215,6 +215,10 @@ describe.runIf(hasInfra)(
         savedEnv[key] = process.env[key]
         process.env[key] = process.env[key] || fallback
       }
+      // Override auth rate limit inside this multi-user lockout/recovery suite so the
+      // 50+ auth calls in 2s exercise SR-1.2/1.3/1.4 without tripping the 5/min perimeter throttle.
+      savedEnv['RATE_LIMIT_AUTH_MAX'] = process.env['RATE_LIMIT_AUTH_MAX']
+      process.env['RATE_LIMIT_AUTH_MAX'] = '200'
       mfaKeyBase64 = process.env['MFA_ENCRYPTION_KEY'] as string
       backupPepper = process.env['BACKUP_CODE_PEPPER'] as string
 

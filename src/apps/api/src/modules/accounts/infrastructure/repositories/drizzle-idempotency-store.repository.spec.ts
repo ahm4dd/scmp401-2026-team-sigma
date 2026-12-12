@@ -40,6 +40,7 @@ describe('drizzle idempotency store repository', () => {
 
   it('findActiveRecordOutsideTx and findActiveRecord return found/not-found and map errors', async () => {
     const now = new Date('2026-12-01T12:00:00.000Z')
+    const expiresAt = new Date('2026-12-02T12:00:00.000Z')
     const limitMock = vi
       .fn()
       .mockResolvedValueOnce([
@@ -47,6 +48,7 @@ describe('drizzle idempotency store repository', () => {
           requestHash: 'hash-1',
           responseStatus: 201,
           responseBody: { accountId: 'acc-1' },
+          expiresAt,
         },
       ])
       .mockResolvedValueOnce([])
@@ -66,6 +68,7 @@ describe('drizzle idempotency store repository', () => {
       requestHash: 'hash-1',
       responseStatus: 201,
       responseBody: { accountId: 'acc-1' },
+      expiresAt,
     })
     await expect(repo.findActiveRecordOutsideTx(SCOPE, now)).resolves.toEqual({ found: false })
     await expect(repo.findActiveRecordOutsideTx(SCOPE, now)).rejects.toMatchObject({
@@ -130,5 +133,29 @@ describe('drizzle idempotency store repository', () => {
         }),
       ).rejects.toMatchObject({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT })
     })
+  })
+
+  it('deleteExpiredRecords deletes expired rows in bounded batches and maps DB errors', async () => {
+    const now = new Date('2026-12-01T12:00:00.000Z')
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rowCount: null })
+      .mockRejectedValueOnce(new Error('db fail'))
+    const db = { execute } as unknown as DrizzleExecutor
+
+    const repo = new DrizzleIdempotencyStoreRepository(db)
+    await expect(repo.deleteExpiredRecords(now, 2)).resolves.toBe(5)
+    expect(execute).toHaveBeenCalledTimes(3)
+
+    await expect(repo.deleteExpiredRecords(now, 2)).resolves.toBe(0)
+    expect(execute).toHaveBeenCalledTimes(4)
+
+    await expect(repo.deleteExpiredRecords(now, 2)).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
+    await expect(repo.deleteExpiredRecords(now, 0)).rejects.toThrowError(RangeError)
   })
 })

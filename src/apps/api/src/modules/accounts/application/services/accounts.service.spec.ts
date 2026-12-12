@@ -429,6 +429,7 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         requestHash: 'b'.repeat(64),
         responseStatus: 201,
         responseBody: {},
+        expiresAt: new Date('2026-12-02T00:00:00.000Z'),
       })
       await expect(service.deposit(cmd)).rejects.toThrowError(
         expect.objectContaining({ code: ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH }),
@@ -441,6 +442,7 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         requestHash: HASH,
         responseStatus: 201,
         responseBody: { transactionId: 'recovered' },
+        expiresAt: new Date('2026-12-02T00:00:00.000Z'),
       })
       await expect(service.deposit(cmd)).resolves.toEqual({
         replayed: true,
@@ -495,6 +497,7 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         requestHash: HASH,
         responseStatus: 201,
         responseBody: { transactionId: 'wd-replay' },
+        expiresAt: new Date('2026-12-02T00:00:00.000Z'),
       })
       await expect(service.withdraw(cmd)).resolves.toEqual({
         replayed: true,
@@ -508,6 +511,7 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         requestHash: 'b'.repeat(64),
         responseStatus: 201,
         responseBody: {},
+        expiresAt: new Date('2026-12-02T00:00:00.000Z'),
       })
       await expect(service.withdraw(cmd)).rejects.toThrowError(
         expect.objectContaining({ code: ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH }),
@@ -530,6 +534,7 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         requestHash: 'b'.repeat(64),
         responseStatus: 201,
         responseBody: {},
+        expiresAt: new Date('2026-12-02T00:00:00.000Z'),
       })
       await expect(service.withdraw(cmd)).rejects.toThrowError(
         expect.objectContaining({ code: ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH }),

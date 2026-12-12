@@ -177,6 +177,7 @@ describe('account ledger adapter', () => {
       requestHash: 'a'.repeat(64),
       responseStatus: 201,
       responseBody: { transferId: 'tr-1' },
+      expiresAt: NOW,
     })
     await expect(adapter.checkIdempotencyInTx(TX, context, NOW)).resolves.toEqual({
       replayed: true,
@@ -189,6 +190,7 @@ describe('account ledger adapter', () => {
       requestHash: 'b'.repeat(64),
       responseStatus: 201,
       responseBody: { transferId: 'tr-1' },
+      expiresAt: NOW,
     })
     await expect(adapter.checkIdempotencyInTx(TX, context, NOW)).rejects.toThrowError(
       expect.objectContaining({ code: ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH }),
@@ -206,6 +208,7 @@ describe('account ledger adapter', () => {
       requestHash: 'a'.repeat(64),
       responseStatus: 201,
       responseBody: { transferId: 'tr-outside' },
+      expiresAt: NOW,
     })
     await expect(adapter.findIdempotencyOutsideTx(context, NOW)).resolves.toEqual({
       replayed: true,
@@ -218,6 +221,7 @@ describe('account ledger adapter', () => {
       requestHash: 'b'.repeat(64),
       responseStatus: 201,
       responseBody: {},
+      expiresAt: NOW,
     })
     await expect(adapter.findIdempotencyOutsideTx(context, NOW)).rejects.toThrowError(
       expect.objectContaining({ code: ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH }),

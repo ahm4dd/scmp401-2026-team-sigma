@@ -1,6 +1,7 @@
 import { createMock } from '@golevelup/ts-vitest'
 import { describe, expect, it } from 'vitest'
 
+import { Aes256GcmPiiCipher } from '@/app/crypto/aes256-gcm-pii.cipher.js'
 import { Aes256GcmCryptoAdapter } from '@/modules/auth/infrastructure/adapters/aes256-gcm-crypto.adapter.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
@@ -20,7 +21,7 @@ function makeCryptoAdapter(
     if (key === 'BACKUP_CODE_PEPPER') return (pepper ?? undefined) as never
     return undefined as never
   })
-  return new Aes256GcmCryptoAdapter(config)
+  return new Aes256GcmCryptoAdapter(config, new Aes256GcmPiiCipher(config))
 }
 
 describe('aes-256-gcm crypto adapter (F13, F18, ADR 0004)', () => {

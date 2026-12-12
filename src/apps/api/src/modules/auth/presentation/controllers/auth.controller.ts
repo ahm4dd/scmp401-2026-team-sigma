@@ -45,6 +45,7 @@ import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
+import { ThrottleProfile } from '@/shared-kernel/infrastructure/decorators/throttle-profile.decorator.js'
 
 import type { Env } from '@/app/config/env.schema.js'
 import type {
@@ -88,6 +89,7 @@ export class AuthController {
   }
 
   @Public()
+  @ThrottleProfile('auth')
   @Post('login')
   @HttpCode(200)
   @SerializeOptions({ schema: loginResponseSchema })
@@ -151,6 +153,7 @@ export class AuthController {
   }
 
   @Public()
+  @ThrottleProfile('auth')
   @Post('mfa/verify')
   @HttpCode(200)
   @SerializeOptions({ schema: authSessionResponseSchema })
@@ -209,6 +212,7 @@ export class AuthController {
     return completed.body
   }
 
+  @ThrottleProfile('auth')
   @Post('mfa/step-up')
   @Roles(Role.CUSTOMER, Role.BANK_STAFF, Role.ADMIN_AUDITOR)
   @HttpCode(200)
@@ -364,6 +368,7 @@ export class AuthController {
   }
 
   @Public()
+  @ThrottleProfile('auth')
   @Post('recover/password/request')
   @HttpCode(202)
   @SerializeOptions({ schema: passwordRecoveryRequestedResponseSchema })
@@ -403,6 +408,7 @@ export class AuthController {
   }
 
   @Public()
+  @ThrottleProfile('auth')
   @Post('recover/password/confirm')
   @HttpCode(200)
   @SerializeOptions({ schema: passwordRecoveryConfirmResponseSchema })
@@ -460,6 +466,7 @@ export class AuthController {
   }
 
   @Public()
+  @ThrottleProfile('auth')
   @Post('recover/mfa')
   @HttpCode(200)
   @SerializeOptions({ schema: mfaRecoveryResponseSchema })
@@ -511,6 +518,7 @@ export class AuthController {
     })
   }
 
+  @ThrottleProfile('auth')
   @Post('recover/unlock')
   @Roles(Role.BANK_STAFF, Role.ADMIN_AUDITOR)
   @HttpCode(200)

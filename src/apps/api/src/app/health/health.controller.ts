@@ -1,6 +1,7 @@
 import { Controller, Get, SerializeOptions, UseFilters } from '@nestjs/common'
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus'
+import { SkipThrottle } from '@nestjs/throttler'
 import { healthResponseSchema, readinessResponseSchema } from '@workspace/contracts/common'
 
 import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
@@ -14,6 +15,7 @@ import type { HealthCheckResult } from '@nestjs/terminus'
 import type { HealthResponse } from '@workspace/contracts/common'
 
 @ApiTags('Operational')
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(
