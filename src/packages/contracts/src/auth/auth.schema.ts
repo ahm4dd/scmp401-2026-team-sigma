@@ -199,11 +199,13 @@ export const verifyMfaRequestSchema = z
     description: 'Second-step MFA verification request payload (SR-1.1, UC-01).',
   })
 
-export const stepUpActionSchema = z.enum(['TRANSFER', 'ACCOUNT_FREEZE', 'ACCOUNT_UNLOCK']).meta({
-  description:
-    'High-value or privileged operation category protected by step-up MFA (SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
-  examples: ['TRANSFER'],
-})
+export const stepUpActionSchema = z
+  .enum(['TRANSFER', 'ACCOUNT_FREEZE', 'ACCOUNT_UNLOCK', 'MFA_RECOVERY_REFERENCE'])
+  .meta({
+    description:
+      'High-value or privileged operation category protected by step-up MFA (SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
+    examples: ['TRANSFER'],
+  })
 
 export const transferStepUpMfaRequestSchema = z
   .strictObject({
@@ -282,15 +284,40 @@ export const accountUnlockStepUpMfaRequestSchema = z
       'Step-up MFA request payload bound to a staff-verified user account unlock (SR-1.5, UC-08, ADR 0013).',
   })
 
+const staffReasonCodeSchema = z.string().trim().min(3).max(64)
+
+export const mfaRecoveryReferenceStepUpMfaRequestSchema = z
+  .strictObject({
+    action: z.literal('MFA_RECOVERY_REFERENCE').meta({
+      description:
+        'Step-up MFA action for issuing a staff KYC MFA recovery reference (SR-1.4, ADR 0013).',
+      examples: ['MFA_RECOVERY_REFERENCE'],
+    }),
+    totpCode: totpCodeSchema,
+    userId: uuidV4Schema.meta({
+      description: 'Customer UUID the recovery reference will be issued for.',
+      examples: ['22222222-2222-4222-8222-222222222222'],
+    }),
+    reasonCode: staffReasonCodeSchema.meta({
+      description: 'Mandatory KYC re-verification reason code bound into the proof.',
+      examples: ['KYC_REVERIFIED_IN_BRANCH'],
+    }),
+  })
+  .meta({
+    description:
+      'Step-up MFA request payload bound to issuing a staff KYC MFA recovery reference (SR-1.4, UC-08, ADR 0013).',
+  })
+
 export const stepUpMfaRequestSchema = z
   .discriminatedUnion('action', [
     transferStepUpMfaRequestSchema,
     accountFreezeStepUpMfaRequestSchema,
     accountUnlockStepUpMfaRequestSchema,
+    mfaRecoveryReferenceStepUpMfaRequestSchema,
   ])
   .meta({
     description:
-      'Request payload to obtain a single-use 5-minute step-up MFA token for high-value transfers or privileged freeze/unlock actions (SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
+      'Request payload to obtain a single-use 5-minute step-up MFA token for high-value transfers or privileged freeze, unlock, or MFA recovery reference actions (SR-1.4, SR-1.5, SR-3.4, SR-4.4, ADR 0013).',
   })
 
 export const stepUpMfaResponseSchema = z
@@ -424,6 +451,63 @@ export const mfaRecoveryMethodSchema = z.enum(['BACKUP_CODE', 'STAFF_KYC_VERIFIC
   examples: ['BACKUP_CODE'],
 })
 
+const STAFF_KYC_REFERENCE_PATTERN = /^KYC-CLR-[0-9A-F]{32}$/u
+
+export const staffKycReferenceRequestSchema = z
+  .strictObject({
+    userId: uuidV4Schema.meta({
+      description: 'Customer UUID whose identity staff re-verified and who will recover MFA.',
+      examples: ['22222222-2222-4222-8222-222222222222'],
+    }),
+    reasonCode: staffReasonCodeSchema.meta({
+      description:
+        'Mandatory KYC re-verification reason code recorded in the immutable audit log (SR-1.4, DR-4).',
+      examples: ['KYC_REVERIFIED_IN_BRANCH'],
+    }),
+    complianceNote: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .optional()
+      .meta({
+        description: 'Optional staff note on how identity was re-verified.',
+        examples: ['Passport checked at desk 4.'],
+      }),
+  })
+  .meta({
+    description:
+      'Staff request to issue a single-use KYC MFA recovery reference after re-verifying a customer (SR-1.4, UC-08).',
+  })
+
+export const staffKycReferenceResponseSchema = z
+  .object({
+    userId: uuidV4Schema,
+    staffVerificationReference: z
+      .string()
+      .regex(STAFF_KYC_REFERENCE_PATTERN)
+      .meta({
+        description:
+          'Single-use 15-minute reference the customer enters at POST /api/v1/auth/recover/mfa. Hand it to the verified customer only; never store, log, or cache it.',
+        examples: ['KYC-CLR-0123456789ABCDEF0123456789ABCDEF'],
+      }),
+    issuedBy: uuidV4Schema.meta({
+      description: 'UUID of the BANK_STAFF or ADMIN_AUDITOR actor who issued the reference.',
+      examples: ['33333333-3333-4333-8333-333333333333'],
+    }),
+    reasonCode: z.string().meta({
+      description: 'Audit reason code recorded for the issuance.',
+      examples: ['KYC_REVERIFIED_IN_BRANCH'],
+    }),
+    expiresAt: z.iso.datetime().meta({
+      description: 'UTC ISO 8601 expiry of the reference (15 minutes after issuance).',
+      examples: ['2026-12-10T18:47:00.000Z'],
+    }),
+  })
+  .meta({
+    description: 'Issued single-use staff KYC MFA recovery reference (SR-1.4, UC-08).',
+  })
+
 export const mfaRecoveryRequestSchema = z
   .strictObject({
     email: z
@@ -489,9 +573,20 @@ export const mfaRecoveryResponseSchema = z
       description: 'UTC ISO 8601 timestamp when MFA recovery completed.',
       examples: ['2026-12-10T18:32:00.000Z'],
     }),
+    totpProvisioningUri: z
+      .string()
+      .regex(/^otpauth:\/\/totp\/\S+$/u)
+      .meta({
+        description:
+          'One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this response (ADR 0014). Show it as a QR code for the user to scan; never store, log, or cache it.',
+        examples: [
+          'otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30',
+        ],
+      }),
   })
   .meta({
-    description: 'MFA recovery completion response with enforced 24-hour cooldown terms.',
+    description:
+      'MFA recovery completion response with enforced 24-hour cooldown terms and the one-time provisioning URI for the new factor.',
   })
 
 export const unlockAccountRequestSchema = z
@@ -558,6 +653,9 @@ export type StepUpAction = z.infer<typeof stepUpActionSchema>
 export type TransferStepUpMfaRequest = z.infer<typeof transferStepUpMfaRequestSchema>
 export type AccountFreezeStepUpMfaRequest = z.infer<typeof accountFreezeStepUpMfaRequestSchema>
 export type AccountUnlockStepUpMfaRequest = z.infer<typeof accountUnlockStepUpMfaRequestSchema>
+export type MfaRecoveryReferenceStepUpMfaRequest = z.infer<
+  typeof mfaRecoveryReferenceStepUpMfaRequestSchema
+>
 export type StepUpMfaRequest = z.infer<typeof stepUpMfaRequestSchema>
 export type StepUpMfaResponse = z.infer<typeof stepUpMfaResponseSchema>
 export type CurrentUserResponse = z.infer<typeof currentUserResponseSchema>
@@ -568,6 +666,8 @@ export type PasswordRecoveryRequestedResponse = z.infer<
 export type PasswordRecoveryConfirmRequest = z.infer<typeof passwordRecoveryConfirmRequestSchema>
 export type PasswordRecoveryConfirmResponse = z.infer<typeof passwordRecoveryConfirmResponseSchema>
 export type MfaRecoveryMethod = z.infer<typeof mfaRecoveryMethodSchema>
+export type StaffKycReferenceRequest = z.infer<typeof staffKycReferenceRequestSchema>
+export type StaffKycReferenceResponse = z.infer<typeof staffKycReferenceResponseSchema>
 export type MfaRecoveryRequest = z.infer<typeof mfaRecoveryRequestSchema>
 export type MfaRecoveryResponse = z.infer<typeof mfaRecoveryResponseSchema>
 export type UnlockAccountRequest = z.infer<typeof unlockAccountRequestSchema>

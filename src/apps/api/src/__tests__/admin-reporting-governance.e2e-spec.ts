@@ -436,15 +436,12 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .expect(403)
     expect(auditorUnfreezeRes.body.errorCode).toBe(ErrorCode.ERR_FORBIDDEN_ROLE)
 
-    // While FROZEN, even after fresh login, customer transactions return 409 ERR_ACCOUNT_STATE_INVALID
-    const reloginCustomer = await loginUser(app, customer)
-    const frozenWithdrawRes = await request(app.getHttpServer())
-      .post(`/api/v1/accounts/${accountId}/withdrawals`)
-      .set(withCsrf(reloginCustomer))
-      .set('x-idempotency-key', randomUUID())
-      .send({ amount: '10.00' })
-      .expect(409)
-    expect(frozenWithdrawRes.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
+    // While FROZEN the owner cannot sign in (UC-01 1a, ADR 0015, #126)
+    const frozenLoginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: customer.email, password: TEST_PASSWORD })
+      .expect(403)
+    expect(frozenLoginRes.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_FROZEN)
 
     // BANK_STAFF with stale ETag gets 412, then succeeds with "v2" -> ETag "v3"
     await request(app.getHttpServer())
@@ -486,6 +483,15 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .send({ reasonCode: 'COMPLIANCE_CLEARED', complianceReference: 'COMP-2026-001' })
       .expect(409)
     expect(currentUnfreezeOnActive.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
+
+    // No other frozen account: the owner signs in and transacts again
+    const reloginCustomer = await loginUser(app, customer)
+    await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${accountId}/withdrawals`)
+      .set(withCsrf(reloginCustomer))
+      .set('x-idempotency-key', randomUUID())
+      .send({ amount: '10.00' })
+      .expect(201)
 
     await drainUntilAuditAction(outboxWorker, db, accountId, 'account.unfrozen')
 

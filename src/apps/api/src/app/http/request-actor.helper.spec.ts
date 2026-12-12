@@ -9,6 +9,9 @@ import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import type { Request } from 'express'
 import type { ClsService } from 'nestjs-cls'
 
+const GENERATED_REQUEST_ID =
+  /^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+
 describe('shared http request-actor.helper', () => {
   it('extractAuthenticatedActor returns valid userId and role', () => {
     const req = {
@@ -58,7 +61,11 @@ describe('shared http request-actor.helper', () => {
       headers: { 'x-request-id': 'bad header!\r\ninjection' },
     } as unknown as Request
     const sanitized = extractRequestId(injectedHeader, emptyCls)
-    expect(sanitized).not.toContain('bad')
+    // The fallback is a fresh `req_<uuid v4>`; a substring check such as `not.toContain('bad')`
+    // fails whenever the random hex happens to contain it (b, a and d are hex digits).
+    expect(sanitized).toMatch(GENERATED_REQUEST_ID)
+    expect(sanitized).not.toContain('injection')
+    expect(sanitized).not.toMatch(/[\r\n ]/u)
     expect(sanitized).toMatch(REQUEST_ID_PATTERN)
 
     const missingHeader = { headers: {} } as unknown as Request

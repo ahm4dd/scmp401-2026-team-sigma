@@ -8,6 +8,8 @@ import {
   mfaRecoveryResponseSchema,
   passwordRecoveryConfirmRequestSchema,
   passwordRecoveryRequestSchema,
+  staffKycReferenceRequestSchema,
+  staffKycReferenceResponseSchema,
   stepUpMfaRequestSchema,
   unlockAccountRequestSchema,
   verifyMfaRequestSchema,
@@ -245,6 +247,23 @@ describe('auth contract schemas', () => {
         }).success,
       ).toBe(false)
 
+      // #125: proof for issuing a staff KYC MFA recovery reference
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        }).success,
+      ).toBe(true)
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: VALID_USER_ID,
+        }).success,
+      ).toBe(false)
+
       expect(
         verifyMfaRequestSchema.safeParse({
           challengeToken: 'mfa_chg_01',
@@ -354,8 +373,25 @@ describe('auth contract schemas', () => {
           dailyOutboundCap: '200.0000',
           currency: 'USD',
           completedAt: '2026-12-10T18:32:00.000Z',
+          totpProvisioningUri:
+            'otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXP&issuer=Team%20SIGMA',
         }).success,
       ).toBe(true)
+
+      // ADR 0014: the provisioning URI is required and must be an otpauth TOTP URI.
+      const base = {
+        status: 'MFA_RECOVERY_COMPLETED',
+        sessionsRevoked: true,
+        recoveryCooldownUntil: '2026-12-11T18:32:00.000Z',
+        dailyOutboundCap: '200.0000',
+        currency: 'USD',
+        completedAt: '2026-12-10T18:32:00.000Z',
+      }
+      expect(mfaRecoveryResponseSchema.safeParse(base).success).toBe(false)
+      expect(
+        mfaRecoveryResponseSchema.safeParse({ ...base, totpProvisioningUri: 'https://x.test' })
+          .success,
+      ).toBe(false)
     })
 
     it('validates staff unlock request and rejects unknown keys', () => {
@@ -371,6 +407,49 @@ describe('auth contract schemas', () => {
           userId: VALID_USER_ID,
           reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
           extra: 1,
+        }).success,
+      ).toBe(false)
+    })
+
+    it('validates the staff KYC reference request and response (#125)', () => {
+      expect(
+        staffKycReferenceRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+          complianceNote: 'Passport checked at desk 4',
+        }).success,
+      ).toBe(true)
+      expect(staffKycReferenceRequestSchema.safeParse({ userId: VALID_USER_ID }).success).toBe(
+        false,
+      )
+      expect(
+        staffKycReferenceRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+          staffVerificationReference: 'KYC-CLR-CHOSEN-BY-CLIENT',
+        }).success,
+      ).toBe(false)
+
+      const issued = {
+        userId: VALID_USER_ID,
+        staffVerificationReference: 'KYC-CLR-0123456789ABCDEF0123456789ABCDEF',
+        issuedBy: '33333333-3333-4333-8333-333333333333',
+        reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        expiresAt: '2026-12-10T18:47:00.000Z',
+      }
+      expect(staffKycReferenceResponseSchema.safeParse(issued).success).toBe(true)
+      // The issued reference must satisfy the recover/mfa input it is meant for.
+      expect(
+        mfaRecoveryRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          recoveryMethod: 'STAFF_KYC_VERIFICATION',
+          staffVerificationReference: issued.staffVerificationReference,
+        }).success,
+      ).toBe(true)
+      expect(
+        staffKycReferenceResponseSchema.safeParse({
+          ...issued,
+          staffVerificationReference: 'not-a-reference',
         }).success,
       ).toBe(false)
     })

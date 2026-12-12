@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common'
 
 import {
   TOTP_DIGITS,
+  TOTP_ISSUER,
   TOTP_STEP_SECONDS,
   TOTP_WINDOW_STEPS,
 } from '@/modules/auth/domain/auth.constants.js'
@@ -135,5 +136,14 @@ export class Rfc6238TotpAdapter implements TotpPort {
     }
 
     return { valid: false, matchedStep: null }
+  }
+
+  buildProvisioningUri(base32Secret: string, accountName: string): string {
+    const issuer = encodeURIComponent(TOTP_ISSUER)
+    const label = `${issuer}:${encodeURIComponent(accountName)}`
+    return (
+      `otpauth://totp/${label}?secret=${base32Secret}&issuer=${issuer}` +
+      `&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_STEP_SECONDS}`
+    )
   }
 }
