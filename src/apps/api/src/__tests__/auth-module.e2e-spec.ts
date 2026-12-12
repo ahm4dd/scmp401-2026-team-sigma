@@ -730,6 +730,35 @@ describe.runIf(hasInfra)(
         .expect(400)
       expect(replayBackup.body.errorCode).toBe(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
 
+      // The new secret is returned once and is the one that now signs the customer in (#124)
+      expect(mfaRecRes.headers['cache-control']).toBe('no-store')
+      const provisioningUri = new URL(String(mfaRecRes.body.totpProvisioningUri))
+      expect(provisioningUri.protocol).toBe('otpauth:')
+      const newTotpSecret = String(provisioningUri.searchParams.get('secret'))
+      expect(newTotpSecret).toMatch(/^[A-Z2-7]{32}$/u)
+      expect(newTotpSecret).not.toBe(customer.totpSecret)
+
+      const oldFactorLogin = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({
+          email: customer.email,
+          password: customer.password,
+          totpCode: generateTotpCode(customer.totpSecret, Date.now()),
+        })
+        .expect(401)
+      expect(oldFactorLogin.body.errorCode).toBe(ErrorCode.ERR_INVALID_CREDENTIALS)
+
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({
+          email: customer.email,
+          password: customer.password,
+          // The current step was already claimed by this user's first login (one use per step
+          // per user, RFC 6238 §5.2), so use the adjacent step inside the +/-1 window.
+          totpCode: generateTotpCode(newTotpSecret, Date.now() + 30_000),
+        })
+        .expect(200)
+
       // Staff KYC verification reference flow
       const staff = await provisionUser({ tag: 'staff', role: Role.BANK_STAFF })
       const staffLoginTotp = generateTotpCode(staff.totpSecret, Date.now() - 30_000)

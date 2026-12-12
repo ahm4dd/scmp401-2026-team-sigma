@@ -6,6 +6,8 @@ export const TOTP_DIGITS = 6
 export const TOTP_STEP_SECONDS = 30
 export const TOTP_WINDOW_STEPS = 1
 export const TOTP_REPLAY_TTL_SECONDS = 90
+/** Issuer shown in authenticator apps for a provisioned TOTP factor (#124). */
+export const TOTP_ISSUER = 'Team SIGMA'
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 3
 export const FAILED_LOGIN_WINDOW_MS = 5 * 60 * 1000

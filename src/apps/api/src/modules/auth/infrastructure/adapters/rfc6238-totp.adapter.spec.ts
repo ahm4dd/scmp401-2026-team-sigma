@@ -48,4 +48,16 @@ describe('rfc 6238 totp adapter (SR-1.1)', () => {
       matchedStep: null,
     })
   })
+
+  it('builds an otpauth provisioning URI for the secret, issuer and account (#124)', () => {
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+    const uri = totp.buildProvisioningUri(secret, 'alice+test@sigma.local')
+
+    expect(uri).toBe(
+      'otpauth://totp/Team%20SIGMA:alice%2Btest%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30',
+    )
+    const parsed = new URL(uri)
+    expect(parsed.protocol).toBe('otpauth:')
+    expect(parsed.searchParams.get('secret')).toBe(secret)
+  })
 })
