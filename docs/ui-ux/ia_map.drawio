@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-12T00:00:00.000Z" agent="Team-SIGMA-IAGen" version="24.7.0" type="device">
+  <diagram id="sigma-ia-map" name="Information Architecture Across Auth States">
+    <mxGraphModel dx="2600" dy="1760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2600" pageHeight="1760" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="canvas_bg" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#FAF8F5;strokeWidth=0;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="2600" height="1760" as="geometry"/>
+        </mxCell>
+        <mxCell id="hdr_banner" value="&lt;b style='font-size:18px'&gt;TEAM SIGMA — INFORMATION ARCHITECTURE (IA) MAP ACROSS ALL 7 AUTH &amp;amp; RBAC STATES&lt;/b&gt;&lt;br&gt;&lt;span style='font-size:13px;color:#E6E1D8'&gt;Deliverable S3-04 (#22) · Canonical APP_PATHS Route Tree · React 19 SPA (src/apps/web) ↔ Core Banking API (/api/v1/*) · Zero Dead Ends · ADR 0013 Separation of Duties&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="40" y="28" width="2520" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="spa_boundary" value="&lt;b&gt;REACT 19 SPA BOUNDARY (src/apps/web) — Untrusted Browser Presentation Layer&lt;/b&gt;  |  Zero tokens, balances, or auth state in localStorage / sessionStorage  |  Session truth strictly from GET /api/v1/auth/me" style="swimlane;startSize=38;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#1E4337;strokeWidth=2.5;fontColor=#1E4337;fontSize=14;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=12;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="40" y="136" width="2520" height="1254" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_public" value="&lt;b&gt;STATE 1: UNAUTHENTICATED  [PUBLIC]&lt;/b&gt;  —  401 ERR_UNAUTHORIZED_ACCESS" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F2EEE8;strokeColor=#B8AFA2;strokeWidth=1.5;fontColor=#1C1917;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="68" y="204" width="644" height="312" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_root" value="&lt;b style='color:#1E4337'&gt;[PUBLIC]  /  (Root Entry)&lt;/b&gt;&lt;br&gt;Guard: Session Probe (&lt;code&gt;GET /auth/me&lt;/code&gt;)&lt;br&gt;• 401 → &lt;code&gt;/login&lt;/code&gt;&lt;br&gt;• 200 CUSTOMER → &lt;code&gt;/dashboard&lt;/code&gt;&lt;br&gt;• 200 STAFF/AUDIT → &lt;code&gt;/admin/reports/risk&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="90" y="250" width="280" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_login" value="&lt;b style='color:#1E4337'&gt;[PUBLIC]  /login  (Sign In)&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;POST /auth/login&lt;/code&gt; (&lt;code&gt;login&lt;/code&gt;)&lt;br&gt;• Optional inline TOTP or 2-step&lt;br&gt;• &lt;code&gt;403 ERR_ACCOUNT_FROZEN&lt;/code&gt; → inline banner&lt;br&gt;• &lt;code&gt;401 ERR_INVALID_CREDENTIALS&lt;/code&gt; → retry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=2;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="404" y="250" width="286" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_onboarding" value="&lt;b style='color:#1E4337'&gt;[PUBLIC]  /onboarding&lt;/b&gt;&lt;br&gt;&lt;b&gt;Note: No POST /auth/register exists!&lt;/b&gt;&lt;br&gt;Pre-provisioned KYC &amp;amp; Demo Access Guide&lt;br&gt;• CTA → &lt;code&gt;/login&lt;/code&gt; &amp;amp; post-login &lt;code&gt;POST /accounts&lt;/code&gt; (&lt;code&gt;UC-02&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="90" y="386" width="280" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_expired" value="&lt;b style='color:#991B1B'&gt;[PUBLIC]  /session-expired&lt;/b&gt;&lt;br&gt;Trigger: &lt;code&gt;401 ERR_UNAUTHORIZED_ACCESS&lt;/code&gt;&lt;br&gt;• 15m idle / 8h max / session revoked&lt;br&gt;• Displays &lt;code&gt;requestId&lt;/code&gt; · CTA → &lt;code&gt;/login&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF1F1;strokeColor=#991B1B;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="404" y="386" width="286" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_mfa" value="&lt;b&gt;STATE 2: MFA PENDING  [MFA-PENDING]&lt;/b&gt;  —  Ephemeral In-Memory State Only (NEVER in Storage)" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.5;fontColor=#9A3412;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="68" y="538" width="644" height="184" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_mfa" value="&lt;b style='color:#9A3412'&gt;[MFA-PENDING]  /mfa/verify  (6-Digit TOTP Challenge)&lt;/b&gt;&lt;br&gt;Guard: &lt;code&gt;MfaChallengeRoute&lt;/code&gt; (in-memory &lt;code&gt;challengeToken&lt;/code&gt; + 5m &lt;code&gt;challengeExpiresAt&lt;/code&gt;) · Op: &lt;code&gt;verifyMfa&lt;/code&gt;&lt;br&gt;• Success (200) → &lt;code&gt;/dashboard&lt;/code&gt; or &lt;code&gt;/admin/reports/risk&lt;/code&gt;  |  Wrong TOTP → &lt;code&gt;401 ERR_INVALID_CREDENTIALS&lt;/code&gt;&lt;br&gt;• 3 fails/5m → &lt;code&gt;/locked&lt;/code&gt; (&lt;code&gt;423&lt;/code&gt;)  |  Expired / reload → &lt;code&gt;/login&lt;/code&gt;  |  Lost device → &lt;code&gt;/recover/mfa&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9A3412;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="90" y="582" width="600" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_locked" value="&lt;b&gt;STATE 3: LOCKED  [LOCKED]&lt;/b&gt;  —  423 ERR_ACCOUNT_LOCKED (15-Min Window, SR-1.2)" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#FDF1F1;strokeColor=#991B1B;strokeWidth=1.5;fontColor=#991B1B;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="68" y="746" width="644" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_locked" value="&lt;b style='color:#991B1B'&gt;[LOCKED]  /locked  (Account Lockout View)&lt;/b&gt;&lt;br&gt;Entry: &lt;code&gt;423 ERR_ACCOUNT_LOCKED&lt;/code&gt; + &lt;code&gt;Retry-After&lt;/code&gt; (900s) + &lt;code&gt;requestId&lt;/code&gt; · Zero dead ends:&lt;br&gt;• After 15m auto-unlock → CTA &lt;b&gt;Try Sign In Again&lt;/b&gt; (&lt;code&gt;/login&lt;/code&gt;)&lt;br&gt;• Self-service exits → &lt;code&gt;/recover/password&lt;/code&gt; or &lt;code&gt;/recover/mfa&lt;/code&gt;  |  Urgent → Contact Bank Staff (&lt;code&gt;POST /auth/recover/unlock&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#991B1B;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="90" y="790" width="600" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_recovery" value="&lt;b&gt;STATE 4: RECOVERY  [RECOVERY]&lt;/b&gt;  —  Self-Service Recovery (SR-1.3, SR-1.4, UC-08)" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.5;fontColor=#9A3412;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="68" y="940" width="644" height="234" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_rec_pwd" value="&lt;b style='color:#9A3412'&gt;[RECOVERY]  /recover/password&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;requestPasswordRecovery&lt;/code&gt; (202)&lt;br&gt;+ &lt;code&gt;confirmPasswordRecovery&lt;/code&gt; (200)&lt;br&gt;• 15m SHA-256 single-use token&lt;br&gt;• No last-5 reuse (&lt;code&gt;422&lt;/code&gt;) · Invalid (&lt;code&gt;400&lt;/code&gt;)&lt;br&gt;• Frozen → &lt;code&gt;403 ERR_ACCOUNT_FROZEN&lt;/code&gt;&lt;br&gt;• Revokes all sessions → CTA &lt;code&gt;/login&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9A3412;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="90" y="988" width="284" height="166" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_rec_mfa" value="&lt;b style='color:#9A3412'&gt;[RECOVERY]  /recover/mfa&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;POST /auth/recover/mfa&lt;/code&gt; (&lt;code&gt;recoverMfa&lt;/code&gt;)&lt;br&gt;• &lt;code&gt;BACKUP_CODE&lt;/code&gt; or &lt;code&gt;STAFF_KYC&lt;/code&gt;&lt;br&gt;• &lt;b&gt;24h $200/day outbound cooldown&lt;/b&gt;&lt;br&gt;• Invalid (&lt;code&gt;400&lt;/code&gt;) · Frozen (&lt;code&gt;403&lt;/code&gt;)&lt;br&gt;• Revokes all sessions → CTA &lt;code&gt;/login&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9A3412;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="406" y="988" width="284" height="166" as="geometry"/>
+        </mxCell>
+        <mxCell id="legend_box" value="&lt;b style='color:#1E4337'&gt;DIAGRAM LEGEND &amp;amp; WCAG 2.1 AA ACCESSIBILITY KEY (No Color-Only State Encoding)&lt;/b&gt;&lt;br&gt;&lt;span style='color:#1E4337'&gt;&lt;b&gt;━━▶ Solid Deep Pine / Sage:&lt;/b&gt;&lt;/span&gt; Primary / Success / Authenticated Flow &amp;nbsp;&amp;nbsp; &lt;span style='color:#991B1B'&gt;&lt;b&gt;╌╌▶ Dashed Crimson / Terracotta:&lt;/b&gt;&lt;/span&gt; Error / Lockout / Recovery / RBAC Denial&lt;br&gt;&lt;b&gt;State Tags:&lt;/b&gt; &lt;code&gt;[PUBLIC]&lt;/code&gt; Unauthenticated · &lt;code&gt;[MFA-PENDING]&lt;/code&gt; In-Memory Challenge · &lt;code&gt;[LOCKED]&lt;/code&gt; 423 Lockout · &lt;code&gt;[RECOVERY]&lt;/code&gt; Credential Reset&lt;br&gt;&lt;b&gt;Role Tags:&lt;/b&gt; &lt;code&gt;[CUSTOMER]&lt;/code&gt; Retail Customer · &lt;code&gt;[BANK_STAFF]&lt;/code&gt; Full Governance · &lt;code&gt;[ADMIN_AUDITOR]&lt;/code&gt; Reports+Freeze/Unlock · &lt;code&gt;[STAFF-ONLY]&lt;/code&gt; ADR 0013&lt;br&gt;&lt;b&gt;Tokens:&lt;/b&gt; Canvas &lt;code&gt;#FAF8F5&lt;/code&gt; · Cards &lt;code&gt;#FFFFFF&lt;/code&gt;/&lt;code&gt;#E6E1D8&lt;/code&gt; · Pine &lt;code&gt;#1E4337&lt;/code&gt; · Sage &lt;code&gt;#166534&lt;/code&gt; · Terracotta &lt;code&gt;#9A3412&lt;/code&gt; · Crimson &lt;code&gt;#991B1B&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="68" y="1200" width="644" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_customer" value="&lt;b&gt;STATE 5: CUSTOMER  [CUSTOMER]&lt;/b&gt;  —  RoleRoute([CUSTOMER]) · GET /auth/me 200 (role=CUSTOMER, authStatus=ACTIVE)" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#EFF7F1;strokeColor=#166534;strokeWidth=2;fontColor=#166534;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="780" y="204" width="860" height="802" as="geometry"/>
+        </mxCell>
+        <mxCell id="cust_shell_nav" value="&lt;b&gt;Customer Shell Nav:&lt;/b&gt;  Overview (/dashboard)  ·  Accounts (/accounts)  ·  Transfers (/transfers)  ·  Payments (/payments)  ·  Activity (/transactions)  |  &lt;b&gt;Sign out&lt;/b&gt; (POST /auth/logout → /login)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=1;fontColor=#FFFFFF;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="804" y="246" width="812" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_dashboard" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /dashboard  (Overview)&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;getCurrentUser&lt;/code&gt;, &lt;code&gt;listMyAccounts&lt;/code&gt; (&lt;code&gt;GET /accounts/me&lt;/code&gt;), &lt;code&gt;getTransactionHistory&lt;/code&gt;&lt;br&gt;• Total &amp;amp; per-account balances, Trust Tier (&lt;code&gt;LOW&lt;/code&gt;–&lt;code&gt;CRITICAL&lt;/code&gt;), recent activity, quick links&lt;br&gt;• &lt;b&gt;Conditional Banner:&lt;/b&gt; 24h MFA Recovery Cooldown (&lt;code&gt;$200/day&lt;/code&gt; cap when &lt;code&gt;recoveryCooldownUntil &amp;gt; now&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="302" width="812" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_accounts" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /accounts&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;listMyAccounts&lt;/code&gt;, &lt;code&gt;createAccount&lt;/code&gt; (&lt;code&gt;POST /accounts&lt;/code&gt;),&lt;br&gt;&lt;code&gt;createDeposit&lt;/code&gt;, &lt;code&gt;createWithdrawal&lt;/code&gt; (&lt;code&gt;@Idempotent()&lt;/code&gt;)&lt;br&gt;• Open Current/Savings modal (&lt;code&gt;UC-02&lt;/code&gt;): &lt;code&gt;T&amp;lt;30&lt;/code&gt; KYC review,&lt;br&gt;  &lt;code&gt;30≤T&amp;lt;50&lt;/code&gt; no Current, Savings &lt;code&gt;≥$100&lt;/code&gt;&lt;br&gt;• Deposit (&lt;code&gt;$10k&lt;/code&gt; AML, &lt;code&gt;$50k&lt;/code&gt; ceiling) · Withdraw (&lt;code&gt;$2k/day&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="438" width="392" height="162" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_account_detail" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /accounts/:accountId&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;getAccountById&lt;/code&gt; (&lt;code&gt;ETag&lt;/code&gt; / &lt;code&gt;If-None-Match&lt;/code&gt; &lt;code&gt;304&lt;/code&gt;),&lt;br&gt;&lt;code&gt;getTransactionHistory&lt;/code&gt;, &lt;code&gt;createDeposit&lt;/code&gt;, &lt;code&gt;createWithdrawal&lt;/code&gt;&lt;br&gt;• Shows balance, available funds, &lt;code&gt;L_max&lt;/code&gt;, &lt;code&gt;B_min&lt;/code&gt;, 2.5% APY&lt;br&gt;• IDOR (&lt;code&gt;403 ERR_FORBIDDEN_RESOURCE&lt;/code&gt;) → RFC 9457 alert&lt;br&gt;  + safe CTA back to &lt;code&gt;/dashboard&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1224" y="438" width="392" height="162" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_transfers" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /transfers  (Internal / P2P)&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;listMyAccounts&lt;/code&gt;, &lt;code&gt;requestStepUpMfa&lt;/code&gt;, &lt;code&gt;createTransfer&lt;/code&gt;&lt;br&gt;• &lt;code&gt;POST /transfers&lt;/code&gt; (&lt;code&gt;$5k/day&lt;/code&gt;, &lt;code&gt;X-Idempotency-Key&lt;/code&gt;)&lt;br&gt;• &lt;b style='color:#9A3412'&gt;Step-Up MFA Modal &amp;gt; $2,500&lt;/b&gt; (&lt;code&gt;POST /auth/mfa/step-up&lt;/code&gt;&lt;br&gt;  → &lt;code&gt;X-Step-Up-Token&lt;/code&gt;, &lt;code&gt;403 ERR_STEP_UP_MFA_REQUIRED&lt;/code&gt;)&lt;br&gt;• Errors: &lt;code&gt;ERR_INSUFFICIENT_FUNDS&lt;/code&gt;, &lt;code&gt;ERR_SELF_TRANSFER&lt;/code&gt;,&lt;br&gt;  &lt;code&gt;ERR_RECOVERY_COOLDOWN_LIMIT&lt;/code&gt; → inline/modal retry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="626" width="392" height="176" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_payments" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /payments  (Merchant Bills)&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;listMyAccounts&lt;/code&gt;, &lt;code&gt;listMerchants&lt;/code&gt;, &lt;code&gt;createPayment&lt;/code&gt;&lt;br&gt;• &lt;code&gt;GET /merchants&lt;/code&gt; + &lt;code&gt;POST /payments&lt;/code&gt; (&lt;code&gt;P + Fee&lt;/code&gt;)&lt;br&gt;• Sends UUID v4 &lt;code&gt;X-Idempotency-Key&lt;/code&gt; + &lt;code&gt;X-CSRF-Token&lt;/code&gt;&lt;br&gt;• Gateway failure (&lt;code&gt;422 ERR_PAYMENT_DECLINED&lt;/code&gt; /&lt;br&gt;  &lt;code&gt;504 ERR_PAYMENT_GATEWAY_TIMEOUT&lt;/code&gt;) → atomic hold&lt;br&gt;  release confirmed (zero fund loss) + retry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1224" y="626" width="392" height="176" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_transactions" value="&lt;b style='color:#1E4337'&gt;[CUSTOMER]  /transactions  (Full Cursor-Paginated Activity)&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;listMyAccounts&lt;/code&gt;, &lt;code&gt;getTransactionHistory&lt;/code&gt; (&lt;code&gt;GET /api/v1/transactions/history&lt;/code&gt;)&lt;br&gt;• Filter by &lt;code&gt;accountId&lt;/code&gt;, &lt;code&gt;type&lt;/code&gt;, &lt;code&gt;status&lt;/code&gt;, UTC &lt;code&gt;from&lt;/code&gt;/&lt;code&gt;to&lt;/code&gt; (&lt;code&gt;422 ERR_INVALID_DATE_RANGE&lt;/code&gt; → inline filter reset)&lt;br&gt;• Opaque &lt;code&gt;nextCursor&lt;/code&gt; pagination · Clicking any transfer or payment row opens its immutable receipt below" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="828" width="812" height="154" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_shared" value="&lt;b&gt;SHARED AUTHENTICATED VIEWS  [CUSTOMER] [BANK_STAFF] [ADMIN_AUDITOR]&lt;/b&gt;  —  ProtectedRoute" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F2EEE8;strokeColor=#B8AFA2;strokeWidth=1.5;fontColor=#1C1917;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="780" y="1034" width="860" height="334" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_receipt_tx" value="&lt;b style='color:#1E4337'&gt;/receipts/transfer/:transferId&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;GET /transfers/{transferId}&lt;/code&gt; (&lt;code&gt;getTransferById&lt;/code&gt;)&lt;br&gt;• Visible to participant &lt;code&gt;CUSTOMER&lt;/code&gt;, &lt;code&gt;BANK_STAFF&lt;/code&gt;, &lt;code&gt;ADMIN_AUDITOR&lt;/code&gt;&lt;br&gt;• Back → &lt;code&gt;/transactions&lt;/code&gt; or &lt;code&gt;/admin/reports/audit&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="1084" width="392" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_receipt_pay" value="&lt;b style='color:#1E4337'&gt;/receipts/payment/:paymentId&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;GET /payments/{paymentId}&lt;/code&gt; (&lt;code&gt;getPaymentById&lt;/code&gt;)&lt;br&gt;• Visible to owner &lt;code&gt;CUSTOMER&lt;/code&gt;, &lt;code&gt;BANK_STAFF&lt;/code&gt;, &lt;code&gt;ADMIN_AUDITOR&lt;/code&gt;&lt;br&gt;• Shows &lt;code&gt;P + Fee&lt;/code&gt; · Back → &lt;code&gt;/transactions&lt;/code&gt; or &lt;code&gt;/admin/reports/audit&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1224" y="1084" width="392" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_forbidden" value="&lt;b style='color:#991B1B'&gt;[PROTECTED]  /forbidden  (403 Access Denied)&lt;/b&gt;&lt;br&gt;Trigger: Client &lt;code&gt;RoleRoute&lt;/code&gt; denial or server &lt;code&gt;403 ERR_FORBIDDEN_ROLE&lt;/code&gt; (e.g., &lt;code&gt;CUSTOMER&lt;/code&gt; visiting &lt;code&gt;/admin/*&lt;/code&gt;, or Staff/Auditor on customer-only routes)&lt;br&gt;• Displays RFC 9457 &lt;code&gt;detail&lt;/code&gt;, &lt;code&gt;errorCode&lt;/code&gt;, &lt;code&gt;requestId&lt;/code&gt; · Zero dead ends: CTA → &lt;code&gt;/dashboard&lt;/code&gt; (Customer) or &lt;code&gt;/admin/reports/risk&lt;/code&gt; (Staff/Auditor)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF1F1;strokeColor=#991B1B;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="804" y="1226" width="812" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_admin" value="&lt;b&gt;STATES 6 &amp;amp; 7: [BANK_STAFF] &amp;amp; [ADMIN_AUDITOR]&lt;/b&gt;  —  RoleRoute([BANK_STAFF, ADMIN_AUDITOR]) · ADR 0013" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F2EEE8;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1710" y="204" width="822" height="1164" as="geometry"/>
+        </mxCell>
+        <mxCell id="admin_shell_nav" value="&lt;b&gt;Staff / Auditor Shell Nav:&lt;/b&gt;  Risk &amp;amp; Exposure  ·  Financial Summary  ·  Audit &amp;amp; Ledger  ·  Account Governance  |  &lt;b&gt;Sign out&lt;/b&gt;  (ZERO customer tx links)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=1;fontColor=#FFFFFF;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="1734" y="246" width="774" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_admin_root" value="&lt;b style='color:#1E4337'&gt;[BANK_STAFF] [ADMIN_AUDITOR]  /admin&lt;/b&gt;  →  Immediate redirect to &lt;code&gt;/admin/reports/risk&lt;/code&gt;  (&lt;code&gt;CUSTOMER&lt;/code&gt; → &lt;code&gt;/forbidden&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=middle;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1734" y="298" width="774" height="58" as="geometry"/>
+        </mxCell>
+        <mxCell id="zone_reports" value="&lt;b&gt;Read-Only Reporting Suite (sigma_reporting_login pool · JSON / CSV / PDF + X-Content-SHA256)&lt;/b&gt;" style="swimlane;startSize=30;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B8AFA2;strokeWidth=1.5;fontColor=#1E4337;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="1734" y="374" width="774" height="422" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_rep_risk" value="&lt;b style='color:#1E4337'&gt;[BANK_STAFF] [ADMIN_AUDITOR]  /admin/reports/risk  (Risk &amp;amp; P&amp;amp;L Exposure)&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;GET /admin/reports/risk-exposure&lt;/code&gt; (&lt;code&gt;getRiskExposureReport&lt;/code&gt;) · SRS &lt;code&gt;SR-2.4&lt;/code&gt;, &lt;code&gt;SR-4.3&lt;/code&gt;, &lt;code&gt;UC-09&lt;/code&gt;&lt;br&gt;• Trust Tier cohorts (&lt;code&gt;EAD&lt;/code&gt;, &lt;code&gt;EL = PD×EAD×LGD&lt;/code&gt;, &lt;code&gt;GP&lt;/code&gt;, &lt;code&gt;NRP = GP−EL&lt;/code&gt;), negative-&lt;code&gt;NRP&lt;/code&gt; suspension flags · CSV/PDF export" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1756" y="418" width="730" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_rep_fin" value="&lt;b style='color:#1E4337'&gt;[BANK_STAFF] [ADMIN_AUDITOR]  /admin/reports/financial  (Financial Summary)&lt;/b&gt;&lt;br&gt;Op: &lt;code&gt;GET /admin/reports/financial-summary&lt;/code&gt; (&lt;code&gt;getFinancialSummaryReport&lt;/code&gt;) · SRS &lt;code&gt;SR-4.2&lt;/code&gt;, &lt;code&gt;UC-09&lt;/code&gt;&lt;br&gt;• UTC date-filtered counts/volumes (Deposits, Withdrawals, Transfers, Payments, Failed) · &lt;code&gt;422 ERR_INVALID_DATE_RANGE&lt;/code&gt; · CSV/PDF" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1756" y="544" width="730" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_rep_audit" value="&lt;b style='color:#1E4337'&gt;[BANK_STAFF] [ADMIN_AUDITOR]  /admin/reports/audit  (Security Audit &amp;amp; Cross-Account Ledger)&lt;/b&gt;&lt;br&gt;Ops: &lt;code&gt;getSecurityAuditReport&lt;/code&gt; (&lt;code&gt;GET /admin/reports/security-audit&lt;/code&gt;) + cross-account &lt;code&gt;getTransactionHistory&lt;/code&gt; + &lt;code&gt;listMerchants&lt;/code&gt;&lt;br&gt;• Lockouts, resets, AML flags (&lt;code&gt;≥$10k&lt;/code&gt;), SHA-256 hash chain (&lt;code&gt;DR-4&lt;/code&gt;) · Links to &lt;code&gt;/receipts/transfer/:id&lt;/code&gt; &amp;amp; &lt;code&gt;/receipts/payment/:id&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1756" y="670" width="730" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="node_admin_accounts" value="&lt;b&gt;/admin/accounts  (Account Governance — Lookup via GET /accounts/:id + ETag · 412 → Reload &amp;amp; Retry)&lt;/b&gt;" style="swimlane;startSize=34;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1734" y="820" width="774" height="526" as="geometry"/>
+        </mxCell>
+        <mxCell id="admin_shared_ops" value="&lt;b style='color:#166534'&gt;[BANK_STAFF] + [ADMIN_AUDITOR]  Shared Emergency Containment &amp;amp; Unlock (ADR 0013 Compensating Controls)&lt;/b&gt;&lt;br&gt;• &lt;b&gt;Freeze Account:&lt;/b&gt; &lt;code&gt;POST /accounts/{accountId}/freeze&lt;/code&gt; (&lt;code&gt;freezeAccount&lt;/code&gt;) — requires &lt;code&gt;If-Match&lt;/code&gt; + &lt;code&gt;X-Step-Up-Token&lt;/code&gt; (&lt;code&gt;ACCOUNT_FREEZE&lt;/code&gt;) + mandatory &lt;code&gt;reasonCode&lt;/code&gt;; immediately revokes owner Redis JTI sessions&lt;br&gt;• &lt;b&gt;Early User Unlock:&lt;/b&gt; &lt;code&gt;POST /auth/recover/unlock&lt;/code&gt; (&lt;code&gt;unlockUserAccount&lt;/code&gt;) — requires &lt;code&gt;X-Step-Up-Token&lt;/code&gt; (&lt;code&gt;ACCOUNT_UNLOCK&lt;/code&gt;) + &lt;code&gt;reasonCode&lt;/code&gt;&lt;br&gt;• &lt;b&gt;Tamper-Evident Audit:&lt;/b&gt; Append-only SHA-256 chain (&lt;code&gt;sigma_app&lt;/code&gt; has &lt;code&gt;SELECT, INSERT&lt;/code&gt; only; auditor cannot alter own logs)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF7F1;strokeColor=#166534;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1756" y="874" width="730" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="admin_adr0013_box" value="&lt;b style='color:#9A3412'&gt;[STAFF-ONLY]  ADR 0013 SEPARATION-OF-DUTIES BOUNDARY  (BANK_STAFF EXCLUSIVELY)&lt;/b&gt;&lt;br&gt;UI Guard: &lt;code&gt;&amp;lt;RoleGate allowed={[ROLES.BANK_STAFF]}&amp;gt;&lt;/code&gt; hides controls below from &lt;code&gt;ADMIN_AUDITOR&lt;/code&gt;.&lt;br&gt;Server Guard: &lt;code&gt;ADMIN_AUDITOR&lt;/code&gt; receives &lt;code&gt;403 ERR_FORBIDDEN_ROLE&lt;/code&gt; + security audit alert.&lt;br&gt;&lt;br&gt;• &lt;b&gt;[STAFF-ONLY] Unfreeze Account:&lt;/b&gt; &lt;code&gt;POST /accounts/{accountId}/unfreeze&lt;/code&gt; (&lt;code&gt;unfreezeAccount&lt;/code&gt;)&lt;br&gt;  Requires &lt;code&gt;If-Match&lt;/code&gt; + &lt;code&gt;reasonCode&lt;/code&gt; + &lt;code&gt;complianceReference&lt;/code&gt; + dual-logged audit (&lt;code&gt;SR-1.5&lt;/code&gt;, &lt;code&gt;SR-4.4&lt;/code&gt;)&lt;br&gt;• &lt;b&gt;[STAFF-ONLY] Staff-Assisted Open Account:&lt;/b&gt; &lt;code&gt;POST /accounts&lt;/code&gt; (&lt;code&gt;createAccount&lt;/code&gt;) with &lt;code&gt;ownerUserId&lt;/code&gt; (&lt;code&gt;UC-02&lt;/code&gt;)&lt;br&gt;&lt;br&gt;&lt;b style='color:#991B1B'&gt;Auditor UI Badge:&lt;/b&gt; &lt;i&gt;&amp;quot;Unfreeze requires BANK_STAFF compliance clearance (ADR 0013)&amp;quot;&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=2;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="1756" y="1066" width="730" height="256" as="geometry"/>
+        </mxCell>
+        <mxCell id="api_boundary" value="&lt;b&gt;CORE BANKING API TRUST BOUNDARY (src/apps/api · /api/v1/*)&lt;/b&gt;  —  HTTPS/TLS 1.3 · credentials: 'include' · 25 /api/v1 Endpoints · All Auth, RBAC, Ledger &amp;amp; Audit Rules Server-Enforced" style="swimlane;startSize=38;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=2;fontColor=#FFFFFF;fontSize=14;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1422" width="2520" height="306" as="geometry"/>
+        </mxCell>
+        <mxCell id="api_card_1" value="&lt;b style='color:#1E4337'&gt;1. Session, Cookie &amp;amp; CSRF Truth (auth_schema + Redis)&lt;/b&gt;&lt;br&gt;• &lt;code&gt;sigma_session&lt;/code&gt;: &lt;code&gt;HttpOnly; Secure; SameSite=Strict&lt;/code&gt; JWT cookie&lt;br&gt;• &lt;code&gt;GET /api/v1/auth/me&lt;/code&gt;: sole source of SPA session &amp;amp; role truth&lt;br&gt;• Redis JTI store: &lt;b&gt;15-min sliding idle TTL&lt;/b&gt; / &lt;b&gt;8-hr absolute max&lt;/b&gt;&lt;br&gt;• Immediate JTI revocation on logout, password/MFA reset, freeze/unfreeze&lt;br&gt;• Double-submit CSRF: &lt;code&gt;sigma_csrf&lt;/code&gt; cookie echoed in &lt;code&gt;X-CSRF-Token&lt;/code&gt;&lt;br&gt;• Throttle: &lt;code&gt;5 req/min&lt;/code&gt; auth/recovery · &lt;code&gt;100 req/min&lt;/code&gt; API (&lt;code&gt;429&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="68" y="1478" width="590" height="226" as="geometry"/>
+        </mxCell>
+        <mxCell id="api_card_2" value="&lt;b style='color:#1E4337'&gt;2. Durable ACID Ledger &amp;amp; Locking (accounts / ledger_schema)&lt;/b&gt;&lt;br&gt;• &lt;code&gt;@Idempotent()&lt;/code&gt; UUID v4 &lt;code&gt;X-Idempotency-Key&lt;/code&gt; (24h DB unique key)&lt;br&gt;• RFC 8785 canonical SHA-256 hash (&lt;code&gt;409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH&lt;/code&gt;)&lt;br&gt;• &lt;code&gt;READ COMMITTED&lt;/code&gt; + &lt;code&gt;lock_timeout&lt;/code&gt; + ascending UUID &lt;code&gt;SELECT ... FOR UPDATE&lt;/code&gt;&lt;br&gt;• Zero-sum double-entry journal + &lt;code&gt;outbox_events&lt;/code&gt; in same commit&lt;br&gt;• Strong &lt;code&gt;ETag: &amp;quot;v&amp;lt;n&amp;gt;&amp;quot;&lt;/code&gt; / &lt;code&gt;If-Match&lt;/code&gt; (&lt;code&gt;428&lt;/code&gt;/&lt;code&gt;412&lt;/code&gt;) on freeze/unfreeze&lt;br&gt;• Exact &lt;code&gt;Money&lt;/code&gt; VO (&lt;code&gt;decimal.js&lt;/code&gt;, &lt;code&gt;numeric(19,4)&lt;/code&gt;, string wire format)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="684" y="1478" width="590" height="226" as="geometry"/>
+        </mxCell>
+        <mxCell id="api_card_3" value="&lt;b style='color:#1E4337'&gt;3. Step-Up MFA &amp;amp; Gateway Resilience (transfers / payments)&lt;/b&gt;&lt;br&gt;• &lt;code&gt;POST /api/v1/auth/mfa/step-up&lt;/code&gt; issues 5-min single-use &lt;code&gt;X-Step-Up-Token&lt;/code&gt;&lt;br&gt;• Required for: Transfers &lt;code&gt;&amp;gt; $2,500&lt;/code&gt;, &lt;code&gt;ACCOUNT_FREEZE&lt;/code&gt;, &lt;code&gt;ACCOUNT_UNLOCK&lt;/code&gt;&lt;br&gt;• Bound in Redis to &lt;code&gt;(userId, action, payloadHash)&lt;/code&gt; → &lt;code&gt;403 ERR_STEP_UP_MFA_REQUIRED&lt;/code&gt;&lt;br&gt;• Payments place &lt;code&gt;PENDING_SETTLEMENT&lt;/code&gt; hold for &lt;code&gt;P + Fee&lt;/code&gt; outside tx&lt;br&gt;• 5s gateway timeout + circuit breaker (5 consecutive failures)&lt;br&gt;• Atomic compensating hold release on decline (&lt;code&gt;422&lt;/code&gt;) or timeout (&lt;code&gt;504&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="1478" width="590" height="226" as="geometry"/>
+        </mxCell>
+        <mxCell id="api_card_4" value="&lt;b style='color:#1E4337'&gt;4. RBAC, Reporting Isolation &amp;amp; Audit (risk / audit_schema)&lt;/b&gt;&lt;br&gt;• Default-deny &lt;code&gt;JwtAuthGuard&lt;/code&gt; + &lt;code&gt;RolesGuard&lt;/code&gt; (&lt;code&gt;CUSTOMER&lt;/code&gt;, &lt;code&gt;BANK_STAFF&lt;/code&gt;, &lt;code&gt;ADMIN_AUDITOR&lt;/code&gt;)&lt;br&gt;• Use-case ownership check → &lt;code&gt;403 ERR_FORBIDDEN_RESOURCE&lt;/code&gt; + security alert&lt;br&gt;• Reporting queries run on isolated read-only &lt;code&gt;sigma_reporting_login&lt;/code&gt; pool&lt;br&gt;• CSV/PDF exports include &lt;code&gt;X-Content-SHA256&lt;/code&gt; integrity checksum&lt;br&gt;• Transactional Outbox → SHA-256 hash-chained &lt;code&gt;audit_logs&lt;/code&gt; (&lt;code&gt;DR-4&lt;/code&gt;, ≥7 yrs)&lt;br&gt;• Every 4xx/5xx is RFC 9457 &lt;code&gt;application/problem+json&lt;/code&gt; (&lt;code&gt;errorCode&lt;/code&gt; + &lt;code&gt;requestId&lt;/code&gt;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E6E1D8;strokeWidth=1.5;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="1916" y="1478" width="616" height="226" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_root_login" value="401" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#991B1B;strokeWidth=2;fontColor=#991B1B;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node_root" target="node_login">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="370" y="296"/>
+              <mxPoint x="404" y="296"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_onboard_login" value="Sign In" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_onboarding" target="node_login">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="370" y="405"/>
+              <mxPoint x="387" y="405"/>
+              <mxPoint x="387" y="336"/>
+              <mxPoint x="404" y="336"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_expired_login" value="Re-auth" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_expired" target="node_login">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="547" y="374"/>
+              <mxPoint x="547" y="360"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_login_mfa" value="mfaRequired: true" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;fontColor=#9A3412;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_login" target="node_mfa">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="690" y="322"/>
+              <mxPoint x="728" y="322"/>
+              <mxPoint x="728" y="620"/>
+              <mxPoint x="690" y="620"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mfa_locked" value="423 (3 fails/5m)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#991B1B;strokeWidth=2;fontColor=#991B1B;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node_mfa" target="node_locked">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="706"/>
+              <mxPoint x="390" y="790"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_locked_rec" value="Self-Service Recovery" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;fontColor=#9A3412;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node_locked" target="node_rec_pwd">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="232" y="894"/>
+              <mxPoint x="232" y="988"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_locked_recmfa" value="Lost MFA" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;fontColor=#9A3412;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="node_locked" target="node_rec_mfa">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="548" y="894"/>
+              <mxPoint x="548" y="988"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_auth_customer" value="200 CUSTOMER" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2.5;fontColor=#166534;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_login" target="node_dashboard">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="690" y="278"/>
+              <mxPoint x="746" y="278"/>
+              <mxPoint x="746" y="358"/>
+              <mxPoint x="804" y="358"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_mfa_customer" value="200 OK" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2.5;fontColor=#166534;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_mfa" target="node_dashboard">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="690" y="650"/>
+              <mxPoint x="746" y="650"/>
+              <mxPoint x="746" y="385"/>
+              <mxPoint x="804" y="385"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_tx_receipt" value="201 Receipt" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2;fontColor=#166534;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_transfers" target="node_receipt_tx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="804" y="714"/>
+              <mxPoint x="762" y="714"/>
+              <mxPoint x="762" y="1144"/>
+              <mxPoint x="804" y="1144"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_pay_receipt" value="201 Receipt" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2;fontColor=#166534;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_payments" target="node_receipt_pay">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1616" y="714"/>
+              <mxPoint x="1662" y="714"/>
+              <mxPoint x="1662" y="1144"/>
+              <mxPoint x="1616" y="1144"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_cust_forbidden" value="/admin/* → 403" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#991B1B;strokeWidth=2;fontColor=#991B1B;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;dashed=1;dashPattern=6 4;" edge="1" parent="1" source="zone_customer" target="node_forbidden">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1640" y="880"/>
+              <mxPoint x="1682" y="880"/>
+              <mxPoint x="1682" y="1286"/>
+              <mxPoint x="1616" y="1286"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_auth_admin" value="200 BANK_STAFF / ADMIN_AUDITOR" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2.5;fontColor=#1E4337;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_login" target="zone_admin">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="547" y="250"/>
+              <mxPoint x="547" y="188"/>
+              <mxPoint x="2120" y="188"/>
+              <mxPoint x="2120" y="204"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_audit_receipts" value="Inspect Receipt" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="node_rep_audit" target="node_receipt_pay">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1756" y="724"/>
+              <mxPoint x="1676" y="724"/>
+              <mxPoint x="1676" y="1110"/>
+              <mxPoint x="1616" y="1110"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_spa_api_1" value="HTTPS / TLS 1.3 · Cookie + X-CSRF-Token + X-Idempotency-Key + X-Step-Up-Token + If-Match" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2.5;fontColor=#1E4337;fontSize=12;fontStyle=1;fontFamily=Inter, Segoe UI, Arial, sans-serif;labelBackgroundColor=#FAF8F5;labelBorderColor=#E6E1D8;endArrow=block;endFill=1;" edge="1" parent="1" source="spa_boundary" target="api_boundary">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1300" y="1390"/>
+              <mxPoint x="1300" y="1422"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
