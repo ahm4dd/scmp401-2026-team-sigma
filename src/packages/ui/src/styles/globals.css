@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+/*
+ * Tailwind v4 scans from the consuming app's root and skips workspace symlinks, so utilities
+ * used only inside @workspace/ui (absolute, grid-cols-6, h-12, invisible, ...) were never generated.
+ * Scan this package's own sources explicitly.
+ */
+@source "../";
+
 @theme {
   --color-surface: #faf8f5;
   --color-on-surface: #1c1917;
