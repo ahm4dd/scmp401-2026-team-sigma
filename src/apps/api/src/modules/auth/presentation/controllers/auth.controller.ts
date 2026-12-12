@@ -43,6 +43,7 @@ import {
 } from '@/modules/auth/domain/auth.constants.js'
 import { CurrentUser } from '@/modules/auth/presentation/decorators/current-user.decorator.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
+import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
@@ -79,13 +80,26 @@ import type { Request, Response } from 'express'
 /** Maps the validated step-up request to the payload its proof is bound to (ADR 0013). */
 function toStepUpPayload(body: StepUpMfaRequest): StepUpPayload {
   switch (body.action) {
-    case 'TRANSFER':
-      return {
-        action: body.action,
-        fromAccountId: body.fromAccountId,
-        toAccountId: body.toAccountId,
-        amount: Money.parsePositiveAmount(body.amount, ErrorCode.ERR_INVALID_AMOUNT).toDb(),
+    case 'TRANSFER': {
+      const amount = Money.parsePositiveAmount(body.amount, ErrorCode.ERR_INVALID_AMOUNT).toDb()
+      if (body.toAccountId !== undefined && body.toAccountNumber === undefined) {
+        return {
+          action: body.action,
+          fromAccountId: body.fromAccountId,
+          toAccountId: body.toAccountId,
+          amount,
+        }
       }
+      if (body.toAccountNumber !== undefined && body.toAccountId === undefined) {
+        return {
+          action: body.action,
+          fromAccountId: body.fromAccountId,
+          toAccountNumber: body.toAccountNumber,
+          amount,
+        }
+      }
+      throw new DomainError(ErrorCode.ERR_VALIDATION_FAILED)
+    }
     case 'ACCOUNT_FREEZE':
       return { action: body.action, accountId: body.accountId, reasonCode: body.reasonCode }
     case 'ACCOUNT_UNLOCK':

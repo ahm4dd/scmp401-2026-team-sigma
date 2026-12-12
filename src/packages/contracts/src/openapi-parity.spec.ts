@@ -366,6 +366,7 @@ function toJsonSchema(schema: z.ZodType): JsonObject {
 const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   // Common primitives & responses
   uuidV4Schema: 'UuidV4',
+  accountNumberSchema: 'AccountNumber',
   currencySchema: 'Currency',
   moneyAmountInputSchema: 'MoneyAmountInput',
   depositAmountInputSchema: 'MoneyAmountInput',
@@ -447,6 +448,7 @@ const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   riskTierCohortSchema: 'RiskTierCohort',
   riskProfileExposureSchema: 'RiskProfileExposure',
   riskExposureReportResponseSchema: 'RiskExposureReportResponse',
+  adminAccountLookupResponseSchema: 'AdminAccountLookupResponse',
 }
 
 /**
@@ -521,6 +523,11 @@ const OPERATION_PARAMETER_MAPPINGS: Readonly<
   },
   riskExposureReportQuerySchema: {
     path: '/api/v1/admin/reports/risk-exposure',
+    method: 'get',
+    location: 'query',
+  },
+  adminAccountLookupQuerySchema: {
+    path: '/api/v1/admin/accounts',
     method: 'get',
     location: 'query',
   },

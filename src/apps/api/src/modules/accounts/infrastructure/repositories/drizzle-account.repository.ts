@@ -75,6 +75,40 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
     }
   }
 
+  async findByAccountNumber(
+    accountNumber: string,
+    tx?: TransactionContext,
+  ): Promise<AccountAggregate | null> {
+    const db = this.#executor(tx)
+    try {
+      const [row] = await db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.accountNumber, accountNumber))
+        .limit(1)
+      return row ? toAggregate(row) : null
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async findIdByAccountNumber(
+    accountNumber: string,
+    tx?: TransactionContext,
+  ): Promise<string | null> {
+    const db = this.#executor(tx)
+    try {
+      const [row] = await db
+        .select({ accountId: accounts.accountId })
+        .from(accounts)
+        .where(eq(accounts.accountNumber, accountNumber))
+        .limit(1)
+      return row ? row.accountId : null
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
   async findByIdForUpdate(
     tx: TransactionContext,
     accountId: string,
@@ -114,6 +148,20 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
         result.set(row.accountId, toAggregate(row))
       }
       return result
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async findAllByUserId(userId: string): Promise<readonly AccountAggregate[]> {
+    const db = this.#executor()
+    try {
+      const rows = await db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.userId, userId))
+        .orderBy(asc(accounts.createdAt), asc(accounts.accountId))
+      return rows.map((row) => toAggregate(row))
     } catch (error) {
       throw toPersistenceError(error)
     }

@@ -84,5 +84,22 @@ describe('transfers outbox mapper', () => {
     })
     expect(failure.eventType).toBe('transfer.failed')
     expect(failure.audit.reasonCode).toBe(ErrorCode.ERR_INSUFFICIENT_FUNDS)
+
+    const failureByNumber = toTransferFailureAuditMessage({
+      eventId: 'ev-fail-num',
+      actorId: CTX.actorId,
+      role: Role.CUSTOMER,
+      fromAccountId: 'acc-1',
+      toAccountId: null,
+      toAccountNumber: 'SIGMA-999999',
+      amount: Money.fromDb('100.0000'),
+      reasonCode: ErrorCode.ERR_INVALID_DESTINATION_ACCOUNT,
+      requestId: CTX.requestId,
+      occurredAt: NOW,
+    })
+    expect(failureByNumber.data).toMatchObject({
+      toAccountId: null,
+      toAccountNumber: 'SIGMA-999999',
+    })
   })
 })

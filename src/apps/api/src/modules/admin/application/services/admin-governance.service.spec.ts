@@ -334,4 +334,32 @@ describe('admin governance service (SR-1.5, SR-4.4, ADR 0013)', () => {
       expect.not.objectContaining({ approverNote: expect.anything() }),
     )
   })
+
+  it('delegates exact account lookup to AccountGovernancePort with event metadata', async () => {
+    const lookupAccountsForGovernance = vi.fn().mockResolvedValue({
+      object: 'list',
+      data: [],
+      total: 0,
+    })
+    const { service } = createGovernanceHarness({
+      governancePort: { lookupAccountsForGovernance },
+    })
+
+    const res = await service.lookupAccounts({
+      accountNumber: 'SIGMA-000001',
+      actorId: ACTOR_ID,
+      actorRole: Role.ADMIN_AUDITOR,
+      requestId: 'req_lookup_svc',
+    })
+
+    expect(res).toEqual({ object: 'list', data: [], total: 0 })
+    expect(lookupAccountsForGovernance).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountNumber: 'SIGMA-000001',
+        actorId: ACTOR_ID,
+        actorRole: Role.ADMIN_AUDITOR,
+        requestId: 'req_lookup_svc',
+      }),
+    )
+  })
 })

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   accountStateTransitionResponseSchema,
+  adminAccountLookupQuerySchema,
+  adminAccountLookupResponseSchema,
   financialSummaryReportQuerySchema,
   financialSummaryReportResponseSchema,
   freezeAccountRequestSchema,
@@ -245,6 +247,56 @@ describe('admin contract schemas', () => {
               evaluatedAt: '2026-12-10T18:40:00.000Z',
             },
           ],
+        }).success,
+      ).toBe(true)
+    })
+  })
+
+  describe('admin account lookup schemas', () => {
+    it('enforces exact-match XOR between accountNumber and userId', () => {
+      expect(
+        adminAccountLookupQuerySchema.safeParse({ accountNumber: 'SIGMA-000001' }).success,
+      ).toBe(true)
+      expect(adminAccountLookupQuerySchema.safeParse({ userId: USER_ID }).success).toBe(true)
+
+      expect(adminAccountLookupQuerySchema.safeParse({}).success).toBe(false)
+      expect(
+        adminAccountLookupQuerySchema.safeParse({
+          accountNumber: 'SIGMA-000001',
+          userId: USER_ID,
+        }).success,
+      ).toBe(false)
+      expect(adminAccountLookupQuerySchema.safeParse({ accountNumber: 'SIGMA' }).success).toBe(
+        false,
+      )
+      expect(
+        adminAccountLookupQuerySchema.safeParse({ userId: USER_ID, email: 'alice@sigma.local' })
+          .success,
+      ).toBe(false)
+
+      expect(
+        adminAccountLookupResponseSchema.safeParse({
+          object: 'list',
+          data: [
+            {
+              accountId: ACCOUNT_ID,
+              accountNumber: 'SIGMA-000001',
+              userId: USER_ID,
+              accountType: 'CURRENT',
+              accountStatus: 'ACTIVE',
+              currency: 'USD',
+              balance: '1250.0000',
+              availableBalance: '1750.0000',
+              overdraftLimit: '500.0000',
+              minBalanceFloor: '0.0000',
+              interestRate: '0.0000',
+              trustTier: 'LOW',
+              version: 4,
+              createdAt: '2026-12-01T10:00:00.000Z',
+              updatedAt: '2026-12-10T18:00:00.000Z',
+            },
+          ],
+          total: 1,
         }).success,
       ).toBe(true)
     })

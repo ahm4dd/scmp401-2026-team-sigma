@@ -79,6 +79,7 @@ export class TransfersController {
       requestId,
       fromAccountId: body.fromAccountId,
       toAccountId: body.toAccountId,
+      toAccountNumber: body.toAccountNumber,
       amount: body.amount,
       referenceNote: body.referenceNote,
       stepUpToken,

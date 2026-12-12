@@ -553,6 +553,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/admin/accounts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Exact-match staff lookup of customer accounts by accountNumber or userId */
+    get: operations['lookupAdminAccounts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -569,6 +586,11 @@ export interface components {
      * @example null
      */
     NullableUuidV4: string | null
+    /**
+     * @description Unique human-readable Team SIGMA account number.
+     * @example SIGMA-000002
+     */
+    AccountNumber: string
     /**
      * @description Single supported ISO 4217 currency code.
      * @example USD
@@ -911,6 +933,7 @@ export interface components {
       /** @example 482910 */
       totpCode: string
     }
+    /** @description Step-up MFA request payload bound to a high-value transfer > $2,500.00; supply exactly one of toAccountId or toAccountNumber (SR-3.4, UC-06). */
     TransferStepUpMfaRequest: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -920,7 +943,8 @@ export interface components {
       /** @example 482910 */
       totpCode: string
       fromAccountId: components['schemas']['UuidV4']
-      toAccountId: components['schemas']['UuidV4']
+      toAccountId?: components['schemas']['UuidV4']
+      toAccountNumber?: components['schemas']['AccountNumber']
       amount: components['schemas']['MoneyAmountInput']
     }
     AccountFreezeStepUpMfaRequest: {
@@ -1283,9 +1307,11 @@ export interface components {
        */
       createdAt: string
     }
+    /** @description Atomic double-entry monetary transfer request payload; supply exactly one of toAccountId or toAccountNumber (UR-6, SR-3.4, UC-06). */
     CreateTransferRequest: {
       fromAccountId: components['schemas']['UuidV4']
-      toAccountId: components['schemas']['UuidV4']
+      toAccountId?: components['schemas']['UuidV4']
+      toAccountNumber?: components['schemas']['AccountNumber']
       amount: components['schemas']['MoneyAmountInput']
       /** @example Invoice settlement */
       referenceNote?: string
@@ -1601,6 +1627,13 @@ export interface components {
       }
       cohorts: components['schemas']['RiskTierCohort'][]
       flaggedProfiles: components['schemas']['RiskProfileExposure'][]
+    }
+    /** @description Exact-match administrative account lookup envelope for BANK_STAFF and ADMIN_AUDITOR. */
+    AdminAccountLookupResponse: {
+      /** @enum {string} */
+      object: 'list'
+      data: components['schemas']['AccountResponse'][]
+      total: number
     }
   }
   responses: {
@@ -3159,10 +3192,15 @@ export interface operations {
               fromAccountId: string
               /**
                * Format: uuid
-               * @description Destination account UUID bound into the single-use step-up proof.
+               * @description Destination account UUID bound into the single-use step-up proof (mutually exclusive with toAccountNumber).
                * @example 660e8400-e29b-41d4-a716-446655440001
                */
-              toAccountId: string
+              toAccountId?: string
+              /**
+               * @description Destination account number bound into the single-use step-up proof (mutually exclusive with toAccountId).
+               * @example SIGMA-000002
+               */
+              toAccountNumber?: string
               /**
                * @description Transfer amount (> $2,500.00) bound into the step-up payload hash.
                * @example 3000.00
@@ -8057,10 +8095,15 @@ export interface operations {
           fromAccountId: string
           /**
            * Format: uuid
-           * @description Active destination account UUID (must differ from fromAccountId).
+           * @description Active destination account UUID (mutually exclusive with toAccountNumber; must differ from fromAccountId).
            * @example 660e8400-e29b-41d4-a716-446655440001
            */
-          toAccountId: string
+          toAccountId?: string
+          /**
+           * @description Active destination account number (mutually exclusive with toAccountId; resolved in transaction with no owner name returned).
+           * @example SIGMA-000002
+           */
+          toAccountNumber?: string
           /**
            * @description Positive USD transfer amount with at most 2 decimal places (daily cap $5,000.00; > $2,500.00 requires X-Step-Up-Token, SR-3.4).
            * @example 250.00
@@ -12427,6 +12470,380 @@ export interface operations {
       }
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
+    }
+  }
+  lookupAdminAccounts: {
+    parameters: {
+      query?: {
+        /** @description Exact customer account number filter (mutually exclusive with userId). */
+        accountNumber?: string
+        /** @description Exact customer owner user UUID filter (mutually exclusive with accountNumber). */
+        userId?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Matching customer account(s) with current optimistic-locking version */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @enum {string} */
+            object: 'list'
+            data: {
+              /**
+               * Format: uuid
+               * @description Unique bank account identifier.
+               * @example 550e8400-e29b-41d4-a716-446655440000
+               */
+              accountId: string
+              /**
+               * @description Unique human-readable account number.
+               * @example SIGMA-000001
+               */
+              accountNumber: string
+              /**
+               * Format: uuid
+               * @description Owner user UUID.
+               * @example 11111111-1111-4111-8111-111111111111
+               */
+              userId: string
+              /**
+               * @description Bank account product type.
+               * @example CURRENT
+               * @enum {string}
+               */
+              accountType: 'CURRENT' | 'SAVINGS'
+              /**
+               * @description Operational status of a bank account.
+               * @example ACTIVE
+               * @enum {string}
+               */
+              accountStatus: 'ACTIVE' | 'FROZEN' | 'CLOSED'
+              /**
+               * @description ISO 4217 currency code (Team SIGMA supports single-currency USD).
+               * @example USD
+               * @enum {string}
+               */
+              currency: 'USD'
+              /**
+               * @description Current posted ledger balance formatted to 4 decimal places.
+               * @example 1250.0000
+               */
+              balance: string
+              /**
+               * @description Effective spendable capacity (Current: balance + overdraftLimit - pendingHolds; Savings: max(0, balance - 100 - pendingHolds)).
+               * @example 1750.0000
+               */
+              availableBalance: string
+              /**
+               * @description Tiered overdraft limit L_max ("500.0000", "200.0000", or "0.0000", SR-2.1/2.2).
+               * @example 500.0000
+               */
+              overdraftLimit: string
+              /**
+               * @description Minimum balance floor B_min ("100.0000" for SAVINGS, "0.0000" for CURRENT, SR-2.3).
+               * @example 0.0000
+               */
+              minBalanceFloor: string
+              /**
+               * @description Annual nominal interest rate ("0.0250" for SAVINGS, "0.0000" for CURRENT, SR-2.3).
+               * @example 0.0000
+               */
+              interestRate: string
+              /**
+               * @description Customer Trust Tier evaluated under SR-2.1 (LOW, MEDIUM, HIGH, CRITICAL).
+               * @example LOW
+               * @enum {string}
+               */
+              trustTier: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+              /**
+               * @description Monotonic optimistic-locking version mirrored in strong ETag "v<version>".
+               * @example 4
+               */
+              version: number
+              /**
+               * Format: date-time
+               * @description UTC ISO 8601 account creation timestamp.
+               * @example 2026-12-01T10:00:00.000Z
+               */
+              createdAt: string
+              /**
+               * Format: date-time
+               * @description UTC ISO 8601 timestamp of the latest account update.
+               * @example 2026-12-10T18:00:00.000Z
+               */
+              updatedAt: string
+            }[]
+            total: number
+          }
+        }
+      }
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
+      /** @description Validation Failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
+      /** @description Rate Limit Exceeded */
+      429: {
         headers: {
           [name: string]: unknown
         }

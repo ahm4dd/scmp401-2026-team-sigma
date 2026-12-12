@@ -20,6 +20,14 @@ export type StepUpPayload =
       readonly action: 'TRANSFER'
       readonly fromAccountId: string
       readonly toAccountId: string
+      readonly toAccountNumber?: undefined
+      readonly amount: string
+    }
+  | {
+      readonly action: 'TRANSFER'
+      readonly fromAccountId: string
+      readonly toAccountId?: undefined
+      readonly toAccountNumber: string
       readonly amount: string
     }
   | {

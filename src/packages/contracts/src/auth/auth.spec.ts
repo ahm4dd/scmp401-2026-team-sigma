@@ -162,6 +162,36 @@ describe('auth contract schemas', () => {
       expect(
         stepUpMfaRequestSchema.safeParse({
           totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          toAccountNumber: 'SIGMA-000002',
+          amount: '2500.01',
+        }).success,
+      ).toBe(true)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          amount: '2500.01',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'TRANSFER',
+          fromAccountId: VALID_ACCOUNT_A,
+          toAccountId: VALID_ACCOUNT_B,
+          toAccountNumber: 'SIGMA-000002',
+          amount: '2500.01',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
           action: 'ACCOUNT_FREEZE',
           accountId: VALID_ACCOUNT_A,
           reasonCode: 'FRAUD_SUSPECTED',

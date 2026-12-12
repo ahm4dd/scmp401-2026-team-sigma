@@ -105,6 +105,38 @@ describe('drizzle account repository', () => {
     })
   })
 
+  it('findByAccountNumber, findIdByAccountNumber, and findAllByUserId query exact matches', async () => {
+    const row = makeAccountRow({ accountNumber: 'SIGMA-000001' })
+    const limitMock = vi
+      .fn()
+      .mockResolvedValueOnce([row])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ accountId: ACCOUNT_A }])
+      .mockResolvedValueOnce([])
+    const orderByMock = vi.fn().mockResolvedValueOnce([row])
+    const db = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: limitMock,
+            orderBy: orderByMock,
+          }),
+        }),
+      }),
+    } as unknown as DrizzleExecutor
+
+    const repo = new DrizzleAccountRepository(db)
+    const found = await repo.findByAccountNumber('SIGMA-000001')
+    expect(found?.accountNumber).toBe('SIGMA-000001')
+    expect(await repo.findByAccountNumber('SIGMA-MISSING')).toBeNull()
+    expect(await repo.findIdByAccountNumber('SIGMA-000001')).toBe(ACCOUNT_A)
+    expect(await repo.findIdByAccountNumber('SIGMA-MISSING')).toBeNull()
+
+    const list = await repo.findAllByUserId(USER_ID)
+    expect(list).toHaveLength(1)
+    expect(list[0]?.id).toBe(ACCOUNT_A)
+  })
+
   it('findByIdForUpdate uses SELECT ... FOR UPDATE and returns aggregate or null', async () => {
     const row = makeAccountRow()
     const forMock = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([])

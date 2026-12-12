@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  accountNumberSchema,
   currencySchema,
   healthResponseSchema,
   moneyAmountInputSchema,
@@ -71,6 +72,16 @@ describe('common contract schemas', () => {
       expect(uuidV4Schema.safeParse('550e8400-e29b-41d4-a716-446655440000').success).toBe(true)
       expect(uuidV4Schema.safeParse('550e8400-e29b-11d4-a716-446655440000').success).toBe(false)
       expect(uuidV4Schema.safeParse('not-a-uuid').success).toBe(false)
+    })
+
+    it('accepts valid SIGMA account numbers and rejects malformed/partial values', () => {
+      expect(accountNumberSchema.safeParse('SIGMA-000001').success).toBe(true)
+      expect(accountNumberSchema.safeParse('SIGMA-A1B2C3D4E5F60718').success).toBe(true)
+      expect(accountNumberSchema.safeParse('SIGMA-').success).toBe(false)
+      expect(accountNumberSchema.safeParse('SIGMA').success).toBe(false)
+      expect(accountNumberSchema.safeParse('sigma-000001').success).toBe(false)
+      expect(accountNumberSchema.safeParse('SIGMA-000001%').success).toBe(false)
+      expect(accountNumberSchema.safeParse('SIGMA-1234567890123456789').success).toBe(false)
     })
   })
 

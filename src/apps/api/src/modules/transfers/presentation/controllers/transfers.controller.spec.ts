@@ -52,7 +52,8 @@ describe('transfers controller', () => {
       createTransfer: vi
         .fn()
         .mockResolvedValueOnce({ replayed: false, status: 201, body: dto })
-        .mockResolvedValueOnce({ replayed: true, status: 201, body: dto }),
+        .mockResolvedValueOnce({ replayed: true, status: 201, body: dto })
+        .mockResolvedValueOnce({ replayed: false, status: 201, body: dto }),
     } as unknown as TransfersService
     const cls = { getId: () => 'req-1' } as unknown as ClsService
     const controller = new TransfersController(service, cls)
@@ -98,6 +99,20 @@ describe('transfers controller', () => {
     expect(s2()).toBe(201)
     expect(service.createTransfer).toHaveBeenLastCalledWith(
       expect.objectContaining({ stepUpToken: undefined }),
+    )
+
+    const { res: r3 } = makeMockRes()
+    await controller.createTransfer(
+      { fromAccountId: FROM_ID, toAccountNumber: 'SIGMA-000002', amount: '150.00' },
+      req1,
+      r3,
+    )
+    expect(service.createTransfer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fromAccountId: FROM_ID,
+        toAccountId: undefined,
+        toAccountNumber: 'SIGMA-000002',
+      }),
     )
   })
 

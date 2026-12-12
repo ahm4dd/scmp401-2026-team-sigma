@@ -140,7 +140,8 @@ export function toTransferFailureAuditMessage(input: {
   readonly actorId: string
   readonly role: RoleValue
   readonly fromAccountId: string
-  readonly toAccountId: string
+  readonly toAccountId: string | null
+  readonly toAccountNumber?: string | null
   readonly amount: Money
   readonly reasonCode: ErrorCodeValue
   readonly requestId: string
@@ -167,6 +168,9 @@ export function toTransferFailureAuditMessage(input: {
     data: {
       fromAccountId: input.fromAccountId,
       toAccountId: input.toAccountId,
+      ...(input.toAccountNumber !== undefined && input.toAccountNumber !== null
+        ? { toAccountNumber: input.toAccountNumber }
+        : {}),
       amount: input.amount.toDb(),
       reasonCode: input.reasonCode,
     },

@@ -4,6 +4,7 @@ import { REPORTING_REPOSITORY_PORT_TOKEN } from '@/modules/admin/application/por
 import { AdminGovernanceService } from '@/modules/admin/application/services/admin-governance.service.js'
 import { AdminReportsService } from '@/modules/admin/application/services/admin-reports.service.js'
 import { PgReportingRepository } from '@/modules/admin/infrastructure/repositories/pg-reporting.repository.js'
+import { AdminAccountsController } from '@/modules/admin/presentation/controllers/admin-accounts.controller.js'
 import { AdminGovernanceController } from '@/modules/admin/presentation/controllers/admin-governance.controller.js'
 import { AdminReportsController } from '@/modules/admin/presentation/controllers/admin-reports.controller.js'
 import { CLOCK_PORT_TOKEN, systemClock } from '@/shared-kernel/application/ports/clock.port.js'
@@ -18,7 +19,7 @@ import {
  * mutations delegate atomically to `AccountGovernancePort`.
  */
 @Module({
-  controllers: [AdminGovernanceController, AdminReportsController],
+  controllers: [AdminAccountsController, AdminGovernanceController, AdminReportsController],
   providers: [
     { provide: CLOCK_PORT_TOKEN, useValue: systemClock },
     { provide: ID_GENERATOR_PORT_TOKEN, useValue: uuidIdGenerator },
