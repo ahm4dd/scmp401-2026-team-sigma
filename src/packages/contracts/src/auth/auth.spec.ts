@@ -8,6 +8,8 @@ import {
   mfaRecoveryResponseSchema,
   passwordRecoveryConfirmRequestSchema,
   passwordRecoveryRequestSchema,
+  staffKycReferenceRequestSchema,
+  staffKycReferenceResponseSchema,
   stepUpMfaRequestSchema,
   unlockAccountRequestSchema,
   verifyMfaRequestSchema,
@@ -245,6 +247,23 @@ describe('auth contract schemas', () => {
         }).success,
       ).toBe(false)
 
+      // #125: proof for issuing a staff KYC MFA recovery reference
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        }).success,
+      ).toBe(true)
+      expect(
+        stepUpMfaRequestSchema.safeParse({
+          totpCode: '482910',
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: VALID_USER_ID,
+        }).success,
+      ).toBe(false)
+
       expect(
         verifyMfaRequestSchema.safeParse({
           challengeToken: 'mfa_chg_01',
@@ -388,6 +407,49 @@ describe('auth contract schemas', () => {
           userId: VALID_USER_ID,
           reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
           extra: 1,
+        }).success,
+      ).toBe(false)
+    })
+
+    it('validates the staff KYC reference request and response (#125)', () => {
+      expect(
+        staffKycReferenceRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+          complianceNote: 'Passport checked at desk 4',
+        }).success,
+      ).toBe(true)
+      expect(staffKycReferenceRequestSchema.safeParse({ userId: VALID_USER_ID }).success).toBe(
+        false,
+      )
+      expect(
+        staffKycReferenceRequestSchema.safeParse({
+          userId: VALID_USER_ID,
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+          staffVerificationReference: 'KYC-CLR-CHOSEN-BY-CLIENT',
+        }).success,
+      ).toBe(false)
+
+      const issued = {
+        userId: VALID_USER_ID,
+        staffVerificationReference: 'KYC-CLR-0123456789ABCDEF0123456789ABCDEF',
+        issuedBy: '33333333-3333-4333-8333-333333333333',
+        reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        expiresAt: '2026-12-10T18:47:00.000Z',
+      }
+      expect(staffKycReferenceResponseSchema.safeParse(issued).success).toBe(true)
+      // The issued reference must satisfy the recover/mfa input it is meant for.
+      expect(
+        mfaRecoveryRequestSchema.safeParse({
+          email: 'alice@sigma.local',
+          recoveryMethod: 'STAFF_KYC_VERIFICATION',
+          staffVerificationReference: issued.staffVerificationReference,
+        }).success,
+      ).toBe(true)
+      expect(
+        staffKycReferenceResponseSchema.safeParse({
+          ...issued,
+          staffVerificationReference: 'not-a-reference',
         }).success,
       ).toBe(false)
     })

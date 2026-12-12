@@ -9,6 +9,7 @@ import {
   UserAuthStatus,
 } from '@/modules/auth/domain/auth.constants.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
+import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { AuthEphemeralStorePort } from '@/modules/auth/application/ports/auth-ephemeral-store.port.js'
@@ -348,12 +349,54 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
   })
 
   it('issues staff KYC reference and unlocks LOCKED accounts with step-up MFA, rejecting FROZEN', async () => {
-    const issued = await service.issueStaffKycRecoveryReference(
-      makeStaffActor(Role.BANK_STAFF),
-      USER_ID,
-      'req_kyc_ref',
+    const issued = await service.issueStaffKycRecoveryReference(makeStaffActor(Role.BANK_STAFF), {
+      userId: USER_ID,
+      reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      complianceNote: 'Passport checked at desk 4',
+      stepUpToken: 'stp_ref',
+      requestId: 'req_kyc_ref',
+    })
+    expect(issued).toEqual({
+      userId: USER_ID,
+      staffVerificationReference: expect.stringMatching(/^KYC-CLR-[0-9A-F]+$/u),
+      issuedBy: STAFF_ID,
+      reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      expiresAt: new Date(NOW.getTime() + 900_000).toISOString(),
+    })
+    // The proof is bound to the target user and reason (#125, ADR 0013 step-up control).
+    expect(stepUpMfa.verifyAndConsume).toHaveBeenCalledWith({
+      userId: STAFF_ID,
+      role: Role.BANK_STAFF,
+      payload: {
+        action: 'MFA_RECOVERY_REFERENCE',
+        userId: USER_ID,
+        reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      },
+      token: 'stp_ref',
+      requestId: 'req_kyc_ref',
+    })
+    expect(repository.createRecoveryToken).toHaveBeenCalledWith(
+      TX,
+      expect.objectContaining({
+        userId: USER_ID,
+        purpose: RECOVERY_PURPOSE.STAFF_KYC_MFA_RECOVERY,
+      }),
     )
-    expect(issued.staffVerificationReference).toMatch(/^KYC-CLR-/u)
+    expect(outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        eventType: AUTH_OUTBOX_EVENT_TYPE.STAFF_KYC_REFERENCE_ISSUED,
+        audit: expect.objectContaining({
+          actorId: STAFF_ID,
+          outcome: 'SUCCESS',
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        }),
+        data: { complianceNote: 'Passport checked at desk 4' },
+      }),
+    ])
+    // The reference itself is a bearer secret: never in the audit payload.
+    expect(JSON.stringify(outboxWriter.append.mock.calls)).not.toContain(
+      issued.staffVerificationReference,
+    )
 
     const lockedTarget = makeUser({ authStatus: UserAuthStatus.LOCKED, failedLoginCount: 3 })
     repository.findUserByIdForUpdate.mockResolvedValueOnce(lockedTarget)
@@ -462,13 +505,39 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_FROZEN }))
 
     // issueStaffKycRecoveryReference & unlockUserAccount guards
+    const referenceCommand = {
+      userId: USER_ID,
+      reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      stepUpToken: 'stp_ref',
+      requestId: 'req_guard',
+    }
     await expect(
-      service.issueStaffKycRecoveryReference(makeStaffActor(Role.CUSTOMER), USER_ID, 'req_c1'),
+      service.issueStaffKycRecoveryReference(makeStaffActor(Role.CUSTOMER), referenceCommand),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_FORBIDDEN_ROLE }))
+
+    // A staff member cannot issue a recovery reference for their own login (four-eyes).
+    stepUpMfa.verifyAndConsume.mockClear()
+    await expect(
+      service.issueStaffKycRecoveryReference(makeStaffActor(Role.BANK_STAFF), {
+        ...referenceCommand,
+        userId: STAFF_ID,
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_FORBIDDEN_RESOURCE }))
+    expect(stepUpMfa.verifyAndConsume).not.toHaveBeenCalled()
+
+    // Without a valid step-up proof nothing is created.
+    repository.createRecoveryToken.mockClear()
+    stepUpMfa.verifyAndConsume.mockRejectedValueOnce(
+      new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED),
+    )
+    await expect(
+      service.issueStaffKycRecoveryReference(makeStaffActor(Role.ADMIN_AUDITOR), referenceCommand),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
+    expect(repository.createRecoveryToken).not.toHaveBeenCalled()
 
     repository.findUserById.mockResolvedValueOnce(null)
     await expect(
-      service.issueStaffKycRecoveryReference(makeStaffActor(Role.BANK_STAFF), USER_ID, 'req_nf1'),
+      service.issueStaffKycRecoveryReference(makeStaffActor(Role.BANK_STAFF), referenceCommand),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }))
 
     await expect(

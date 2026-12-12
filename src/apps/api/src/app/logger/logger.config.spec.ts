@@ -119,6 +119,7 @@ describe('logger recursive deep redaction (Rule 02, F22)', () => {
     'privateKey',
     'totpProvisioningUri',
     'provisioning_uri',
+    'staffVerificationReference',
   ])('classifies sensitive key %s (case/separator insensitive)', (key) => {
     expect(isSensitiveLogKey(key)).toBe(true)
   })
