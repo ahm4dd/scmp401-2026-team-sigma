@@ -291,7 +291,7 @@ Keep these names:
 9. `AdminRiskReporting.spec.ts`
 10. `SecurityAndResilience.spec.ts`
 
-The concurrency proof is non-negotiable: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft must produce exactly one `200`, one `422`, and a final balance of `-$200.0000`.
+The concurrency proof is non-negotiable: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft must produce exactly one `201`, one `422`, and a final balance of `-$200.0000`.
 
 ### 7.3 Test rules
 

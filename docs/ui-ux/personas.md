@@ -71,7 +71,7 @@ This document defines the canonical seeded demo personas, synthetic ephemeral te
 - **Account (`accounts_schema.accounts`):**
   - `accountId`: `660e8400-e29b-41d4-a716-446655440001` | `accountNumber`: **`SIGMA-000002`**
   - `accountType`: `SAVINGS` | `accountStatus`: `ACTIVE` | `currency`: `USD`
-  - `balance`: **`"500.0000"`** | `overdraftLimit`: **`"0.0000"`** | `minBalanceFloor`: **`"100.0000"`** | `availableBalance`: **`"400.0000"`** | `interestRate`: **`"0.0250"`** (`2.50%` APY)
+  - `balance`: **`"500.0000"`** | `overdraftLimit`: **`"0.0000"`** | `minBalanceFloor`: **`"100.0000"`** | `availableBalance`: **`"400.0000"`** | `interestRate`: **`"0.0250"`** (`2.50%` nominal annual rate, credited monthly)
   - `version`: **`2`** (`ETag: "v2"` — incremented from `1` when opening deposit `660e8400-d000-41d4-a716-446655440001` posted)
   - **Spendable Floor Note:** Because `SIGMA-000002` enforces a `$100.0000` Savings minimum balance floor (`SR-2.3`, `SR-3.1`) on an opening balance of `$500.0000`, Bob's effective spendable/withdrawable capacity is strictly **`"400.0000"`**.
 - **RBAC Access Boundaries:**
@@ -135,15 +135,18 @@ This document defines the canonical seeded demo personas, synthetic ephemeral te
 
 ## 3. Synthetic / Ephemeral Scenario Personas (For Non-Seeded Edge Cases)
 
-These ephemeral user/account states MUST be provisioned dynamically inside `S3-24` integration suites (`tests/*.spec.ts`) using `globalThis.e2ePrefix` / isolated UUIDs and MUST NOT be hardcoded into production fixtures:
+These ephemeral user/account states MUST be provisioned dynamically inside `S3-24` integration suites (`tests/*.spec.ts`) using `globalThis.e2ePrefix` / isolated UUIDs and MUST NOT be hardcoded into production fixtures.
 
-| Ephemeral Fixture                       | Target State / Score Breakdown                                                                                                              | Used In Scenarios        | Purpose                                                                                                                                                                  |
-| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Medium-Risk Customer**                | `50 <= T < 75` (e.g., `T = 60` = `30 + 18 + 12 - 0`), `riskTier: "MEDIUM"`, `PD = "0.1000"`, `LGD = "0.7500"`, Current `L_max = "200.0000"` | `S4`, `S14`              | Verifies Medium-tier Current Account overdraft cap (`$200.0000`) vs Low-tier (`$500.0000`).                                                                              |
-| **Critical / Unverified Customer**      | `T < 30` (e.g., `T = 22` = `15 + 10 + 12 - 15`), `riskTier: "CRITICAL"`, `PD = "0.5000"`, zero-balance ephemeral user (no initial accounts) | `S4`                     | Verifies automated account creation blocking (`422 ERR_KYC_MANUAL_REVIEW_REQUIRED`) for both `CURRENT` and `SAVINGS`.                                                    |
-| **Locked / Frozen Test Customer**       | Clone with `users.auth_status = 'LOCKED'` (`lockedUntil = now + 15m`) or `users.auth_status = 'FROZEN'` / `accounts.status = 'FROZEN'`      | `S2`, `S3`, `S13`, `S15` | Verifies `423 ERR_ACCOUNT_LOCKED`, `403 ERR_ACCOUNT_FROZEN`, `409 ERR_ACCOUNT_STATE_INVALID`, and `POST /auth/recover/unlock` without mutating Alice/Bob baseline seeds. |
-| **Post-MFA-Recovery Cooldown Customer** | `recoveryCooldownUntil = now + 24h`, `dailyOutboundCap = "200.0000"`                                                                        | `S13`                    | Verifies combined `$200.00/day` outbound cap across `POST /transfers` + `POST /payments` (`422 ERR_RECOVERY_COOLDOWN_LIMIT`).                                            |
-| **Pre-Race Current Account Setup**      | Current account with `balance = "200.0000"`, `overdraftLimit = "500.0000"` (`$700.0000` spendable capacity)                                 | `S8`                     | Verifies serialized `SELECT ... FOR UPDATE` concurrency proof (`Promise.all` of two `"400.00"` withdrawals → final balance `"-200.0000"`).                               |
+**Fixture isolation (Rule 05):** the seeded personas in §2 are **read-only** in RTM suites. Only `S1` (sign-in) and the reads in `S5` and `S14` may use them directly. Every scenario that changes state (`S2`, `S3`, `S6`–`S13`, `S15`, `S16`) MUST provision its own throwaway fixture of the same shape: an **Alice-shaped** (Low tier, Current, `"1250.0000"`, `L_max = "500.0000"`) or **Bob-shaped** (High tier, Savings, `"500.0000"`, `B_min = "100.0000"`) clone with fresh IDs, credentials and backup codes. Seeded IDs and values in §4 are shown for readability; suites use the fixture's own. Otherwise `S12` changes Alice's password (breaking `S1`), `S13` consumes `ALICE2026A`, `S6`–`S11` move Alice's balance and `version` (breaking `S5`), and runs become order-dependent.
+
+| Ephemeral Fixture                       | Target State / Score Breakdown                                                                                                                                                    | Used In Scenarios              | Purpose                                                                                                                                                                  |
+| :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Medium-Risk Customer**                | `50 <= T < 75` (e.g., `T = 60` = `30 + 18 + 12 - 0`), `riskTier: "MEDIUM"`, `PD = "0.1000"`, `LGD = "0.7500"`, Current `L_max = "200.0000"`                                       | `S4`, `S14`                    | Verifies Medium-tier Current Account overdraft cap (`$200.0000`) vs Low-tier (`$500.0000`).                                                                              |
+| **Critical / Unverified Customer**      | `T < 30` (e.g., `T = 22` = `15 + 10 + 12 - 15`), `riskTier: "CRITICAL"`, `PD = "0.5000"`, zero-balance ephemeral user (no initial accounts)                                       | `S4`                           | Verifies automated account creation blocking (`422 ERR_KYC_MANUAL_REVIEW_REQUIRED`) for both `CURRENT` and `SAVINGS`.                                                    |
+| **Locked / Frozen Test Customer**       | Clone with `users.auth_status = 'LOCKED'` (`lockedUntil = now + 15m`) or `users.auth_status = 'FROZEN'` / `accounts.status = 'FROZEN'`                                            | `S2`, `S3`, `S13`, `S15`       | Verifies `423 ERR_ACCOUNT_LOCKED`, `403 ERR_ACCOUNT_FROZEN`, `409 ERR_ACCOUNT_STATE_INVALID`, and `POST /auth/recover/unlock` without mutating Alice/Bob baseline seeds. |
+| **Post-MFA-Recovery Cooldown Customer** | `recoveryCooldownUntil = now + 24h`, `dailyOutboundCap = "200.0000"`                                                                                                              | `S13`                          | Verifies combined `$200.00/day` outbound cap across `POST /transfers` + `POST /payments` (`422 ERR_RECOVERY_COOLDOWN_LIMIT`).                                            |
+| **Alice- / Bob-Shaped Clone**           | Same tier, account type, balance, `L_max` / `B_min` and MFA setup as the seeded persona, with fresh UUIDs, email (`globalThis.e2ePrefix`), password, TOTP secret and backup codes | `S2`, `S6`–`S13`, `S15`, `S16` | Lets state-changing scenarios run in any order and repeatedly without touching the read-only seeded personas.                                                            |
+| **Pre-Race Current Account Setup**      | Current account with `balance = "200.0000"`, `overdraftLimit = "500.0000"` (`$700.0000` spendable capacity)                                                                       | `S8`                           | Verifies serialized `SELECT ... FOR UPDATE` concurrency proof (`Promise.all` of two `"400.00"` withdrawals → final balance `"-200.0000"`).                               |
 
 ---
 
@@ -153,18 +156,18 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### RTM Suite Coverage Summary
 
-| SRS §8 RTM Suite                 | Covered Scenarios  | Primary `UR` / `SR` / `DR` / `UC` Focus                                 |
-| :------------------------------- | :----------------- | :---------------------------------------------------------------------- |
-| `AuthenticationLogic.spec.ts`    | `S1`, `S2`, `S3`   | `UR-1`, `SR-1.1`, `SR-1.2`, `DR-4`, `UC-01`                             |
-| `AccountCreationAndRisk.spec.ts` | `S4`               | `UR-2`, `SR-2.1`–`SR-2.3`, `DR-3`, `UC-02`                              |
-| `BalanceInquiry.spec.ts`         | `S5`               | `UR-3`, `SR-3.3`, `DR-1`, `UC-04`                                       |
-| `DepositAtomic.spec.ts`          | `S6`               | `UR-4`, `SR-3.2`, `DR-1`, `DR-3`, `UC-05`                               |
-| `WithdrawalAtomic.spec.ts`       | `S7`, `S8`, `S16`  | `UR-5`, `SR-2.2`, `SR-2.3`, `SR-3.1`, `DR-1`, `UC-03`                   |
-| `TransferAtomic.spec.ts`         | `S9`, `S10`        | `UR-6`, `SR-3.4`, `DR-1`, `DR-2`, `UC-06`                               |
-| `PaymentGatewayAtomic.spec.ts`   | `S11`              | `UR-7`, `SR-3.5`, `DR-1`, `DR-2`, `UC-07`                               |
-| `CredentialRecovery.spec.ts`     | `S12`, `S13`       | `UR-8`, `SR-1.3`, `SR-1.4`, `SR-1.5`, `UC-08`                           |
-| `AdminRiskReporting.spec.ts`     | `S14`, `S15`       | `UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `DR-4`, `UC-09`, `UC-10` |
-| `SecurityAndResilience.spec.ts`  | `S8`, `S10`, `S17` | SRS §6 NFRs, `DR-4`, ADR 0004, ADR 0005, ADR 0007                       |
+| SRS §8 RTM Suite                 | Covered Scenarios                               | Primary `UR` / `SR` / `DR` / `UC` Focus                                 |
+| :------------------------------- | :---------------------------------------------- | :---------------------------------------------------------------------- |
+| `AuthenticationLogic.spec.ts`    | `S1`, `S2`, `S3`                                | `UR-1`, `SR-1.1`, `SR-1.2`, `DR-4`, `UC-01`                             |
+| `AccountCreationAndRisk.spec.ts` | `S4`                                            | `UR-2`, `SR-2.1`–`SR-2.3`, `DR-3`, `UC-02`                              |
+| `BalanceInquiry.spec.ts`         | `S5`                                            | `UR-3`, `SR-3.3`, `DR-1`, `UC-04`                                       |
+| `DepositAtomic.spec.ts`          | `S6`                                            | `UR-4`, `SR-3.2`, `DR-1`, `DR-3`, `UC-05`                               |
+| `WithdrawalAtomic.spec.ts`       | `S7`, `S8`, `S16` (`S16` blocked on #118)       | `UR-5`, `SR-2.2`, `SR-2.3`, `SR-3.1`, `DR-1`, `UC-03`                   |
+| `TransferAtomic.spec.ts`         | `S9`, `S10`                                     | `UR-6`, `SR-3.4`, `DR-1`, `DR-2`, `UC-06`                               |
+| `PaymentGatewayAtomic.spec.ts`   | `S11`                                           | `UR-7`, `SR-3.5`, `DR-1`, `DR-2`, `UC-07`                               |
+| `CredentialRecovery.spec.ts`     | `S12`, `S13`                                    | `UR-8`, `SR-1.3`, `SR-1.4`, `SR-1.5`, `UC-08`                           |
+| `AdminRiskReporting.spec.ts`     | `S14`, `S15` (`S14` suspension blocked on #118) | `UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `DR-4`, `UC-09`, `UC-10` |
+| `SecurityAndResilience.spec.ts`  | `S8`, `S10`, `S17`                              | SRS §6 NFRs, `DR-4`, ADR 0004, ADR 0005, ADR 0007                       |
 
 ---
 
@@ -181,12 +184,12 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 - **Expected Error / Boundary Path:**
   - Submitting malformed email or non-6-digit `totpCode` (`"123"`) → `422 ERR_VALIDATION_FAILED` with `errors[]` RFC 6901 pointer (`/totpCode`) and no raw value echoed.
   - Expired/unknown `challengeToken` → `401 ERR_INVALID_CREDENTIALS`.
-- **Audit / Outbox / Ledger Expectation:** `login_logs` row written with `outcome: "SUCCESS"`, `request_id`; `outbox_events` → `audit_logs` records `auth.login.succeeded`. Zero passwords/TOTP secrets logged.
+- **Audit / Outbox / Ledger Expectation:** `login_logs` row written with `outcome: "SUCCESS"`, `request_id`; `outbox_events` → `audit_logs` records `auth.login_succeeded`. Zero passwords/TOTP secrets logged.
 - **Owning RTM Suite & SRS Trace:** `AuthenticationLogic.spec.ts` | `UR-1`, `SR-1.1`, `DR-4`, `UC-01`.
 
 ### S2 — Wrong Password/TOTP & 3-Strike Lockout
 
-- **Preconditions & Persona:** Ephemeral `ACTIVE` test user (or Bob Mercer `22222222-...` in an isolated test DB) with `failedLoginCount: 0`.
+- **Preconditions & Persona:** Ephemeral `ACTIVE` test user (§3) with `failedLoginCount: 0`. Never a seeded persona: the lockout would block `S1`.
 - **Exact HTTP Request / UI Action:**
   1. Attempt 1: `POST /api/v1/auth/login` with wrong password (or valid password + wrong 6-digit `totpCode` at `/api/v1/auth/mfa/verify`).
   2. Attempt 2: Second wrong password/TOTP within 5 minutes.
@@ -205,7 +208,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 - **Exact HTTP Request / UI Action:** `POST /api/v1/auth/login` with valid email, password, and optional `totpCode`.
 - **Expected Success Path:** Login is blocked while frozen; user is directed to compliance clearance / Bank Staff support (`SR-1.5`).
 - **Expected Error / Boundary Path:** **`403 ERR_ACCOUNT_FROZEN`** (`detail: "Account is frozen. Contact bank staff for compliance clearance."`). Zero session cookies issued.
-- **Audit / Outbox / Ledger Expectation:** `login_logs` + `outbox_events` → `audit_logs` records `auth.login.blocked_frozen` (`outcome: "FAILURE"`). Zero ledger mutations.
+- **Audit / Outbox / Ledger Expectation:** `login_logs` + `outbox_events` → `audit_logs` records `auth.login_blocked_frozen` (`outcome: "FAILURE"`). Zero ledger mutations.
 - **Owning RTM Suite & SRS Trace:** `AuthenticationLogic.spec.ts` | `UR-1`, `SR-1.5`, `UC-01` (1a).
 
 ### S4 — Risk-Aware Account Creation Boundaries
@@ -235,7 +238,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S5 — Balance Inquiry, `ETag`/`If-None-Match`, & IDOR Protection
 
-- **Preconditions & Persona:** Authenticated Alice (`11111111-...`) owning `SIGMA-000001` (`550e8400-e29b-41d4-a716-446655440000`, `version: 2`) and authenticated Bob (`22222222-...`).
+- **Preconditions & Persona:** Authenticated Alice (`11111111-...`) owning `SIGMA-000001` (`550e8400-e29b-41d4-a716-446655440000`, `version: 2`) and authenticated Bob (`22222222-...`). Read-only: holds only while no suite mutates the seeded accounts (see §3 fixture isolation).
 - **Exact HTTP Request / UI Action:**
   1. Alice calls `GET /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000` and `GET /api/v1/transactions/history?accountId=550e8400-e29b-41d4-a716-446655440000`.
   2. Alice re-reads `GET /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000` with header `If-None-Match: "v2"`.
@@ -245,13 +248,13 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - Read 2 (`If-None-Match: "v2"`): **`304 Not Modified`** with empty body.
 - **Expected Error / Boundary Path:**
   - Bob reading Alice's account (or Alice reading Bob's `660e8400-...`) → **`403 ERR_FORBIDDEN_RESOURCE`** (never returns Alice's balance or existence details).
-  - Non-existent UUID `00000000-0000-4000-8000-000000000000` → `404 ERR_NOT_FOUND` (for staff) or `403 ERR_FORBIDDEN_RESOURCE` / `404` non-enumerating.
-- **Audit / Outbox / Ledger Expectation:** Reads produce zero ledger mutations; Bob's IDOR attempt writes a security alert (`access.forbidden_resource`, `outcome: "FAILURE"`) to `outbox_events` → `audit_logs`.
+  - Non-existent UUID `00000000-0000-4000-8000-000000000000` → **`404 ERR_NOT_FOUND`** for every role, including customers (`accounts.service.ts` `getAccountById`). A customer can therefore tell a missing account (`404`) from another customer's (`403`); that difference is not tested here.
+- **Audit / Outbox / Ledger Expectation:** Reads produce zero ledger mutations; Bob's IDOR attempt writes a security alert (`auth.forbidden_resource`, `outcome: "FAILURE"`) to `outbox_events` → `audit_logs`.
 - **Owning RTM Suite & SRS Trace:** `BalanceInquiry.spec.ts` | `UR-3`, `SR-3.3`, `DR-1`, `UC-04`.
 
 ### S6 — Atomic Deposit, AML Flag (`$10,000`), & `$50,000` Ceiling
 
-- **Preconditions & Persona:** Authenticated Alice (`SIGMA-000001`, starting balance `"1250.0000"`).
+- **Preconditions & Persona:** Authenticated Alice-shaped clone (§3; Current, starting balance `"1250.0000"`), one per case so balances do not carry over.
 - **Exact HTTP Request / UI Action:** `POST /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/deposits` (headers: `X-CSRF-Token`, distinct UUID v4 `X-Idempotency-Key` per test case):
   1. Happy path: `{ "amount": "250.00", "referenceNote": "Payroll deposit" }`.
   2. Invalid precision/sign: `{ "amount": "0.00" }` and `{ "amount": "10.123" }`.
@@ -267,19 +270,20 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - `"0.00"` or `"10.123"` → **`422 ERR_INVALID_DEPOSIT_AMOUNT`**.
   - `"50000.01"` → **`422 ERR_DEPOSIT_CEILING_EXCEEDED`**; balance remains completely unchanged.
 - **Audit / Outbox / Ledger Expectation:**
-  - Each `201` writes `DEBIT CASH_CLEARING` / `CREDIT SIGMA-000001` (`Σ debits = Σ credits`), updates `balance` & `version`, inserts `idempotency_keys`, and emits `deposit.completed` (with `amlFlagged` metadata when `>= $10,000.00`) in one commit.
-  - `"50000.01"` rolls back the financial transaction (zero balance/journal/idempotency changes) and writes a **separate** AML + staff-verification audit event (`deposit.ceiling_exceeded_aml`, `outcome: "FAILURE"`).
+  - Each `201` writes `DEBIT CASH_CLEARING` / `CREDIT SIGMA-000001` (`Σ debits = Σ credits`), updates `balance` & `version`, inserts `idempotency_keys`, and emits `account.deposit_completed` in one commit. At `>= $10,000.00` the same commit also emits a separate `aml.flagged` event (`reasonCode: "AML_SINGLE_TX_THRESHOLD"`), and the response carries `amlFlagged: true`.
+  - `"50000.01"` rolls back the financial transaction (zero balance/journal/idempotency changes) and writes a **separate** AML + staff-verification audit event (`aml.flagged`, `outcome: "FAILURE"`, `reasonCode: "ERR_DEPOSIT_CEILING_EXCEEDED"`).
 - **Owning RTM Suite & SRS Trace:** `DepositAtomic.spec.ts` | `UR-4`, `SR-3.2`, `DR-1`, `DR-3`, `UC-05`.
 
 ### S7 — Current Overdraft Boundary, Savings Floor, & `$2,000/day` Withdrawal Cap
 
 - **Preconditions & Persona:**
-  - Alice (`SIGMA-000001`, `CURRENT`, `balance: "1250.0000"`, `L_max: "500.0000"`, capacity `"1750.0000"`).
-  - Bob (`SIGMA-000002`, `SAVINGS`, `balance: "500.0000"`, `B_min: "100.0000"`, capacity `"400.0000"`).
+  - Alice-shaped clone (§3; `CURRENT`, `balance: "1250.0000"`, `L_max: "500.0000"`, capacity `"1750.0000"`).
+  - Bob-shaped clone (§3; `SAVINGS`, `balance: "500.0000"`, `B_min: "100.0000"`, capacity `"400.0000"`).
+  - Case 3 uses its **own** Alice-shaped clone: case 1's `"1750.00"` counts towards the same UTC-day `$2,000` cap and would hide the boundary.
 - **Exact HTTP Request / UI Action:** `POST /api/v1/accounts/:accountId/withdrawals` (headers: `X-CSRF-Token`, `X-Idempotency-Key`):
   1. Alice withdraws `"1750.00"` (using seeded balance `"1250.0000"` + full `$500.00` overdraft) vs `"1750.01"`.
   2. Bob withdraws `"400.00"` (leaving exact `$100.00` floor) vs `"400.01"`.
-  3. Alice (with sufficient funded balance, e.g. after deposit) executes withdrawals within one UTC calendar day totaling `"2000.00"` vs `"2000.01"` (e.g., `"1500.00"` then `"500.01"`).
+  3. A fresh Alice-shaped clone executes withdrawals within one UTC calendar day totaling `"2000.00"` vs `"2000.01"` (e.g., `"1500.00"` then `"500.00"` succeeds; a further `"0.01"` fails).
 - **Expected Success Path:**
   - Alice `"1750.00"`: `201 Created`, `balanceAfter: "-500.0000"`.
   - Bob `"400.00"`: `201 Created`, `balanceAfter: "100.0000"`.
@@ -289,25 +293,25 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - Bob `"400.01"` (`balance_new < 100.0000`) → **`422 ERR_INSUFFICIENT_FUNDS`**.
   - Cumulative UTC daily withdrawals `> "2000.00"` → **`422 ERR_DAILY_LIMIT_EXCEEDED`**.
   - Invalid amount (`"0.00"`, `"-5.00"`, `"1.999"`) → **`422 ERR_INVALID_AMOUNT`**.
-- **Audit / Outbox / Ledger Expectation:** Success posts `DEBIT customer_account` / `CREDIT CASH_CLEARING`, idempotency row, and `withdrawal.completed` outbox event. Failures roll back zero legs and log `withdrawal.failed` in a separate tx.
+- **Audit / Outbox / Ledger Expectation:** Success posts `DEBIT customer_account` / `CREDIT CASH_CLEARING`, idempotency row, and `account.withdrawal_completed` outbox event. Failures (`ERR_INSUFFICIENT_FUNDS`, `ERR_DAILY_LIMIT_EXCEEDED`, `ERR_ACCOUNT_STATE_INVALID`) roll back zero legs and log `account.withdrawal_failed` in a separate tx.
 - **Owning RTM Suite & SRS Trace:** `WithdrawalAtomic.spec.ts` | `UR-5`, `SR-2.2`, `SR-2.3`, `SR-3.1`, `DR-1`, `UC-03`.
 
 ### S8 — Concurrent Withdrawal Race Condition (`Promise.all` Mandatory SRS Proof)
 
-- **Preconditions & Persona:** Ephemeral or pre-race Current account (e.g. Alice's Current tier: `L_max = "500.0000"`) initialized/adjusted to `balance = "200.0000"` (`$700.0000` total spendable capacity).
+- **Preconditions & Persona:** Ephemeral pre-race Current account (§3; Low tier, `L_max = "500.0000"`) with `balance = "200.0000"` (`$700.0000` total spendable capacity). Never Alice's seeded account.
 - **Exact HTTP Request / UI Action:** Fire two simultaneous `POST /api/v1/accounts/:accountId/withdrawals` requests via `Promise.all([reqA, reqB])`, each with `{ "amount": "400.00" }`, valid `X-CSRF-Token`, and **two distinct** UUID v4 `X-Idempotency-Key` values.
 - **Expected Success Path:** Serialized inside PostgreSQL via `READ COMMITTED` + `SET LOCAL lock_timeout` + `SELECT ... FOR UPDATE`:
   - **Strictly one** request returns **`201 Created`** (`balanceAfter: "-200.0000"`).
   - Final persisted `accounts.balance` MUST be **`"-200.0000"`** (never `"-600.0000"`).
-  - _(Note: Frozen [`api_contract.md`](./api_contract.md) §7.4 specifies `201 Created` for successful withdrawals; [Rule 05](../../.agents/rules/05-git-testing-and-workflow.md) §"Mandatory SRS RTM Suites" cites `200` as prose shorthand for HTTP 2xx success.)_
+  - _(`201 Created` per [`api_contract.md`](./api_contract.md) §7.4 and [Rule 05](../../.agents/rules/05-git-testing-and-workflow.md) §"Mandatory SRS RTM Suites".)_
 - **Expected Error / Boundary Path:**
-  - The second concurrent request MUST fail with **`422 ERR_INSUFFICIENT_FUNDS`** (since `"-200.0000" - "400.00" = "-600.0000" < -500.0000`), or **`409 ERR_CONCURRENT_TX_CONFLICT`** if `lock_timeout` expires before lock acquisition.
-- **Audit / Outbox / Ledger Expectation:** Exactly one `COMPLETED` `WITHDRAWAL` transaction (`400.0000`) + balanced `DEBIT`/`CREDIT` legs; the losing request writes zero journal/idempotency rows and emits one separate-tx `withdrawal.failed` audit entry. `balance = SUM(credits) - SUM(debits)` holds (`-200.0000`).
+  - The second concurrent request MUST fail with **`422 ERR_INSUFFICIENT_FUNDS`** (since `"-200.0000" - "400.00" = "-600.0000" < -500.0000`). A `409 ERR_CONCURRENT_TX_CONFLICT` fails the proof: it means the second request never re-read the locked balance (Rule 05).
+- **Audit / Outbox / Ledger Expectation:** Exactly one `COMPLETED` `WITHDRAWAL` transaction (`400.0000`) + balanced `DEBIT`/`CREDIT` legs; the losing request writes zero journal/idempotency rows and emits one separate-tx `account.withdrawal_failed` audit entry. `balance = SUM(credits) - SUM(debits)` holds (`-200.0000`).
 - **Owning RTM Suite & SRS Trace:** `WithdrawalAtomic.spec.ts` & `SecurityAndResilience.spec.ts` | `UR-5`, `SR-3.1`, `DR-1`, NFR Safety, ADR 0007.
 
 ### S9 — Double-Entry Transfer, Daily Cap, Self-Transfer, Invalid Dest, & Step-Up MFA (`> $2,500`)
 
-- **Preconditions & Persona:** Authenticated Alice (`SIGMA-000001`, funded sufficiently for `$2,500`+ tests) transferring to Bob (`SIGMA-000002`, `660e8400-e29b-41d4-a716-446655440001`).
+- **Preconditions & Persona:** Authenticated Alice-shaped clone (§3, funded sufficiently for `$2,500`+ tests) transferring to a Bob-shaped clone's Savings account (seeded equivalent: `SIGMA-000002`, `660e8400-e29b-41d4-a716-446655440001`).
 - **Exact HTTP Request / UI Action:** `POST /api/v1/transfers` (headers: `X-CSRF-Token`, `X-Idempotency-Key`):
   1. Standard transfer: `{ "fromAccountId": "550e8400-...", "toAccountId": "660e8400-...", "amount": "100.00", "referenceNote": "Rent share" }`.
   2. At step-up boundary: `"2500.00"` (no `X-Step-Up-Token`).
@@ -329,7 +333,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S10 — Idempotency Replay & Payload Mismatch
 
-- **Preconditions & Persona:** Authenticated Alice executing a financial mutation (`POST /deposits`, `/withdrawals`, `/transfers`, or `/payments`) with fixed UUID v4 `X-Idempotency-Key: 440e8400-e29b-41d4-a716-446655440099`.
+- **Preconditions & Persona:** Authenticated Alice-shaped clone (§3) executing a financial mutation (`POST /deposits`, `/withdrawals`, `/transfers`, or `/payments`) with one UUID v4 `X-Idempotency-Key` generated per test run (example `440e8400-e29b-41d4-a716-446655440099`). A hard-coded key would replay the previous run's response on the second run.
 - **Exact HTTP Request / UI Action:**
   1. Initial request: `POST /api/v1/transfers` (`"100.00"` to Bob) with `X-Idempotency-Key: 440e8400-...`.
   2. Exact replay: Re-send identical method, path, JSON body (even with reordered keys producing identical RFC 8785 canonical JSON), and same `X-Idempotency-Key`.
@@ -346,7 +350,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S11 — Merchant Payment (`P + Fee`), Gateway Decline, Timeout Hold Release & Circuit Breaker
 
-- **Preconditions & Persona:** Authenticated Alice (`SIGMA-000001`, `"1250.0000"`) paying `Sigma Fiber Telecom` (`990e8400-e29b-41d4-a716-446655440005`, `TELECOM-FIBER-01`, `feeAmount: "1.5000"`).
+- **Preconditions & Persona:** Authenticated Alice-shaped clone (§3, `"1250.0000"`) paying `Sigma Fiber Telecom` (`990e8400-e29b-41d4-a716-446655440005`, `TELECOM-FIBER-01`, `feeAmount: "1.5000"`).
 - **Exact HTTP Request / UI Action:** `POST /api/v1/payments` (headers: `X-CSRF-Token`, `X-Idempotency-Key`):
   1. Happy path: `{ "fromAccountId": "550e8400-...", "merchantId": "990e8400-e29b-41d4-a716-446655440005", "invoiceReference": "INV-2026-12-88412", "amount": "50.00" }`.
   2. Unknown or inactive merchant UUID.
@@ -357,15 +361,15 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 - **Expected Error / Boundary Path:**
   - Unknown/inactive merchant → **`422 ERR_INVALID_MERCHANT`** (rejected before hold).
   - Gateway decline → **`422 ERR_PAYMENT_DECLINED`** (compensating release of `PENDING_SETTLEMENT` hold; balance intact at `"1250.0000"`).
-  - Gateway timeout (`> 5s`) or open circuit breaker (after 5 consecutive failures) → **`504 ERR_PAYMENT_GATEWAY_TIMEOUT`** (compensating atomic hold release; zero fund loss).
+  - Gateway timeout (`> 5s`) or open circuit breaker (after 5 consecutive failures) → **`504 ERR_PAYMENT_GATEWAY_TIMEOUT`** (compensating atomic hold release; the gateway outcome is uncertain, so the payment needs reconciliation before it is retried or written off).
 - **Audit / Outbox / Ledger Expectation:**
-  - Settled payment writes balanced legs (`DEBIT` Alice `"51.5000"`, `CREDIT MERCHANT_SETTLEMENT` `"50.0000"`, `CREDIT FEE_INCOME` `"1.5000"` — `Σ debits = Σ credits`, ADR 0012) and `payment.settled` audit event.
+  - Settled payment writes balanced legs (`DEBIT` Alice `"51.5000"`, `CREDIT MERCHANT_SETTLEMENT` `"50.0000"`, `CREDIT FEE_INCOME` `"1.5000"` — `Σ debits = Σ credits`, ADR 0012) and `payment.completed` audit event.
   - Declined/timed-out payment leaves zero settled journal legs (`status: "FAILED"`/`hold` released) and writes `payment.failed` audit event.
 - **Owning RTM Suite & SRS Trace:** `PaymentGatewayAtomic.spec.ts` | `UR-7`, `SR-3.5`, `DR-1`, `DR-2`, NFR Gateway/Safety, `UC-07`.
 
 ### S12 — Password Recovery & Last-5 Reuse Prevention
 
-- **Preconditions & Persona:** Alice (`alice@sigma.local`) with active authenticated session (`sigma_session` JTI in Redis) and BCrypt password history containing current + up to 4 prior passwords (`password_history` table).
+- **Preconditions & Persona:** Alice-shaped clone (§3; never seeded Alice, whose password `S1` relies on) with active authenticated session (`sigma_session` JTI in Redis) and BCrypt password history containing current + up to 4 prior passwords (`password_history` table).
 - **Exact HTTP Request / UI Action:**
   1. `POST /api/v1/auth/recover/password/request` with `{ "email": "alice@sigma.local" }` (and again with `"unknown@sigma.local"`).
   2. `POST /api/v1/auth/recover/password/confirm` with `{ "resetToken": "<256-bit-token>", "newPassword": "NewSigmaPass!2026A", "totpCode": "<6-digit>" }` (or `"backupCode": "ALICE2026A"`).
@@ -378,13 +382,13 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - Reusing any of last 5 passwords → **`422 ERR_PASSWORD_REUSE_NOT_ALLOWED`**.
   - Invalid/expired token or `> 3` failed recovery attempts → **`400 ERR_RECOVERY_TOKEN_INVALID`**.
   - Wrong TOTP during confirm → **`401 ERR_INVALID_CREDENTIALS`**.
-- **Audit / Outbox / Ledger Expectation:** `outbox_events` → `audit_logs` records `auth.password_reset.requested` and `auth.password_reset.completed` (or `.failed`). Zero plaintext tokens/passwords logged.
+- **Audit / Outbox / Ledger Expectation:** `outbox_events` → `audit_logs` records `auth.password_recovery_requested` and `auth.password_reset_completed` (or `auth.password_recovery_failed`). Zero plaintext tokens/passwords logged.
 - **Owning RTM Suite & SRS Trace:** `CredentialRecovery.spec.ts` | `UR-8`, `SR-1.3`, `DR-4`, `UC-08`.
 
 ### S13 — MFA Recovery (`$200/day` 24h Cooldown) & Staff Early Unlock
 
 - **Preconditions & Persona:**
-  - Part A: Alice (`alice@sigma.local`) using backup code `ALICE2026A` (or `STAFF_KYC_VERIFICATION` ref) for lost MFA device.
+  - Part A: Alice-shaped clone (§3) with its own backup codes (seeded `ALICE2026A` is single use, so never consume it) or a `STAFF_KYC_VERIFICATION` reference, for a lost MFA device.
   - Part B: Ephemeral `LOCKED` user (`authStatus: "LOCKED"`), plus authenticated `BANK_STAFF` Marcus (`44444444-...`) or `ADMIN_AUDITOR` Elena (`33333333-...`).
 - **Exact HTTP Request / UI Action:**
   1. `POST /api/v1/auth/recover/mfa` with `{ "email": "alice@sigma.local", "recoveryMethod": "BACKUP_CODE", "backupCode": "ALICE2026A" }`.
@@ -399,7 +403,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - Step 2 (`"50.01"` payment pushing 24h combined outbound to `"200.01"`) → **`422 ERR_RECOVERY_COOLDOWN_LIMIT`** (boundary: `"200.00"` total succeeds, `"200.01"` fails).
   - Reusing single-use `ALICE2026A` → **`400 ERR_RECOVERY_TOKEN_INVALID`**.
   - Customer calling `/auth/recover/unlock` → **`403 ERR_FORBIDDEN_ROLE`**; Staff calling without `X-Step-Up-Token` → **`403 ERR_STEP_UP_MFA_REQUIRED`**.
-- **Audit / Outbox / Ledger Expectation:** Emits `auth.mfa_recovered` (single-use backup code marked used), `payment.failed` (cooldown breach), and `auth.account_unlocked` (`reasonCode`, `actorId`) to `audit_logs`.
+- **Audit / Outbox / Ledger Expectation:** Emits `auth.mfa_recovery_completed` (single-use backup code marked used), `payment.failed` (cooldown breach), and `auth.account_unlocked` (`reasonCode`, `actorId`) to `audit_logs`.
 - **Owning RTM Suite & SRS Trace:** `CredentialRecovery.spec.ts` | `UR-8`, `SR-1.4`, `SR-1.5`, `ADR 0013`, `UC-08`.
 
 ### S14 — Admin Reports, Signed CSV/PDF Exports & Negative-NRP Suspension
@@ -414,16 +418,16 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 - **Expected Success Path:**
   - JSON (`200 OK`) executed on isolated read-only `sigma_reporting_login` pool (`ADR 0003`, `ADR 0013`): returns exact 4-dp aggregates (`deposits`, `withdrawals`, `transfers`, `payments.feeVolume`, `failedTransactions`, `amlFlaggedCount`; security audit chain entries; risk cohorts `LOW`/`MEDIUM`/`HIGH`/`CRITICAL` with `EL = PD × EAD × LGD`, `NRP = GP - EL`).
   - CSV/PDF (`200 OK`): `Content-Type: text/csv; charset=utf-8` or `application/pdf`, `Content-Disposition`, and **`X-Content-SHA256`** matching SHA-256 of exported bytes.
-  - Profile with `consecutiveNegativeCycles >= 2`: automatically suspends overdraft (`overdraftLimit -> "0.0000"`, `overdraftSuspended: true`) and appears in `flaggedProfiles` even if account was already overdrawn (no static balance `CHECK` violation, Rule 03).
+  - **Blocked on #118 (no production scheduler yet):** profile with `consecutiveNegativeCycles >= 2`: automatically suspends overdraft (`overdraftLimit -> "0.0000"`, `overdraftSuspended: true`) and appears in `flaggedProfiles` even if account was already overdrawn (no static balance `CHECK` violation, Rule 03).
 - **Expected Error / Boundary Path:**
   - `from > to` → **`422 ERR_INVALID_DATE_RANGE`**.
   - Alice (`CUSTOMER`) → **`403 ERR_FORBIDDEN_ROLE`**.
-- **Audit / Outbox / Ledger Expectation:** Report generations and exports emit `admin.report_exported` audit rows; Alice's unauthorized attempt emits `access.forbidden_role` security alert.
+- **Audit / Outbox / Ledger Expectation:** JSON reports emit `admin.report_generated` and CSV/PDF exports emit `admin.report_exported` audit rows; Alice's unauthorized attempt emits an `auth.forbidden_role` security alert.
 - **Owning RTM Suite & SRS Trace:** `AdminRiskReporting.spec.ts` | `UR-9`, `SR-2.4`, `SR-4.1`–`SR-4.3`, `DR-4`, `ADR 0013`, `UC-09`.
 
 ### S15 — Freeze vs Unfreeze (`If-Match`, Step-Up MFA & `ADR 0013`)
 
-- **Preconditions & Persona:** Alice (`SIGMA-000001`, `ACTIVE`, `version: 2`, `ETag: "v2"`, active Redis session), `ADMIN_AUDITOR` Elena (`33333333-...`), and `BANK_STAFF` Marcus (`44444444-...`).
+- **Preconditions & Persona:** Alice-shaped clone (§3; `ACTIVE`, `version: 2`, `ETag: "v2"`, active Redis session), `ADMIN_AUDITOR` Elena (`33333333-...`), and `BANK_STAFF` Marcus (`44444444-...`).
 - **Exact HTTP Request / UI Action:**
   1. Elena obtains `ACCOUNT_FREEZE` `X-Step-Up-Token` via `POST /api/v1/auth/mfa/step-up` (`{ "action": "ACCOUNT_FREEZE", "totpCode": "...", "accountId": "550e8400-...", "reasonCode": "FRAUD_SUSPECTED" }`), then calls `POST /api/v1/accounts/550e8400-e29b-41d4-a716-446655440000/freeze` with `X-CSRF-Token`, `If-Match: "v2"`, `X-Step-Up-Token`, `{ "reasonCode": "FRAUD_SUSPECTED", "notes": "Velocity alert" }`.
   2. Alice attempts `GET /api/v1/auth/me` or `POST /api/v1/accounts/550e8400-.../withdrawals` after freeze.
@@ -442,14 +446,16 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S16 — Savings Monthly Interest (`SR-2.3`)
 
-- **Preconditions & Persona:** High-Risk Bob (`SIGMA-000002`, `SAVINGS`, `balance: "500.0000"`, `interestRate: "0.0250"`, `account_daily_balances.min_daily_balance: "500.0000"` across the UTC calendar month).
+> **Blocked on #118:** interest crediting runs only from tests today; no month-end trigger exists. Write this suite once #118 adds the scheduler.
+
+- **Preconditions & Persona:** Bob-shaped clone (§3; seeded equivalent `SIGMA-000002`, `SAVINGS`, `balance: "500.0000"`, `interestRate: "0.0250"`, `account_daily_balances.min_daily_balance: "500.0000"` across the UTC calendar month).
 - **Exact HTTP Request / UI Action:** Month-end interest posting batch / service execution on the last calendar day of the UTC month (`I = B_min_daily × (0.0250 / 12)` computed with `Money` at 34-digit precision and rounded once via `ROUND_HALF_EVEN` to 4 decimal places).
 - **Expected Success Path:**
   - Computed interest: `500.0000 × 0.0250 / 12 = 1.0416666...` → rounded `ROUND_HALF_EVEN` to 4 dp = **`"1.0417"`**.
   - Bob's `SIGMA-000002` balance increments from `"500.0000"` to **`"501.0417"`** (`version` incremented).
 - **Expected Error / Boundary Path:**
   - Running interest posting twice for the same account & billing cycle is idempotent (no duplicate credit).
-  - Current accounts (`interestRate: "0.0000"`) and non-`ACTIVE` accounts receive `"0.0000"` (skipped).
+  - Current accounts (`interestRate: "0.0000"`) receive `"0.0000"` (skipped). SR-2.3 defines no exclusion for `FROZEN` Savings accounts, so none is assumed here.
 - **Audit / Outbox / Ledger Expectation:** Commits `INTEREST` ledger transaction (`DEBIT INTEREST_EXPENSE` / `CREDIT SIGMA-000002` for `"1.0417"`, `Σ debits = Σ credits`, `DR-1`, `DR-2`, ADR 0012) and `account.interest_credited` outbox event.
 - **Owning RTM Suite & SRS Trace:** `WithdrawalAtomic.spec.ts` / Accounts Ledger Month-End Tests | `UR-2`, `SR-2.3`, `DR-1`, `DR-2`, ADR 0006.
 

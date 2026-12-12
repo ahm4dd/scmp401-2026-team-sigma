@@ -83,7 +83,7 @@ These names map 1:1 to SRS §8 and are exempt from the kebab-case file rule:
 9. `AdminRiskReporting.spec.ts`
 10. `SecurityAndResilience.spec.ts`
 
-Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first title, so it passes `vitest/prefer-lowercase-title` (for example `describe('withdrawal (UR-5, SR-3.1)', ...)`). The concurrency suite MUST prove: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft produce exactly one `200`, one `422 ERR_INSUFFICIENT_FUNDS`, and a final balance of `-200.0000`.
+Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first title, so it passes `vitest/prefer-lowercase-title` (for example `describe('withdrawal (UR-5, SR-3.1)', ...)`). The concurrency suite MUST prove: two simultaneous `$400` withdrawals against a `$200` balance with a `$500` overdraft produce exactly one `201`, one `422 ERR_INSUFFICIENT_FUNDS`, and a final balance of `-200.0000`.
 
 ## Continuous Integration
 
