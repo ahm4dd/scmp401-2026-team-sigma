@@ -4,11 +4,13 @@ import { ACCOUNT_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/po
 import { ACCOUNTS_UNIT_OF_WORK_TOKEN } from '@/modules/accounts/application/ports/accounts-unit-of-work.port.js'
 import { IDEMPOTENCY_STORE_PORT_TOKEN } from '@/modules/accounts/application/ports/idempotency-store.port.js'
 import { LEDGER_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/ledger.repository.port.js'
+import {
+  checkIdempotencyInTxWithStore,
+  findIdempotencyOutsideTxWithStore,
+} from '@/modules/accounts/application/services/idempotency-check.helper.js'
 import { getUtcDayBounds } from '@/modules/accounts/application/services/utc-date.helper.js'
 import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
-import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
-import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type {
@@ -164,52 +166,14 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
     context: TransferIdempotencyContext,
     now: Date,
   ): Promise<TransferIdempotencyReplayResult | null> {
-    const scope = {
-      userId: context.userId,
-      method: context.method,
-      path: context.path,
-      idempotencyKey: context.idempotencyKey,
-    }
-    const existing = await this.idempotencyStore.findActiveRecord(tx, scope, now)
-    if (existing.found) {
-      if (existing.requestHash !== context.requestHash) {
-        throw new DomainError(ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH)
-      }
-      return {
-        replayed: true,
-        responseStatus: existing.responseStatus,
-        responseBody: existing.responseBody,
-      }
-    }
-
-    await this.idempotencyStore.deleteExpiredRecord(tx, scope, now)
-    return null
+    return checkIdempotencyInTxWithStore(this.idempotencyStore, tx, context, now)
   }
 
   async findIdempotencyOutsideTx(
     context: TransferIdempotencyContext,
     now: Date,
   ): Promise<TransferIdempotencyReplayResult | null> {
-    const existing = await this.idempotencyStore.findActiveRecordOutsideTx(
-      {
-        userId: context.userId,
-        method: context.method,
-        path: context.path,
-        idempotencyKey: context.idempotencyKey,
-      },
-      now,
-    )
-    if (!existing.found) {
-      return null
-    }
-    if (existing.requestHash !== context.requestHash) {
-      throw new DomainError(ErrorCode.ERR_IDEMPOTENCY_PAYLOAD_MISMATCH)
-    }
-    return {
-      replayed: true,
-      responseStatus: existing.responseStatus,
-      responseBody: existing.responseBody,
-    }
+    return findIdempotencyOutsideTxWithStore(this.idempotencyStore, context, now)
   }
 
   async applyTransferPosting(

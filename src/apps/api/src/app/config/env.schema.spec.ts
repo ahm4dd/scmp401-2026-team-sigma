@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { envSchema } from './env.schema.js'
 
 const APP_URL = 'postgres://sigma_app_login:app-pw@localhost:5432/sigma_bank'
+const REPORTING_URL = 'postgres://sigma_reporting_login:reporting-pw@localhost:5432/sigma_bank'
 const MIGRATOR_URL = 'postgres://sigma_migrator_login:migrator-pw@localhost:5432/sigma_bank'
 const REDIS_URL = 'redis://localhost:6379'
 
@@ -16,6 +17,7 @@ const PLACEHOLDER_MFA_KEY = Buffer.from('replace-with-32-byte-dev-mfa-key', 'utf
 const VALID_DEV_ENV = {
   NODE_ENV: 'development',
   DATABASE_URL: APP_URL,
+  REPORTING_DATABASE_URL: REPORTING_URL,
   MIGRATOR_DATABASE_URL: MIGRATOR_URL,
   REDIS_URL,
   JWT_SECRET: 'replace-with-at-least-32-random-characters',
@@ -27,6 +29,7 @@ const VALID_DEV_ENV = {
 const VALID_PROD_ENV = {
   NODE_ENV: 'production',
   DATABASE_URL: APP_URL,
+  REPORTING_DATABASE_URL: REPORTING_URL,
   MIGRATOR_DATABASE_URL: MIGRATOR_URL,
   REDIS_URL: 'rediss://redis.internal:6380',
   CORS_ORIGINS: 'https://bank.sigma.local',
@@ -107,6 +110,7 @@ describe('env schema database connection strings (ADR 0003)', () => {
 describe('env schema fail-closed runtime config & secrets (F12)', () => {
   it.each([
     'DATABASE_URL',
+    'REPORTING_DATABASE_URL',
     'REDIS_URL',
     'JWT_SECRET',
     'COOKIE_SECRET',
@@ -127,6 +131,7 @@ describe('env schema fail-closed runtime config & secrets (F12)', () => {
 
   it.each([
     'DATABASE_URL',
+    'REPORTING_DATABASE_URL',
     'REDIS_URL',
     'JWT_SECRET',
     'COOKIE_SECRET',
@@ -432,5 +437,71 @@ describe('env schema rate-limit defaults and production bounds (S3-21)', () => {
 
     expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '-1' }).success).toBe(false)
     expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '11' }).success).toBe(false)
+  })
+})
+
+describe('env schema reporting pool, gateway & outbox defaults (S3-23)', () => {
+  it('defaults gateway timeout and outbox settings safely', () => {
+    const result = envSchema.safeParse({ NODE_ENV: 'test' })
+
+    expect(result.success).toBe(true)
+    expect(result.data?.PAYMENT_GATEWAY_URL).toBeUndefined()
+    expect(result.data?.PAYMENT_GATEWAY_API_KEY).toBeUndefined()
+    expect(result.data?.PAYMENT_GATEWAY_TIMEOUT_MS).toBe(5000)
+    expect(result.data?.OUTBOX_BATCH_SIZE).toBe(50)
+    expect(result.data?.OUTBOX_MAX_RETRIES).toBe(5)
+  })
+
+  it('rejects REPORTING_DATABASE_URL reusing MIGRATOR_DATABASE_URL or DATABASE_URL role', () => {
+    const migratorReuse = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      REPORTING_DATABASE_URL: MIGRATOR_URL,
+    })
+    expect(migratorReuse.success).toBe(false)
+    expect(migratorReuse.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['REPORTING_DATABASE_URL'],
+        message: 'REPORTING_DATABASE_URL must not use the MIGRATOR_DATABASE_URL role (ADR 0003).',
+      }),
+    )
+
+    const appReuse = envSchema.safeParse({
+      ...VALID_DEV_ENV,
+      REPORTING_DATABASE_URL: APP_URL,
+    })
+    expect(appReuse.success).toBe(false)
+    expect(appReuse.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['REPORTING_DATABASE_URL'],
+        message: 'REPORTING_DATABASE_URL must not use the DATABASE_URL runtime role (ADR 0003).',
+      }),
+    )
+  })
+
+  it('validates gateway URL, timeout bounds, and outbox batch/retry bounds', () => {
+    const valid = envSchema.safeParse({
+      NODE_ENV: 'test',
+      PAYMENT_GATEWAY_URL: 'https://sandbox.gateway.local/v1/settle',
+      PAYMENT_GATEWAY_API_KEY: 'gw-test-key',
+      PAYMENT_GATEWAY_TIMEOUT_MS: '5000',
+      OUTBOX_BATCH_SIZE: '25',
+      OUTBOX_MAX_RETRIES: '3',
+    })
+    expect(valid.success).toBe(true)
+    expect(valid.data?.PAYMENT_GATEWAY_URL).toBe('https://sandbox.gateway.local/v1/settle')
+    expect(valid.data?.PAYMENT_GATEWAY_API_KEY).toBe('gw-test-key')
+    expect(valid.data?.PAYMENT_GATEWAY_TIMEOUT_MS).toBe(5000)
+    expect(valid.data?.OUTBOX_BATCH_SIZE).toBe(25)
+    expect(valid.data?.OUTBOX_MAX_RETRIES).toBe(3)
+
+    expect(
+      envSchema.safeParse({ NODE_ENV: 'test', PAYMENT_GATEWAY_URL: 'ftp://invalid.example' })
+        .success,
+    ).toBe(false)
+    expect(
+      envSchema.safeParse({ NODE_ENV: 'test', PAYMENT_GATEWAY_TIMEOUT_MS: '50' }).success,
+    ).toBe(false)
+    expect(envSchema.safeParse({ NODE_ENV: 'test', OUTBOX_BATCH_SIZE: '501' }).success).toBe(false)
+    expect(envSchema.safeParse({ NODE_ENV: 'test', OUTBOX_MAX_RETRIES: '21' }).success).toBe(false)
   })
 })

@@ -26,6 +26,14 @@ export interface AccountMutationPatch {
   readonly updatedAt: Date
 }
 
+export interface AccountStatusMutationPatch {
+  readonly id: string
+  readonly status: AccountStatusValue
+  readonly freezeReasonCode: string | null
+  readonly version: number
+  readonly updatedAt: Date
+}
+
 export interface UpsertDailyBalanceInput {
   readonly accountId: string
   readonly balanceDateUtc: string
@@ -47,6 +55,11 @@ export interface AccountRepositoryPort {
   updateBalanceAndVersion(
     tx: TransactionContext,
     patch: AccountMutationPatch,
+    expectedVersion: number,
+  ): Promise<void>
+  updateStatusAndVersion(
+    tx: TransactionContext,
+    patch: AccountStatusMutationPatch,
     expectedVersion: number,
   ): Promise<void>
   upsertDailyBalance(tx: TransactionContext, input: UpsertDailyBalanceInput): Promise<void>

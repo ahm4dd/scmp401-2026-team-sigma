@@ -93,6 +93,53 @@ export interface TransferLedgerRecord {
   readonly createdAt: Date
 }
 
+export interface CreatePendingPaymentHoldInput {
+  readonly paymentId: string
+  readonly transactionId: string
+  readonly sourceAccountId: string
+  readonly merchantId: string
+  readonly invoiceReference: string
+  readonly amount: Money
+  readonly feeAmount: Money
+  readonly amlFlagged: boolean
+  readonly idempotencyKey: string
+  readonly createdAt: Date
+}
+
+export interface FinalizeSettledPaymentHoldInput {
+  readonly paymentId: string
+  readonly transactionId: string
+  readonly gatewayReference: string
+  readonly settledAt: Date
+  readonly legs: readonly JournalLegInput[]
+}
+
+export interface ReleaseFailedPaymentHoldInput {
+  readonly paymentId: string
+  readonly transactionId: string
+  readonly gatewayReference: string | null
+}
+
+export interface PaymentReceiptLedgerRecord {
+  readonly paymentId: string
+  readonly transactionId: string
+  readonly fromAccountId: string
+  readonly sourceUserId: string
+  readonly merchantId: string
+  readonly merchantName: string
+  readonly invoiceReference: string
+  readonly transactionType: 'PAYMENT'
+  readonly status: TransactionStatusValue
+  readonly amount: Money
+  readonly feeAmount: Money
+  readonly totalAmount: Money
+  readonly currency: 'USD'
+  readonly balanceAfter: Money | null
+  readonly amlFlagged: boolean
+  readonly createdAt: Date
+  readonly settledAt: Date | null
+}
+
 export interface LedgerRepositoryPort {
   getPendingHoldTotal(accountId: string, tx?: TransactionContext): Promise<Money>
   getPendingHoldTotalsForAccounts(
@@ -120,6 +167,25 @@ export interface LedgerRepositoryPort {
     tx: TransactionContext,
     input: PostLedgerTransactionInput,
   ): Promise<void>
+  hasPendingPaymentWithIdempotencyKey(
+    tx: TransactionContext,
+    sourceAccountId: string,
+    idempotencyKey: string,
+  ): Promise<boolean>
+  createPendingPaymentHold(
+    tx: TransactionContext,
+    input: CreatePendingPaymentHoldInput,
+  ): Promise<void>
+  activateSettlingPaymentHoldExemption(tx: TransactionContext, paymentId: string): Promise<void>
+  finalizeSettledPaymentHold(
+    tx: TransactionContext,
+    input: FinalizeSettledPaymentHoldInput,
+  ): Promise<void>
+  releaseFailedPaymentHold(
+    tx: TransactionContext,
+    input: ReleaseFailedPaymentHoldInput,
+  ): Promise<void>
+  findPaymentById(paymentId: string): Promise<PaymentReceiptLedgerRecord | null>
   findTransactionHistory(query: TransactionHistoryRepoQuery): Promise<TransactionHistoryRepoResult>
   findTransferById(transferId: string): Promise<TransferLedgerRecord | null>
 }

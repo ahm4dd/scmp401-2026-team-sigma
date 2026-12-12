@@ -1,0 +1,234 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { AccountGovernanceAdapter } from '@/modules/accounts/application/services/account-governance.adapter.js'
+import { AccountAggregate } from '@/modules/accounts/domain/aggregates/account.aggregate.js'
+import { AccountType } from '@/shared-kernel/domain/enums/account-type.enum.js'
+import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
+import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
+import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
+
+import type { AccountRepositoryPort } from '@/modules/accounts/application/ports/account.repository.port.js'
+import type { AccountsUnitOfWorkPort } from '@/modules/accounts/application/ports/accounts-unit-of-work.port.js'
+import type { SessionRevocationPort } from '@/modules/auth/application/ports/session-revocation.port.js'
+import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
+import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
+
+const TX = Object.freeze({}) as TransactionContext
+const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
+const OWNER_ID = '22222222-2222-4222-8222-222222222222'
+const ACTOR_ID = '33333333-3333-4333-8333-333333333333'
+const EVENT_ID = '44444444-4444-4444-8444-444444444444'
+const NOW = new Date('2026-12-12T10:00:00.000Z')
+
+function makeAggregate(status: 'ACTIVE' | 'FROZEN' = 'ACTIVE', version = 2): AccountAggregate {
+  return AccountAggregate.reconstitute({
+    id: ACCOUNT_ID,
+    accountNumber: '1000000001',
+    userId: OWNER_ID,
+    accountType: AccountType.CURRENT,
+    status,
+    currency: 'USD',
+    balance: Money.fromDb('500.0000'),
+    overdraftLimit: Money.fromDb('100.0000'),
+    minBalanceFloor: Money.zero(),
+    interestRate: '0.0000',
+    freezeReasonCode: status === 'FROZEN' ? 'FRAUD_SUSPECTED' : null,
+    version,
+    createdAt: NOW,
+    updatedAt: NOW,
+  })
+}
+
+function createHarness(account: AccountAggregate | null = makeAggregate()) {
+  const unitOfWork: AccountsUnitOfWorkPort = {
+    run: vi.fn(async (work) => work(TX)),
+  }
+  const accountRepository = {
+    findById: vi.fn().mockResolvedValue(account),
+    findByIdForUpdate: vi.fn().mockResolvedValue(account),
+    updateStatusAndVersion: vi.fn().mockResolvedValue(undefined),
+  } as unknown as AccountRepositoryPort
+
+  const sessionRevocationPort = {
+    revokeSessionsInTx: vi.fn().mockResolvedValue(['jti-1']),
+  } as unknown as SessionRevocationPort
+
+  const outboxWriter = {
+    append: vi.fn().mockResolvedValue(undefined),
+  } as unknown as OutboxWriterPort
+
+  return {
+    adapter: new AccountGovernanceAdapter(
+      unitOfWork,
+      accountRepository,
+      sessionRevocationPort,
+      outboxWriter,
+    ),
+    accountRepository,
+    sessionRevocationPort,
+    outboxWriter,
+  }
+}
+
+describe('account governance adapter (SR-1.5, SR-4.4, ADR 0013)', () => {
+  it('returns governance snapshot or null when account does not exist', async () => {
+    const missing = createHarness(null)
+    await expect(missing.adapter.getAccountGovernanceSnapshot(ACCOUNT_ID)).resolves.toBeNull()
+
+    const present = createHarness(makeAggregate('ACTIVE', 3))
+    await expect(present.adapter.getAccountGovernanceSnapshot(ACCOUNT_ID)).resolves.toEqual({
+      accountId: ACCOUNT_ID,
+      accountNumber: '1000000001',
+      userId: OWNER_ID,
+      status: 'ACTIVE',
+      version: 3,
+    })
+  })
+
+  it('freezes an ACTIVE account, revokes sessions in-tx, and emits account.frozen outbox event', async () => {
+    const { adapter, accountRepository, sessionRevocationPort, outboxWriter } = createHarness(
+      makeAggregate('ACTIVE', 2),
+    )
+
+    const outcome = await adapter.freezeAccount({
+      accountId: ACCOUNT_ID,
+      expectedVersion: 2,
+      reasonCode: 'FRAUD_SUSPECTED',
+      notes: 'Escalated',
+      actorId: ACTOR_ID,
+      actorRole: Role.ADMIN_AUDITOR,
+      requestId: 'req_freeze_01',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+
+    expect(outcome.transition).toEqual({
+      accountId: ACCOUNT_ID,
+      accountNumber: '1000000001',
+      previousStatus: 'ACTIVE',
+      accountStatus: 'FROZEN',
+      reasonCode: 'FRAUD_SUSPECTED',
+      version: 3,
+      sessionsRevoked: true,
+      actorId: ACTOR_ID,
+      updatedAt: NOW.toISOString(),
+    })
+    expect(outcome.revokedJtis).toEqual(['jti-1'])
+    expect(accountRepository.updateStatusAndVersion).toHaveBeenCalledTimes(1)
+    expect(sessionRevocationPort.revokeSessionsInTx).toHaveBeenCalledWith(TX, OWNER_ID)
+    expect(outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({ eventType: 'account.frozen' }),
+    ])
+  })
+
+  it('unfreezes a FROZEN account with compliance reference and dualLogged outbox payload', async () => {
+    const { adapter, outboxWriter } = createHarness(makeAggregate('FROZEN', 3))
+
+    const outcome = await adapter.unfreezeAccount({
+      accountId: ACCOUNT_ID,
+      expectedVersion: 3,
+      reasonCode: 'COMPLIANCE_CLEARED',
+      complianceReference: 'COMP-2026-10',
+      actorId: ACTOR_ID,
+      actorRole: Role.BANK_STAFF,
+      requestId: 'req_unfreeze_01',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+
+    expect(outcome.transition.accountStatus).toBe('ACTIVE')
+    expect(outcome.transition.version).toBe(4)
+    expect(outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        eventType: 'account.unfrozen',
+        data: expect.objectContaining({
+          complianceReference: 'COMP-2026-10',
+          dualLogged: true,
+        }),
+      }),
+    ])
+  })
+
+  it('rejects missing accounts (404), invalid states (409), and stale versions (412)', async () => {
+    await expect(
+      createHarness(null).adapter.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 1,
+        reasonCode: 'FRAUD',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_1',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_NOT_FOUND })
+
+    await expect(
+      createHarness(makeAggregate('FROZEN', 2)).adapter.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'FRAUD',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_2',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID })
+
+    await expect(
+      createHarness(makeAggregate('ACTIVE', 2)).adapter.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 1,
+        reasonCode: 'FRAUD',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_3',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
+
+    await expect(
+      createHarness(null).adapter.unfreezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 1,
+        reasonCode: 'CLEAR',
+        complianceReference: 'COMP-1',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_4',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_NOT_FOUND })
+
+    await expect(
+      createHarness(makeAggregate('ACTIVE', 2)).adapter.unfreezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'CLEAR',
+        complianceReference: 'COMP-1',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_5',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID })
+
+    await expect(
+      createHarness(makeAggregate('FROZEN', 3)).adapter.unfreezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'CLEAR',
+        complianceReference: 'COMP-1',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_6',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
+  })
+})
