@@ -10,9 +10,11 @@ import { ProblemDetailsFilter } from '@/app/filters/problem-details.filter.js'
 import { HealthModule } from '@/app/health/health.module.js'
 import { createLoggerParams } from '@/app/logger/logger.config.js'
 import { RedisModule } from '@/app/redis/redis.module.js'
+import { AccountsModule } from '@/modules/accounts/accounts.module.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
 import { OutboxModule } from '@/modules/outbox/outbox.module.js'
 import { RiskModule } from '@/modules/risk/risk.module.js'
+import { TransfersModule } from '@/modules/transfers/transfers.module.js'
 
 import type { Env } from '@/app/config/env.schema.js'
 
@@ -39,6 +41,8 @@ import type { Env } from '@/app/config/env.schema.js'
     OutboxModule,
     AuthModule,
     RiskModule,
+    AccountsModule,
+    TransfersModule,
   ],
   providers: [
     {

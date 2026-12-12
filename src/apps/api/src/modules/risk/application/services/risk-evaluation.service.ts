@@ -37,6 +37,7 @@ import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tie
 import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
 import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
+import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 
 const DEFAULT_ONBOARDING_TRIGGER_REASON = 'CUSTOMER_ONBOARDING'
 const DEFAULT_OPENING_TRIGGER_REASON = 'ACCOUNT_OPENING'
@@ -226,6 +227,7 @@ export class RiskEvaluationService implements RiskEvaluationPort {
    */
   async evaluateAccountOpening(
     command: EvaluateAccountOpeningCommand,
+    externalTx?: TransactionContext,
   ): Promise<AccountEligibilityDecision> {
     assertNonEmptyId(command.userId, 'userId')
     assertRequestId(command.requestId)
@@ -239,172 +241,236 @@ export class RiskEvaluationService implements RiskEvaluationPort {
     const actorId = command.actorId === undefined ? command.userId : command.actorId
     const role = command.actorRole ?? null
 
-    const txOutcome = await this.unitOfWork.run<AccountOpeningTxOutcome>(async (tx) => {
-      const existing = await this.repository.findByUserIdForUpdate(tx, command.userId)
-      if (existing === null && initialTrustScore === undefined) {
-        // Fail closed when no verified risk profile exists (SR-2.1, DR-3): commit the
-        // audit & staff-review outbox event first, then throw outside the transaction.
-        await this.outbox.append(tx, [
-          toAccountOpeningRejectedOutboxMessage({
-            eventId: this.idGenerator.nextId(),
-            userId: command.userId,
-            riskProfileId: null,
-            accountId: command.accountId ?? null,
-            accountType: command.accountType,
-            kycVerified: command.kycVerified,
-            openingDeposit: command.openingDeposit,
-            trustScore: null,
-            riskTier: null,
-            reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
-            actorId,
-            role,
-            requestId: command.requestId,
-            occurredAt: evaluatedAt,
-          }),
-        ])
-        return {
-          status: 'REJECTED',
-          error: new DomainError(ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED),
-        }
-      }
-
-      let profile: RiskProfileAggregate
-      if (existing === null) {
-        profile = RiskProfileAggregate.create({
-          id: this.idGenerator.nextId(),
-          userId: command.userId,
-          trustScore: initialTrustScore as TrustScore,
-          evaluatedAt,
-          eventId: this.idGenerator.nextId(),
-        })
-        await this.repository.save(profile, undefined, tx)
-      } else if (command.trustScoreComponents === undefined) {
-        profile = existing
-      } else {
-        const expectedVersion = existing.version
-        existing.recalculateTrustScore(
-          command.trustScoreComponents,
-          evaluatedAt,
-          this.idGenerator.nextId(),
-        )
-        await this.repository.save(existing, expectedVersion, tx)
-        profile = existing
-      }
-
-      let decision: AccountEligibilityDecision
-      try {
-        decision = profile.evaluateAccountEligibility({
-          accountType: command.accountType,
-          kycVerified: command.kycVerified,
-          openingDeposit: command.openingDeposit,
-        })
-      } catch (error) {
-        if (
-          error instanceof DomainError &&
-          (error.code === ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED ||
-            error.code === ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED)
-        ) {
-          const rejectionTriggerReason =
-            command.triggerReason ??
-            (error.code === ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED
-              ? DEFAULT_KYC_REVIEW_TRIGGER_REASON
-              : DEFAULT_RISK_REJECTED_TRIGGER_REASON)
-
-          await this.repository.recordEvaluation(
-            {
-              riskProfileId: profile.id,
-              userId: profile.userId,
-              accountId: command.accountId,
-              triggerReason: rejectionTriggerReason,
-              kycScore: profile.trustScore.kycScore,
-              creditScore: profile.trustScore.creditScore,
-              tenureScore: profile.trustScore.tenureScore,
-              penaltyFlags: profile.trustScore.penaltyFlags,
-              trustScore: profile.trustScore.score,
-              riskTier: profile.riskTier,
-              assignedOverdraftLimit: Money.zero(),
-              evaluatedAt,
-            },
-            tx,
-          )
-
-          await this.outbox.append(tx, [
-            ...toRiskOutboxMessages(profile.getDomainEvents(), {
-              requestId: command.requestId,
-              actorId,
-              role,
-            }),
-            toAccountOpeningRejectedOutboxMessage({
-              eventId: this.idGenerator.nextId(),
-              userId: profile.userId,
-              riskProfileId: profile.id,
-              accountId: command.accountId ?? null,
-              accountType: command.accountType,
-              kycVerified: command.kycVerified,
-              openingDeposit: command.openingDeposit,
-              trustScore: profile.trustScore.score,
-              riskTier: profile.riskTier,
-              reasonCode: error.code,
-              actorId,
-              role,
-              requestId: command.requestId,
-              occurredAt: evaluatedAt,
-            }),
-          ])
-          profile.clearDomainEvents()
-          return { status: 'REJECTED', error }
-        }
-        throw error
-      }
-
-      await this.repository.recordEvaluation(
-        {
-          riskProfileId: profile.id,
-          userId: profile.userId,
-          accountId: command.accountId,
-          triggerReason: command.triggerReason ?? DEFAULT_OPENING_TRIGGER_REASON,
-          kycScore: profile.trustScore.kycScore,
-          creditScore: profile.trustScore.creditScore,
-          tenureScore: profile.trustScore.tenureScore,
-          penaltyFlags: profile.trustScore.penaltyFlags,
-          trustScore: decision.trustScore,
-          riskTier: decision.riskTier,
-          assignedOverdraftLimit: decision.overdraftLimit,
-          evaluatedAt,
-        },
-        tx,
+    if (externalTx !== undefined) {
+      const shouldCommitRejectionSeparately = await this.#shouldCommitRejectionOutsideTx(
+        command,
+        initialTrustScore,
       )
-
-      await this.outbox.append(tx, [
-        ...toRiskOutboxMessages(profile.getDomainEvents(), {
-          requestId: command.requestId,
+      if (!shouldCommitRejectionSeparately) {
+        const txOutcome = await this.#executeAccountOpeningInTx(
+          externalTx,
+          command,
+          initialTrustScore,
+          evaluatedAt,
           actorId,
           role,
-        }),
-        toAccountOpeningApprovedOutboxMessage({
-          eventId: this.idGenerator.nextId(),
-          userId: profile.userId,
-          riskProfileId: profile.id,
-          accountId: command.accountId ?? null,
-          accountType: command.accountType,
-          openingDeposit: command.openingDeposit,
-          decision,
-          actorId,
-          role,
-          requestId: command.requestId,
-          occurredAt: evaluatedAt,
-        }),
-      ])
-      profile.clearDomainEvents()
+        )
+        if (txOutcome.status === 'REJECTED') {
+          throw txOutcome.error
+        }
+        return txOutcome.decision
+      }
+    }
 
-      return { status: 'APPROVED', decision }
-    })
+    const txOutcome = await this.unitOfWork.run<AccountOpeningTxOutcome>((tx) =>
+      this.#executeAccountOpeningInTx(tx, command, initialTrustScore, evaluatedAt, actorId, role),
+    )
 
     if (txOutcome.status === 'REJECTED') {
       throw txOutcome.error
     }
 
     return txOutcome.decision
+  }
+
+  /**
+   * Lock-free pre-check used when `evaluateAccountOpening` joins an outer `AccountsService` tx:
+   * deterministic DENYs (`!kycVerified`, `CRITICAL` tier, High-risk `CURRENT`, missing profile)
+   * run in Risk's own transaction so rejection audit/evaluation rows commit without holding or
+   * waiting on an advisory lock inside the caller's rolling-back transaction.
+   */
+  async #shouldCommitRejectionOutsideTx(
+    command: EvaluateAccountOpeningCommand,
+    initialTrustScore: TrustScore | undefined,
+  ): Promise<boolean> {
+    const preCheckProfile = await this.repository.findByUserId(command.userId)
+    if (preCheckProfile === null && initialTrustScore === undefined) {
+      return true
+    }
+    if (preCheckProfile !== null && command.trustScoreComponents === undefined) {
+      try {
+        preCheckProfile.evaluateAccountEligibility({
+          accountType: command.accountType,
+          kycVerified: command.kycVerified,
+          openingDeposit: command.openingDeposit,
+        })
+      } catch (error) {
+        return (
+          error instanceof DomainError &&
+          (error.code === ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED ||
+            error.code === ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED)
+        )
+      }
+    }
+    return false
+  }
+
+  async #executeAccountOpeningInTx(
+    tx: TransactionContext,
+    command: EvaluateAccountOpeningCommand,
+    initialTrustScore: TrustScore | undefined,
+    evaluatedAt: Date,
+    actorId: string | null,
+    role: RoleValue | null,
+  ): Promise<AccountOpeningTxOutcome> {
+    const existing = await this.repository.findByUserIdForUpdate(tx, command.userId)
+    if (existing === null && initialTrustScore === undefined) {
+      // Fail closed when no verified risk profile exists (SR-2.1, DR-3): commit the
+      // audit & staff-review outbox event first, then throw outside the transaction.
+      await this.outbox.append(tx, [
+        toAccountOpeningRejectedOutboxMessage({
+          eventId: this.idGenerator.nextId(),
+          userId: command.userId,
+          riskProfileId: null,
+          accountId: command.accountId ?? null,
+          accountType: command.accountType,
+          kycVerified: command.kycVerified,
+          openingDeposit: command.openingDeposit,
+          trustScore: null,
+          riskTier: null,
+          reasonCode: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED,
+          actorId,
+          role,
+          requestId: command.requestId,
+          occurredAt: evaluatedAt,
+        }),
+      ])
+      return {
+        status: 'REJECTED',
+        error: new DomainError(ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED),
+      }
+    }
+
+    let profile: RiskProfileAggregate
+    if (existing === null) {
+      profile = RiskProfileAggregate.create({
+        id: this.idGenerator.nextId(),
+        userId: command.userId,
+        trustScore: initialTrustScore as TrustScore,
+        evaluatedAt,
+        eventId: this.idGenerator.nextId(),
+      })
+      await this.repository.save(profile, undefined, tx)
+    } else if (command.trustScoreComponents === undefined) {
+      profile = existing
+    } else {
+      const expectedVersion = existing.version
+      existing.recalculateTrustScore(
+        command.trustScoreComponents,
+        evaluatedAt,
+        this.idGenerator.nextId(),
+      )
+      await this.repository.save(existing, expectedVersion, tx)
+      profile = existing
+    }
+
+    let decision: AccountEligibilityDecision
+    try {
+      decision = profile.evaluateAccountEligibility({
+        accountType: command.accountType,
+        kycVerified: command.kycVerified,
+        openingDeposit: command.openingDeposit,
+      })
+    } catch (error) {
+      if (
+        error instanceof DomainError &&
+        (error.code === ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED ||
+          error.code === ErrorCode.ERR_RISK_THRESHOLD_EXCEEDED)
+      ) {
+        const rejectionTriggerReason =
+          command.triggerReason ??
+          (error.code === ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED
+            ? DEFAULT_KYC_REVIEW_TRIGGER_REASON
+            : DEFAULT_RISK_REJECTED_TRIGGER_REASON)
+
+        await this.repository.recordEvaluation(
+          {
+            riskProfileId: profile.id,
+            userId: profile.userId,
+            accountId: command.accountId,
+            triggerReason: rejectionTriggerReason,
+            kycScore: profile.trustScore.kycScore,
+            creditScore: profile.trustScore.creditScore,
+            tenureScore: profile.trustScore.tenureScore,
+            penaltyFlags: profile.trustScore.penaltyFlags,
+            trustScore: profile.trustScore.score,
+            riskTier: profile.riskTier,
+            assignedOverdraftLimit: Money.zero(),
+            evaluatedAt,
+          },
+          tx,
+        )
+
+        await this.outbox.append(tx, [
+          ...toRiskOutboxMessages(profile.getDomainEvents(), {
+            requestId: command.requestId,
+            actorId,
+            role,
+          }),
+          toAccountOpeningRejectedOutboxMessage({
+            eventId: this.idGenerator.nextId(),
+            userId: profile.userId,
+            riskProfileId: profile.id,
+            accountId: command.accountId ?? null,
+            accountType: command.accountType,
+            kycVerified: command.kycVerified,
+            openingDeposit: command.openingDeposit,
+            trustScore: profile.trustScore.score,
+            riskTier: profile.riskTier,
+            reasonCode: error.code,
+            actorId,
+            role,
+            requestId: command.requestId,
+            occurredAt: evaluatedAt,
+          }),
+        ])
+        profile.clearDomainEvents()
+        return { status: 'REJECTED', error }
+      }
+      throw error
+    }
+
+    await this.repository.recordEvaluation(
+      {
+        riskProfileId: profile.id,
+        userId: profile.userId,
+        accountId: command.accountId,
+        triggerReason: command.triggerReason ?? DEFAULT_OPENING_TRIGGER_REASON,
+        kycScore: profile.trustScore.kycScore,
+        creditScore: profile.trustScore.creditScore,
+        tenureScore: profile.trustScore.tenureScore,
+        penaltyFlags: profile.trustScore.penaltyFlags,
+        trustScore: decision.trustScore,
+        riskTier: decision.riskTier,
+        assignedOverdraftLimit: decision.overdraftLimit,
+        evaluatedAt,
+      },
+      tx,
+    )
+
+    await this.outbox.append(tx, [
+      ...toRiskOutboxMessages(profile.getDomainEvents(), {
+        requestId: command.requestId,
+        actorId,
+        role,
+      }),
+      toAccountOpeningApprovedOutboxMessage({
+        eventId: this.idGenerator.nextId(),
+        userId: profile.userId,
+        riskProfileId: profile.id,
+        accountId: command.accountId ?? null,
+        accountType: command.accountType,
+        openingDeposit: command.openingDeposit,
+        decision,
+        actorId,
+        role,
+        requestId: command.requestId,
+        occurredAt: evaluatedAt,
+      }),
+    ])
+    profile.clearDomainEvents()
+
+    return { status: 'APPROVED', decision }
   }
 
   /**

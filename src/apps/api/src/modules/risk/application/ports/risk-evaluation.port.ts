@@ -1,5 +1,6 @@
 import type { RiskTierValue } from '@/modules/risk/domain/value-objects/risk-tier.vo.js'
 import type { TrustScoreComponentsInput } from '@/modules/risk/domain/value-objects/trust-score.vo.js'
+import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 import type { AccountTypeValue } from '@/shared-kernel/domain/enums/account-type.enum.js'
 import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
@@ -170,6 +171,7 @@ export interface RiskEvaluationPort {
   onboardCustomerProfile(command: OnboardCustomerProfileCommand): Promise<RiskProfileSnapshot>
   evaluateAccountOpening(
     command: EvaluateAccountOpeningCommand,
+    tx?: TransactionContext,
   ): Promise<AccountEligibilityDecision>
   evaluateBillingCycle(command: EvaluateBillingCycleCommand): Promise<BillingCycleRiskResult>
   getRiskProfileByUserId(userId: string): Promise<RiskProfileSnapshot | null>
