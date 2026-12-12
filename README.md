@@ -9,13 +9,13 @@ A regulated banking prototype with fixed-point money, deadlock-free ACID transfe
 
 ## Status
 
-**Workspace, database schema/migrations, and API contracts initialized.** Core packages under `src/`, database DDL and migrations (`0000`–`0011`), and the frozen OpenAPI/error contracts are committed. `tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
+**Workspace, database schema/migrations, and API contracts initialized.** Core packages under `src/`, database DDL and migrations (`0000`–`0014`), and the frozen OpenAPI/error contracts are committed. `tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
 
 What exists today:
 
 - SRS v2.1, Milestone 2 architecture, diagrams, engineering standards, and accepted ADRs `0001`–`0013` in `docs/adr/`.
-- Frozen API contract, 36-code `ERR_*` catalog, API specification, and OpenAPI 3.1 document in `docs/ui-ux/` (`S3-02`, `S3-13`).
-- Five-schema PostgreSQL 18 DDL (`docs/database/schema.sql`, `seed.sql`), ERDs, and Drizzle migrations `0000`–`0011` in `src/packages/database/drizzle/` (`S3-11` and subsequent hardening).
+- Frozen API contract, 41-code `ERR_*` catalog, API specification, and OpenAPI 3.1 document in `docs/ui-ux/` (`S3-02`, `S3-13`).
+- Five-schema PostgreSQL 18 DDL (`docs/database/schema.sql`, `seed.sql`), ERDs, and Drizzle migrations `0000`–`0014` in `src/packages/database/drizzle/` (`S3-11` and subsequent hardening).
 - Initialized pnpm/Turborepo workspace under `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`) (`S3-19`).
 - Root oxlint/oxfmt quality tooling, Docker Compose for PostgreSQL 18 and Redis 8, and a pnpm version catalog pinning the whole stack ([ADR 0008](docs/adr/0008-runtime-and-dependency-baseline.md)).
 - CI (standards, conventions, quality, contract, E2E), CodeQL, Dependabot, PR and issue templates, `CODEOWNERS`.
@@ -86,7 +86,7 @@ scmp401-2026-team-sigma/
 │   │   └── contributing.md
 │   ├── ui-ux/                      # api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
 │   └── database/                   # schema.sql, seed.sql, ERDs
-├── src/                            # apps/{api,web}, packages/{contracts,database,api-types,ui} (migrations 0000–0011)
+├── src/                            # apps/{api,web}, packages/{contracts,database,api-types,ui} (migrations 0000–0014)
 └── tests/                          # .gitkeep placeholder; RTM suites in S3-24
 ```
 

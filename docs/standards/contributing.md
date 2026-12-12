@@ -13,7 +13,7 @@ The workspace and frozen contracts are initialized (`S3-02`, `S3-11`, `S3-13`, `
 
 - requirements, architecture diagrams, accepted ADRs `0001`–`0013`, and engineering standards;
 - frozen API contracts (`docs/ui-ux/{api_contract.md,error_catalog.md,api_specification.md,openapi.yaml}`);
-- five-schema PostgreSQL 18 DDL and seeds (`docs/database/{schema.sql,seed.sql}`, ERDs) backed by Drizzle migrations `0000`–`0011` in `src/packages/database/drizzle/`;
+- five-schema PostgreSQL 18 DDL and seeds (`docs/database/{schema.sql,seed.sql}`, ERDs) backed by Drizzle migrations `0000`–`0014` in `src/packages/database/drizzle/`;
 - the pnpm/Turborepo workspace under `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`);
 - root pnpm/Turborepo/oxlint/oxfmt tooling, `.editorconfig`, `.gitattributes`;
 - CI, CodeQL, Dependabot, `CODEOWNERS`, PR and issue templates;
