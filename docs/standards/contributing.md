@@ -113,8 +113,9 @@ Expected local endpoints:
 The seed must create:
 
 - **Low-Risk Alice** — Current Account with `$500` overdraft;
-- **High-Risk Bob** — Current Account with `$0` overdraft and a Savings Account with `$100` minimum;
-- **Admin Auditor** — `ADMIN_AUDITOR` role for reporting and freeze/unfreeze.
+- **High-Risk Bob** — Trust Score 42 (High tier): Savings Account only, `$100` minimum balance, `$0` overdraft (SR-2.1 rejects Current Accounts for this tier);
+- **Admin Auditor** — `ADMIN_AUDITOR` role for reporting, account freeze, and user unlock; never unfreeze ([ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md));
+- **Bank Staff** — `BANK_STAFF` role for freeze, unfreeze, unlock, and reporting.
 
 Do not invent production-like credentials in documentation. The seed script prints the local-only values.
 

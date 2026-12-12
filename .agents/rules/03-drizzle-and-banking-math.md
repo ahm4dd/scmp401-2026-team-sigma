@@ -139,5 +139,5 @@ Payments: commit the `PENDING_SETTLEMENT` hold → call the gateway outside any 
 
 ## Seeds & DDL Exports
 
-- Seed at least: Low-Risk Alice (Current, `$500` overdraft), High-Risk Bob (`$0` overdraft, Savings with `$100` floor), and an `ADMIN_AUDITOR`. Seeds print local-only credentials; never commit real-looking secrets.
+- Seed at least: Low-Risk Alice (Current, `$500` overdraft), High-Risk Bob (Savings only, `$100` floor, `L_max = $0`), an `ADMIN_AUDITOR`, and a `BANK_STAFF` user. Seeds print local-only credentials; never commit real-looking secrets.
 - Export the human-readable DDL to `docs/database/schema.sql` and the reference `acid_transfer.sql` for Milestone 3 (S3-11, S3-12).

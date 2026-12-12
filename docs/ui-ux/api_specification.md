@@ -5,7 +5,7 @@
 **Contract Version:** `1.0.0` (OpenAPI `3.0.3`)
 **Companion Contracts:** [`openapi.yaml`](./openapi.yaml) · [`api_contract.md`](./api_contract.md) · [`error_catalog.md`](./error_catalog.md) · [SRS v2.1](../software_requirements_specification.md) · [ADR Index](../adr/README.md)
 
-> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. Only the operational endpoints (`/health`, `/docs`, `/openapi.json`, `/openapi.yaml`) are live in the `S3-19` API scaffold. All **25 `/api/v1` business endpoints** are **contract-defined and not yet implemented**; their NestJS controllers, domain services, and persistence adapters land in `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`).
+> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. All **25 `/api/v1` business endpoints** and the operational endpoints are implemented in `src/apps/api`: `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`). `openapi.yaml` is exported from code by `pnpm openapi:export`, and the CI `contract` job fails on any drift ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
 
 ---
 
@@ -24,7 +24,7 @@
 - **Server-enforced session TTL (`SR-1.1`):** Backed by a Redis JTI session with a **15-minute sliding idle TTL** refreshed on every authenticated request and an **8-hour absolute maximum lifetime**. Sessions are immediately revoked on logout, password reset (`SR-1.3`), MFA recovery (`SR-1.4`), and account freeze/unfreeze (`SR-4.4`).
 - **CSRF protection:** Every unsafe (`POST`, `PUT`, `PATCH`, `DELETE`) cookie-authenticated endpoint requires `X-CSRF-Token` matching the non-HttpOnly `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`).
 - **Default-deny RBAC (`SR-4.1`):** All `/api/v1/*` routes require authentication unless explicitly marked `@Public`. Roles are `CUSTOMER`, `BANK_STAFF`, and `ADMIN_AUDITOR`. Unauthorized role access returns `403 ERR_FORBIDDEN_ROLE` and writes a security audit alert; cross-user resource access returns `403 ERR_FORBIDDEN_RESOURCE` plus an audit alert (`SR-3.3`).
-- **Step-up MFA (`SR-3.4`):** Transfers strictly greater than `$2,500.00` require a single-use, 5-minute `X-Step-Up-Token` obtained via `POST /api/v1/auth/mfa/step-up` and bound server-side to `(userId, action, canonicalPayloadHash)` (`403 ERR_STEP_UP_MFA_REQUIRED`).
+- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers strictly greater than `$2,500.00` (`TRANSFER`), account freezes (`ACCOUNT_FREEZE`), and staff-verified user unlocks (`ACCOUNT_UNLOCK`) require a single-use, 5-minute `X-Step-Up-Token` obtained via `POST /api/v1/auth/mfa/step-up` and bound server-side to `(userId, action, canonicalPayloadHash)` (`403 ERR_STEP_UP_MFA_REQUIRED`).
 
 ### 1.3 Fixed-Point Money, Strict Validation & Identifiers
 
@@ -38,19 +38,19 @@
 
 ### 1.4 Idempotency & Optimistic Locking
 
-| Header                | Direction | Required On                                  | Semantics                                                                              |
-| :-------------------- | :-------- | :------------------------------------------- | :------------------------------------------------------------------------------------- |
-| `X-Request-Id`        | Both      | All routes (generated if absent)             | Propagated across logs, outbound gateway calls, and RFC 9457 `requestId`               |
-| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes           | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                                |
-| `X-Idempotency-Key`   | Request   | Deposits, withdrawals, transfers, payments   | UUID v4, 24 h window, RFC 8785 JCS SHA-256 hash, in-tx DB unique constraint (ADR 0004) |
-| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`)           | Single-use 5-min proof from `/api/v1/auth/mfa/step-up`                                 |
-| `If-Match`            | Request   | Account `freeze` and `unfreeze`              | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                          |
-| `If-None-Match`       | Request   | Optional on `GET /api/v1/accounts/:id`       | Returns `304 Not Modified` when strong ETag matches                                    |
-| `ETag`                | Response  | Account create, get, freeze, unfreeze        | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                   |
-| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` financial mutations | Literal `"true"` when returning a stored committed response                            |
-| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout        | Integer seconds before retry is permitted                                              |
-| `X-Content-SHA256`    | Response  | CSV and PDF report exports (`SR-4.2`, `4.3`) | 64-character lowercase SHA-256 hex digest of exported bytes                            |
-| `Cache-Control`       | Response  | Error responses and sensitive financial data | Always `no-store`                                                                      |
+| Header                | Direction | Required On                                                                      | Semantics                                                                              |
+| :-------------------- | :-------- | :------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| `X-Request-Id`        | Both      | All routes (generated if absent)                                                 | Propagated across logs, outbound gateway calls, and RFC 9457 `requestId`               |
+| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes                                               | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                                |
+| `X-Idempotency-Key`   | Request   | Deposits, withdrawals, transfers, payments                                       | UUID v4, 24 h window, RFC 8785 JCS SHA-256 hash, in-tx DB unique constraint (ADR 0004) |
+| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`), account freeze (`SR-4.4`), unlock (`SR-1.5`) | Single-use 5-min proof from `/api/v1/auth/mfa/step-up`                                 |
+| `If-Match`            | Request   | Account `freeze` and `unfreeze`                                                  | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                          |
+| `If-None-Match`       | Request   | Optional on `GET /api/v1/accounts/:id`                                           | Returns `304 Not Modified` when strong ETag matches                                    |
+| `ETag`                | Response  | Account create, get, freeze, unfreeze                                            | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                   |
+| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` financial mutations                                     | Literal `"true"` when returning a stored committed response                            |
+| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout                                            | Integer seconds before retry is permitted                                              |
+| `X-Content-SHA256`    | Response  | CSV and PDF report exports (`SR-4.2`, `4.3`)                                     | 64-character lowercase SHA-256 hex digest of exported bytes                            |
+| `Cache-Control`       | Response  | Error responses and sensitive financial data                                     | Always `no-store`                                                                      |
 
 ---
 
@@ -67,17 +67,17 @@
 
 ### 2.2 Auth & Credential Recovery (9 Routes)
 
-| Method | Path                                    | Operation ID              | Auth / Roles                  | Controls                          | Success | SRS / UC Trace          |
-| :----- | :-------------------------------------- | :------------------------ | :---------------------------- | :-------------------------------- | :------ | :---------------------- |
-| `POST` | `/api/v1/auth/login`                    | `login`                   | `@Public`                     | Throttle `5/min`, lockout 3/5m    | `200`   | UR-1, SR-1.1/1.2, UC-01 |
-| `POST` | `/api/v1/auth/mfa/verify`               | `verifyMfa`               | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m    | `200`   | UR-1, SR-1.1/1.2, UC-01 |
-| `POST` | `/api/v1/auth/mfa/step-up`              | `requestStepUpMfa`        | All authenticated roles       | CSRF, throttle `5/min`            | `200`   | UR-6, SR-3.4, UC-06     |
-| `GET`  | `/api/v1/auth/me`                       | `getCurrentUser`          | All authenticated roles       | Refreshes 15m idle Redis TTL      | `200`   | UR-1, SR-1.1            |
-| `POST` | `/api/v1/auth/logout`                   | `logout`                  | All authenticated roles       | CSRF, revokes JTI, clears cookies | `204`   | UR-1, SR-1.1            |
-| `POST` | `/api/v1/auth/recover/password/request` | `requestPasswordRecovery` | `@Public`                     | Throttle `5/min`, uniform 202     | `202`   | UR-8, SR-1.3, UC-08     |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `confirmPasswordRecovery` | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all     | `200`   | UR-8, SR-1.3, UC-08     |
-| `POST` | `/api/v1/auth/recover/mfa`              | `recoverMfa`              | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap    | `200`   | UR-8, SR-1.4, UC-08     |
-| `POST` | `/api/v1/auth/recover/unlock`           | `unlockUserAccount`       | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, audit log                   | `200`   | UR-8, SR-1.5, UC-08     |
+| Method | Path                                    | Operation ID              | Auth / Roles                  | Controls                           | Success | SRS / UC Trace                         |
+| :----- | :-------------------------------------- | :------------------------ | :---------------------------- | :--------------------------------- | :------ | :------------------------------------- |
+| `POST` | `/api/v1/auth/login`                    | `login`                   | `@Public`                     | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/verify`               | `verifyMfa`               | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/step-up`              | `requestStepUpMfa`        | All authenticated roles       | CSRF, throttle `5/min`             | `200`   | UR-6, SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                       | `getCurrentUser`          | All authenticated roles       | Refreshes 15m idle Redis TTL       | `200`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                   | `logout`                  | All authenticated roles       | CSRF, revokes JTI, clears cookies  | `204`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request` | `requestPasswordRecovery` | `@Public`                     | Throttle `5/min`, uniform 202      | `202`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm` | `confirmPasswordRecovery` | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all      | `200`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`              | `recoverMfa`              | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap     | `200`   | UR-8, SR-1.4, UC-08                    |
+| `POST` | `/api/v1/auth/recover/unlock`           | `unlockUserAccount`       | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log | `200`   | UR-8, SR-1.5, UC-08, ADR 0013          |
 
 ### 2.3 Accounts & Ledger Inquiry (4 Routes)
 
@@ -102,13 +102,13 @@
 
 ### 2.5 Admin Governance & Reporting (5 Routes)
 
-| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                            | Success        | SRS / UC Trace            |
-| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------------------ | :------------- | :------------------------ |
-| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, revokes sessions          | `200` + `ETag` | UR-9, SR-4.4, UC-10       |
-| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance      | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10   |
-| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`) | `200`          | UR-9, SR-4.2, UC-09       |
-| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`            | `200`          | UR-9, SR-4.2, DR-4, UC-09 |
-| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`         | `200`          | UR-9, SR-2.4/4.3, UC-09   |
+| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                              | Success        | SRS / UC Trace                |
+| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------------------------------------ | :------------- | :---------------------------- |
+| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013 |
+| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance                        | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10       |
+| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                   | `200`          | UR-9, SR-4.2, UC-09           |
+| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`                              | `200`          | UR-9, SR-4.2, DR-4, UC-09     |
+| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`                           | `200`          | UR-9, SR-2.4/4.3, UC-09       |
 
 > **Traceability & RBAC note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09`. Retention of `ADMIN_AUDITOR` on freeze and unlock with compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
 
@@ -178,7 +178,7 @@
 }
 ```
 
-#### `POST /api/v1/auth/mfa/step-up` (Required before transfers > `$2,500.00`)
+#### `POST /api/v1/auth/mfa/step-up` (Required before transfers > `$2,500.00`, account freeze, and user unlock)
 
 ```json
 // Request (Headers: Cookie: sigma_session=...; sigma_csrf=... , X-CSRF-Token: ...)
@@ -296,7 +296,7 @@
 #### `POST /api/v1/accounts/{accountId}/freeze`
 
 ```json
-// Request (Headers: X-CSRF-Token, If-Match: "v4")
+// Request (Headers: X-CSRF-Token, If-Match: "v4", X-Step-Up-Token)
 {
   "reasonCode": "FRAUD_SUSPECTED",
   "notes": "Multiple high-velocity transfer attempts flagged by risk desk."
