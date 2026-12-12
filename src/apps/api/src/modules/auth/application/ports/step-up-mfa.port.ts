@@ -10,6 +10,7 @@ export const StepUpAction = {
   TRANSFER: 'TRANSFER',
   ACCOUNT_FREEZE: 'ACCOUNT_FREEZE',
   ACCOUNT_UNLOCK: 'ACCOUNT_UNLOCK',
+  MFA_RECOVERY_REFERENCE: 'MFA_RECOVERY_REFERENCE',
 } as const
 
 export type StepUpActionValue = (typeof StepUpAction)[keyof typeof StepUpAction]
@@ -28,6 +29,11 @@ export type StepUpPayload =
     }
   | {
       readonly action: 'ACCOUNT_UNLOCK'
+      readonly userId: string
+      readonly reasonCode: string
+    }
+  | {
+      readonly action: 'MFA_RECOVERY_REFERENCE'
       readonly userId: string
       readonly reasonCode: string
     }

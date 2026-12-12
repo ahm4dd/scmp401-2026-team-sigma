@@ -166,7 +166,27 @@ describe('auth controller', () => {
       },
       res,
     )
-    expect(stepUpService.requestStepUp).toHaveBeenCalledTimes(3)
+    await controller.requestStepUp(
+      principal,
+      {
+        action: 'MFA_RECOVERY_REFERENCE',
+        totpCode: '123456',
+        userId: 'u2',
+        reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      },
+      res,
+    )
+    expect(stepUpService.requestStepUp).toHaveBeenCalledTimes(4)
+    expect(stepUpService.requestStepUp).toHaveBeenLastCalledWith(
+      principal,
+      expect.objectContaining({
+        payload: {
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: 'u2',
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        },
+      }),
+    )
     expect(stepUpService.requestStepUp).toHaveBeenCalledWith(
       principal,
       expect.objectContaining({
@@ -218,6 +238,24 @@ describe('auth controller', () => {
       res,
     )
     expect(recoveryService.unlockUserAccount).toHaveBeenCalledTimes(1)
+
+    recoveryService.issueStaffKycRecoveryReference.mockResolvedValueOnce({
+      userId: 'u2',
+      staffVerificationReference: `KYC-CLR-${'A'.repeat(32)}`,
+      issuedBy: principal.userId,
+      reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      expiresAt: '2026-12-12T00:15:00.000Z',
+    })
+    await controller.issueStaffKycRecoveryReference(
+      { ...principal, role: Role.BANK_STAFF },
+      { userId: 'u2', reasonCode: 'KYC_REVERIFIED_IN_BRANCH' },
+      'stp_2',
+      res,
+    )
+    expect(recoveryService.issueStaffKycRecoveryReference).toHaveBeenCalledWith(
+      expect.objectContaining({ role: Role.BANK_STAFF }),
+      expect.objectContaining({ userId: 'u2', stepUpToken: 'stp_2' }),
+    )
   })
 
   it('respects AUTH_COOKIE_SECURE=false for both set and clear cookies in local HTTP dev', async () => {

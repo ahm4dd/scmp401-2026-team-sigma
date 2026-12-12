@@ -117,6 +117,7 @@ describe('logger recursive deep redaction (Rule 02, F22)', () => {
     'cardNumber',
     'cvv',
     'privateKey',
+    'staffVerificationReference',
   ])('classifies sensitive key %s (case/separator insensitive)', (key) => {
     expect(isSensitiveLogKey(key)).toBe(true)
   })

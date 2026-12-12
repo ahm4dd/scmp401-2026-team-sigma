@@ -184,6 +184,20 @@ describe('step-up mfa service (SR-1.5, SR-3.4, SR-4.4, ADR 0013)', () => {
     )
   })
 
+  it('forbids CUSTOMER from requesting an MFA_RECOVERY_REFERENCE step-up proof (#125)', async () => {
+    await expect(
+      service.requestStepUp(makePrincipal(Role.CUSTOMER), {
+        totpCode: '123456',
+        payload: {
+          action: 'MFA_RECOVERY_REFERENCE',
+          userId: '22222222-2222-4222-8222-222222222222',
+          reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+        },
+        requestId: 'req_role_ref',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_FORBIDDEN_ROLE }))
+  })
+
   it('shares the 3-in-5m lockout counter on invalid TOTP and revokes sessions upon lockout', async () => {
     const userAt2 = makeUser({ failedLoginCount: 2, firstFailedLoginAt: NOW })
     repository.findUserById.mockResolvedValue(userAt2)

@@ -13,7 +13,6 @@ import { NOTIFICATION_DISPATCHER_TOKEN } from '@/modules/auth/application/ports/
 import { RECOVERY_COOLDOWN_PORT_TOKEN } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
 import { STEP_UP_MFA_PORT_TOKEN } from '@/modules/auth/application/ports/step-up-mfa.port.js'
 import { USER_KYC_STATUS_PORT_TOKEN } from '@/modules/auth/application/ports/user-kyc-status.port.js'
-import { AuthRecoveryService } from '@/modules/auth/application/services/auth-recovery.service.js'
 import {
   encodeBase32,
   generateTotpCode,
@@ -143,7 +142,6 @@ describe.runIf(hasInfra)(
     let stepUpPort: StepUpMfaPort
     let cooldownPort: RecoveryCooldownPort
     let kycPort: UserKycStatusPort
-    let recoveryService: AuthRecoveryService
 
     async function provisionUser(options: {
       readonly tag: string
@@ -241,7 +239,6 @@ describe.runIf(hasInfra)(
       stepUpPort = moduleRef.get<StepUpMfaPort>(STEP_UP_MFA_PORT_TOKEN)
       cooldownPort = moduleRef.get<RecoveryCooldownPort>(RECOVERY_COOLDOWN_PORT_TOKEN)
       kycPort = moduleRef.get<UserKycStatusPort>(USER_KYC_STATUS_PORT_TOKEN)
-      recoveryService = moduleRef.get<AuthRecoveryService>(AuthRecoveryService)
     })
 
     beforeEach(() => {
@@ -739,29 +736,112 @@ describe.runIf(hasInfra)(
         .expect(200)
       const staffCookies = parseSetCookies(staffLogin.headers['set-cookie'])
 
+      // Staff issue the KYC reference over HTTP: RBAC, CSRF and a bound step-up proof (#125)
       const kycTarget = await provisionUser({ tag: 'kyctarget' })
-      const issuedRef = await recoveryService.issueStaffKycRecoveryReference(
-        {
-          userId: staff.userId,
-          role: Role.BANK_STAFF,
-          jti: 'staff-helper',
-          sessionIssuedAt: new Date().toISOString(),
-          sessionIdleExpiresAt: new Date().toISOString(),
-          sessionAbsoluteExpiresAt: new Date().toISOString(),
-        },
-        kycTarget.userId,
-        'req_kyc_ref_e2e',
-      )
+      const referenceBody = { userId: kycTarget.userId, reasonCode: 'KYC_REVERIFIED_IN_BRANCH' }
+      const referenceRoute = '/api/v1/auth/recover/mfa/staff-reference'
+
+      const targetLogin = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({
+          email: kycTarget.email,
+          password: kycTarget.password,
+          totpCode: generateTotpCode(kycTarget.totpSecret, Date.now()),
+        })
+        .expect(200)
+      const targetCookies = parseSetCookies(targetLogin.headers['set-cookie'])
+      const customerOnRoute = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${targetCookies.sessionPair}; ${targetCookies.csrfPair}`)
+        .set('X-CSRF-Token', targetCookies.csrfToken)
+        .send(referenceBody)
+        .expect(403)
+      expect(customerOnRoute.body.errorCode).toBe(ErrorCode.ERR_FORBIDDEN_ROLE)
+
+      const referenceNoCsrf = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .send(referenceBody)
+        .expect(403)
+      expect(referenceNoCsrf.body.errorCode).toBe(ErrorCode.ERR_CSRF_INVALID)
+
+      const referenceNoStepUp = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .set('X-CSRF-Token', staffCookies.csrfToken)
+        .send(referenceBody)
+        .expect(403)
+      expect(referenceNoStepUp.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
+
+      const referenceStepUp = await request(app.getHttpServer())
+        .post('/api/v1/auth/mfa/step-up')
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .set('X-CSRF-Token', staffCookies.csrfToken)
+        .send({
+          action: 'MFA_RECOVERY_REFERENCE',
+          // One use per TOTP step per user: login took the previous step, this takes the
+          // current one, and the unlock step-up below takes the next, so they never collide.
+          totpCode: generateTotpCode(staff.totpSecret, Date.now()),
+          ...referenceBody,
+        })
+        .expect(200)
+
+      // A proof bound to another reason code is rejected
+      const referenceWrongBinding = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .set('X-CSRF-Token', staffCookies.csrfToken)
+        .set('X-Step-Up-Token', referenceStepUp.body.stepUpToken)
+        .send({ ...referenceBody, reasonCode: 'SOME_OTHER_REASON' })
+        .expect(403)
+      expect(referenceWrongBinding.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
+
+      const issuedRes = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .set('X-CSRF-Token', staffCookies.csrfToken)
+        .set('X-Step-Up-Token', referenceStepUp.body.stepUpToken)
+        .send(referenceBody)
+        .expect(201)
+      expect(issuedRes.headers['cache-control']).toBe('no-store')
+      expect(issuedRes.body).toMatchObject({
+        userId: kycTarget.userId,
+        issuedBy: staff.userId,
+        reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+      })
+      const staffReference = String(issuedRes.body.staffVerificationReference)
+      expect(staffReference).toMatch(/^KYC-CLR-[0-9A-F]{32}$/u)
+
+      // The step-up proof is single use
+      const replayedProof = await request(app.getHttpServer())
+        .post(referenceRoute)
+        .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
+        .set('X-CSRF-Token', staffCookies.csrfToken)
+        .set('X-Step-Up-Token', referenceStepUp.body.stepUpToken)
+        .send(referenceBody)
+        .expect(403)
+      expect(replayedProof.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
 
       const kycRecover = await request(app.getHttpServer())
         .post('/api/v1/auth/recover/mfa')
         .send({
           email: kycTarget.email,
           recoveryMethod: 'STAFF_KYC_VERIFICATION',
-          staffVerificationReference: issuedRef.staffVerificationReference,
+          staffVerificationReference: staffReference,
         })
         .expect(200)
       expect(kycRecover.body.status).toBe('MFA_RECOVERY_COMPLETED')
+
+      // The reference is single use
+      const kycReplay = await request(app.getHttpServer())
+        .post('/api/v1/auth/recover/mfa')
+        .send({
+          email: kycTarget.email,
+          recoveryMethod: 'STAFF_KYC_VERIFICATION',
+          staffVerificationReference: staffReference,
+        })
+        .expect(400)
+      expect(kycReplay.body.errorCode).toBe(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
 
       // Staff unlock of LOCKED user with ACCOUNT_UNLOCK step-up MFA (SR-1.5, ADR 0013)
       const lockedTarget = await provisionUser({
@@ -781,7 +861,7 @@ describe.runIf(hasInfra)(
         .expect(403)
       expect(missingStepUp.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
 
-      const staffStepUpTotp = generateTotpCode(staff.totpSecret, Date.now())
+      const staffStepUpTotp = generateTotpCode(staff.totpSecret, Date.now() + 30_000)
       const unlockStepUp = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/step-up')
         .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
@@ -853,7 +933,7 @@ describe.runIf(hasInfra)(
       expect(joinedLogs).not.toContain('UpdatedSecurePass!2026')
       expect(joinedLogs).not.toContain(customer.totpSecret)
       expect(joinedLogs).not.toContain(customer.backupCode)
-      expect(joinedLogs).not.toContain(issuedRef.staffVerificationReference)
+      expect(joinedLogs).not.toContain(staffReference)
     })
   },
 )

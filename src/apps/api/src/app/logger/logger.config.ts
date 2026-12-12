@@ -51,6 +51,7 @@ const REDACTED_KEYS = [
   'phoneNumber',
   'kycId',
   'kycIdEncrypted',
+  'staffVerificationReference',
 ] as const
 
 const NORMALIZED_EXACT_SENSITIVE_KEYS = new Set([
@@ -84,6 +85,7 @@ const NORMALIZED_SENSITIVE_SUBSTRINGS = [
   'csrf',
   'kycid',
   'phonenumber',
+  'verificationreference',
 ] as const
 
 const SENSITIVE_ROUTE_PREFIXES = ['/api/v1/auth', '/api/v1/payments']

@@ -1596,9 +1596,44 @@ paths:
                   description:
                     Step-up MFA request payload bound to a staff-verified user account unlock (SR-1.5,
                     UC-08, ADR 0013).
+                - type: object
+                  properties:
+                    action:
+                      type: string
+                      enum:
+                        - MFA_RECOVERY_REFERENCE
+                      description: Step-up MFA action for issuing a staff KYC MFA recovery reference (SR-1.4, ADR 0013).
+                      example: MFA_RECOVERY_REFERENCE
+                    totpCode:
+                      type: string
+                      pattern: ^\d{6}$
+                      description: Time-based 6-digit MFA OTP code (30-second step, SR-1.1).
+                      example: '482910'
+                    userId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                      description: Customer UUID the recovery reference will be issued for.
+                      example: 22222222-2222-4222-8222-222222222222
+                    reasonCode:
+                      type: string
+                      minLength: 3
+                      maxLength: 64
+                      description: Mandatory KYC re-verification reason code bound into the proof.
+                      example: KYC_REVERIFIED_IN_BRANCH
+                  required:
+                    - action
+                    - totpCode
+                    - userId
+                    - reasonCode
+                  additionalProperties: false
+                  description:
+                    Step-up MFA request payload bound to issuing a staff KYC MFA recovery reference
+                    (SR-1.4, UC-08, ADR 0013).
               description:
                 Request payload to obtain a single-use 5-minute step-up MFA token for high-value
-                transfers or privileged freeze/unlock actions (SR-1.5, SR-3.4, SR-4.4, ADR 0013).
+                transfers or privileged freeze, unlock, or MFA recovery reference actions (SR-1.4,
+                SR-1.5, SR-3.4, SR-4.4, ADR 0013).
       responses:
         '200':
           description: Single-use step-up MFA token issued
@@ -1618,6 +1653,7 @@ paths:
                       - TRANSFER
                       - ACCOUNT_FREEZE
                       - ACCOUNT_UNLOCK
+                      - MFA_RECOVERY_REFERENCE
                     description:
                       High-value or privileged operation category protected by step-up MFA (SR-1.5, SR-3.4,
                       SR-4.4, ADR 0013).
@@ -12163,6 +12199,551 @@ paths:
       summary: Generate Risk & Profit/Loss Exposure report across Trust Tiers (JSON, CSV, or PDF)
       tags:
         - Admin Reports
+  /api/v1/auth/recover/mfa/staff-reference:
+    post:
+      operationId: issueStaffKycRecoveryReference
+      parameters:
+        - name: X-Step-Up-Token
+          in: header
+          description: Single-use 5-minute step-up MFA proof bound to MFA_RECOVERY_REFERENCE
+          required: true
+          schema:
+            type: string
+        - name: X-CSRF-Token
+          in: header
+          description: Double-submit CSRF token
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId:
+                  type: string
+                  format: uuid
+                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                  description: Customer UUID whose identity staff re-verified and who will recover MFA.
+                  example: 22222222-2222-4222-8222-222222222222
+                reasonCode:
+                  type: string
+                  minLength: 3
+                  maxLength: 64
+                  description:
+                    Mandatory KYC re-verification reason code recorded in the immutable audit log (SR-1.4,
+                    DR-4).
+                  example: KYC_REVERIFIED_IN_BRANCH
+                complianceNote:
+                  description: Optional staff note on how identity was re-verified.
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                  example: Passport checked at desk 4.
+              required:
+                - userId
+                - reasonCode
+              additionalProperties: false
+              description:
+                Staff request to issue a single-use KYC MFA recovery reference after re-verifying a
+                customer (SR-1.4, UC-08).
+      responses:
+        '201':
+          description: Single-use 15-minute reference issued and audit entry recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                    description: RFC 4122 / RFC 9562 UUID v4 identifier.
+                    example: 550e8400-e29b-41d4-a716-446655440000
+                  staffVerificationReference:
+                    type: string
+                    pattern: ^KYC-CLR-[0-9A-F]{32}$
+                    description:
+                      Single-use 15-minute reference the customer enters at POST /api/v1/auth/recover/mfa.
+                      Hand it to the verified customer only; never store, log, or cache it.
+                    example: KYC-CLR-0123456789ABCDEF0123456789ABCDEF
+                  issuedBy:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$
+                    description: UUID of the BANK_STAFF or ADMIN_AUDITOR actor who issued the reference.
+                    example: 33333333-3333-4333-8333-333333333333
+                  reasonCode:
+                    type: string
+                    description: Audit reason code recorded for the issuance.
+                    example: KYC_REVERIFIED_IN_BRANCH
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 expiry of the reference (15 minutes after issuance).
+                    example: 2026-12-10T18:47:00.000Z
+                required:
+                  - userId
+                  - staffVerificationReference
+                  - issuedBy
+                  - reasonCode
+                  - expiresAt
+                additionalProperties: false
+                description: Issued single-use staff KYC MFA recovery reference (SR-1.4, UC-08).
+        '401':
+          description: Session missing, expired, or revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '403':
+          description: CSRF, role authorization, step-up MFA, or self-issuance (ERR_FORBIDDEN_RESOURCE) failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '404':
+          description: Target user not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '422':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+      security:
+        - sigma_session: []
+      summary: Issue a single-use KYC reference for STAFF_KYC_VERIFICATION MFA recovery after staff
+        re-verify a customer (requires step-up MFA)
+      tags:
+        - Auth
 components:
   securitySchemes:
     cookieAuth:
@@ -12954,17 +13535,44 @@ components:
           minLength: 3
           maxLength: 64
           example: CUSTOMER_KYC_VERIFIED_UNLOCK
+    MfaRecoveryReferenceStepUpMfaRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+        - totpCode
+        - userId
+        - reasonCode
+      properties:
+        action:
+          type: string
+          enum:
+            - MFA_RECOVERY_REFERENCE
+          example: MFA_RECOVERY_REFERENCE
+        totpCode:
+          type: string
+          pattern: ^\d{6}$
+          example: '482910'
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: KYC_REVERIFIED_IN_BRANCH
     StepUpMfaRequest:
       oneOf:
         - $ref: '#/components/schemas/TransferStepUpMfaRequest'
         - $ref: '#/components/schemas/AccountFreezeStepUpMfaRequest'
         - $ref: '#/components/schemas/AccountUnlockStepUpMfaRequest'
+        - $ref: '#/components/schemas/MfaRecoveryReferenceStepUpMfaRequest'
       discriminator:
         propertyName: action
         mapping:
           TRANSFER: '#/components/schemas/TransferStepUpMfaRequest'
           ACCOUNT_FREEZE: '#/components/schemas/AccountFreezeStepUpMfaRequest'
           ACCOUNT_UNLOCK: '#/components/schemas/AccountUnlockStepUpMfaRequest'
+          MFA_RECOVERY_REFERENCE: '#/components/schemas/MfaRecoveryReferenceStepUpMfaRequest'
     StepUpMfaResponse:
       type: object
       required:
@@ -12982,6 +13590,7 @@ components:
             - TRANSFER
             - ACCOUNT_FREEZE
             - ACCOUNT_UNLOCK
+            - MFA_RECOVERY_REFERENCE
           example: TRANSFER
         expiresAt:
           type: string
@@ -13188,6 +13797,51 @@ components:
           type: string
           format: date-time
           example: 2026-12-10T18:35:00.000Z
+    StaffKycReferenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - reasonCode
+      properties:
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          minLength: 3
+          maxLength: 64
+          example: KYC_REVERIFIED_IN_BRANCH
+        complianceNote:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Passport checked at desk 4.
+    StaffKycReferenceResponse:
+      type: object
+      required:
+        - userId
+        - staffVerificationReference
+        - issuedBy
+        - reasonCode
+        - expiresAt
+      properties:
+        userId:
+          $ref: '#/components/schemas/UuidV4'
+        staffVerificationReference:
+          type: string
+          pattern: ^KYC-CLR-[0-9A-F]{32}$
+          description: Single-use 15-minute reference for POST /api/v1/auth/recover/mfa
+            (STAFF_KYC_VERIFICATION). Never store, log, or cache it.
+          example: KYC-CLR-0123456789ABCDEF0123456789ABCDEF
+        issuedBy:
+          $ref: '#/components/schemas/UuidV4'
+        reasonCode:
+          type: string
+          example: KYC_REVERIFIED_IN_BRANCH
+        expiresAt:
+          type: string
+          format: date-time
+          example: 2026-12-10T18:47:00.000Z
     CreateAccountRequest:
       type: object
       description: Risk-aware bank account creation payload (UR-2, SR-2.1 to SR-2.3, UC-02).

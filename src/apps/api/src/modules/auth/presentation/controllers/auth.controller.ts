@@ -22,6 +22,8 @@ import {
   passwordRecoveryConfirmResponseSchema,
   passwordRecoveryRequestedResponseSchema,
   passwordRecoveryRequestSchema,
+  staffKycReferenceRequestSchema,
+  staffKycReferenceResponseSchema,
   stepUpMfaRequestSchema,
   stepUpMfaResponseSchema,
   unlockAccountRequestSchema,
@@ -48,6 +50,7 @@ import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator
 import { ThrottleProfile } from '@/shared-kernel/infrastructure/decorators/throttle-profile.decorator.js'
 
 import type { Env } from '@/app/config/env.schema.js'
+import type { StepUpPayload } from '@/modules/auth/application/ports/step-up-mfa.port.js'
 import type {
   AuthenticatedPrincipalContext,
   RequestTelemetry,
@@ -63,6 +66,8 @@ import type {
   PasswordRecoveryConfirmResponse,
   PasswordRecoveryRequest,
   PasswordRecoveryRequestedResponse,
+  StaffKycReferenceRequest,
+  StaffKycReferenceResponse,
   StepUpMfaRequest,
   StepUpMfaResponse,
   UnlockAccountRequest,
@@ -70,6 +75,24 @@ import type {
   VerifyMfaRequest,
 } from '@workspace/contracts/auth'
 import type { Request, Response } from 'express'
+
+/** Maps the validated step-up request to the payload its proof is bound to (ADR 0013). */
+function toStepUpPayload(body: StepUpMfaRequest): StepUpPayload {
+  switch (body.action) {
+    case 'TRANSFER':
+      return {
+        action: body.action,
+        fromAccountId: body.fromAccountId,
+        toAccountId: body.toAccountId,
+        amount: Money.parsePositiveAmount(body.amount, ErrorCode.ERR_INVALID_AMOUNT).toDb(),
+      }
+    case 'ACCOUNT_FREEZE':
+      return { action: body.action, accountId: body.accountId, reasonCode: body.reasonCode }
+    case 'ACCOUNT_UNLOCK':
+    case 'MFA_RECOVERY_REFERENCE':
+      return { action: body.action, userId: body.userId, reasonCode: body.reasonCode }
+  }
+}
 
 const COOKIE_MAX_AGE_MS = SESSION_ABSOLUTE_TTL_SECONDS * 1000
 
@@ -265,29 +288,9 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<StepUpMfaResponse> {
     res.setHeader('Cache-Control', 'no-store')
-    const payload =
-      body.action === 'TRANSFER'
-        ? {
-            action: 'TRANSFER' as const,
-            fromAccountId: body.fromAccountId,
-            toAccountId: body.toAccountId,
-            amount: Money.parsePositiveAmount(body.amount, ErrorCode.ERR_INVALID_AMOUNT).toDb(),
-          }
-        : body.action === 'ACCOUNT_FREEZE'
-          ? {
-              action: 'ACCOUNT_FREEZE' as const,
-              accountId: body.accountId,
-              reasonCode: body.reasonCode,
-            }
-          : {
-              action: 'ACCOUNT_UNLOCK' as const,
-              userId: body.userId,
-              reasonCode: body.reasonCode,
-            }
-
     return this.stepUpMfaService.requestStepUp(principal, {
       totpCode: body.totpCode,
-      payload,
+      payload: toStepUpPayload(body),
       requestId: this.#resolveRequestId(),
     })
   }
@@ -514,6 +517,75 @@ export class AuthController {
       recoveryMethod: body.recoveryMethod,
       backupCode: body.backupCode,
       staffVerificationReference: body.staffVerificationReference,
+      requestId: this.#resolveRequestId(),
+    })
+  }
+
+  @ThrottleProfile('auth')
+  @Post('recover/mfa/staff-reference')
+  @Roles(Role.BANK_STAFF, Role.ADMIN_AUDITOR)
+  @HttpCode(201)
+  @SerializeOptions({ schema: staffKycReferenceResponseSchema })
+  @ApiCookieAuth('sigma_session')
+  @ApiHeader({ name: 'X-CSRF-Token', required: true, description: 'Double-submit CSRF token' })
+  @ApiHeader({
+    name: 'X-Step-Up-Token',
+    required: true,
+    description: 'Single-use 5-minute step-up MFA proof bound to MFA_RECOVERY_REFERENCE',
+  })
+  @ApiOperation({
+    operationId: 'issueStaffKycRecoveryReference',
+    summary:
+      'Issue a single-use KYC reference for STAFF_KYC_VERIFICATION MFA recovery after staff re-verify a customer (requires step-up MFA)',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Single-use 15-minute reference issued and audit entry recorded',
+    standardSchema: staffKycReferenceResponseSchema,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Session missing, expired, or revoked',
+    standardSchema: problemDetailsSchema,
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'CSRF, role authorization, step-up MFA, or self-issuance (ERR_FORBIDDEN_RESOURCE) failed',
+    standardSchema: problemDetailsSchema,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Target user not found',
+    standardSchema: problemDetailsSchema,
+  })
+  @ApiResponse({
+    status: 422,
+    description: 'Request validation failed',
+    standardSchema: problemDetailsSchema,
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Rate limit exceeded',
+    standardSchema: problemDetailsSchema,
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal server error',
+    standardSchema: problemDetailsSchema,
+  })
+  async issueStaffKycRecoveryReference(
+    @CurrentUser() actor: AuthenticatedPrincipalContext,
+    @Body({ schema: staffKycReferenceRequestSchema }) body: StaffKycReferenceRequest,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StaffKycReferenceResponse> {
+    res.setHeader('Cache-Control', 'no-store')
+    return this.recoveryService.issueStaffKycRecoveryReference(actor, {
+      userId: body.userId,
+      reasonCode: body.reasonCode,
+      complianceNote: body.complianceNote,
+      stepUpToken,
       requestId: this.#resolveRequestId(),
     })
   }
