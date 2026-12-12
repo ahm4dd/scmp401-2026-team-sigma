@@ -191,8 +191,13 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
   let sessionHighRisk: AuthSession
   let sessionCriticalRisk: AuthSession
   let sessionStaff: AuthSession
+  let previousRateLimitAuthMax: string | undefined
 
   beforeAll(async () => {
+    previousRateLimitAuthMax = process.env['RATE_LIMIT_AUTH_MAX']
+    // beforeAll logs in 6 distinct personas sequentially from loopback, so raise the test ceiling
+    // above the 5 req/min production auth throttle for this suite.
+    process.env['RATE_LIMIT_AUTH_MAX'] = '200'
     process.env['JWT_SECRET'] ??= 'test-secret-key-min-32-characters-long'
     process.env['COOKIE_SECRET'] ??= 'test-cookie-secret-min-32-characters-long'
     process.env['MFA_ENCRYPTION_KEY'] ??= 'dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM='
@@ -302,6 +307,11 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
     }
     if (seedClient) {
       await seedClient.end()
+    }
+    if (previousRateLimitAuthMax === undefined) {
+      delete process.env['RATE_LIMIT_AUTH_MAX']
+    } else {
+      process.env['RATE_LIMIT_AUTH_MAX'] = previousRateLimitAuthMax
     }
   })
 

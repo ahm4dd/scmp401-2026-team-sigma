@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { ProblemException } from '@/app/errors/problem-exception.js'
-import { extractIdempotencyContext } from '@/app/http/idempotency-header.helper.js'
+import {
+  extractIdempotencyContext,
+  IDEMPOTENCY_CLS_KEY,
+} from '@/app/http/idempotency-header.helper.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { Request } from 'express'
@@ -41,6 +44,30 @@ describe('shared http idempotency-header.helper', () => {
     const ctx = extractIdempotencyContext(req, 'user-1', undefined)
     expect(ctx.path).toBe('/')
     expect(ctx.requestHash).toHaveLength(64)
+  })
+
+  it('reuses pre-computed CLS idempotency context when userId matches', () => {
+    const req = {
+      headers: {},
+      method: 'POST',
+      path: '/api/v1/transfers',
+    } as unknown as Request
+    const clsContext = {
+      userId: 'user-1',
+      idempotencyKey: KEY_1,
+      method: 'POST',
+      path: '/api/v1/transfers',
+      requestHash: 'f'.repeat(64),
+    }
+
+    const cls = {
+      get: (key: string) => (key === IDEMPOTENCY_CLS_KEY ? clsContext : undefined),
+    }
+
+    expect(extractIdempotencyContext(req, 'user-1', { a: 1 }, cls as never)).toEqual(clsContext)
+    expect(() => extractIdempotencyContext(req, 'other-user', { a: 1 }, cls as never)).toThrowError(
+      ProblemException,
+    )
   })
 
   it.each([undefined, 'not-a-uuid', '11111111-1111-1111-8111-111111111111', ['arr']])(

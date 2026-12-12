@@ -74,6 +74,19 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
     }
   }
 
+  async deleteExpiredRecords(now: Date): Promise<number> {
+    const db = this.#executor()
+    try {
+      const deleted = await db
+        .delete(idempotencyKeys)
+        .where(lte(idempotencyKeys.expiresAt, now))
+        .returning({ id: idempotencyKeys.idempotencyRecordId })
+      return deleted.length
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
   async saveRecord(tx: TransactionContext, input: SaveIdempotencyRecordInput): Promise<void> {
     const db = this.#executor(tx)
     try {
@@ -121,6 +134,7 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
         requestHash: row.requestHash,
         responseStatus: row.responseStatus,
         responseBody: row.responseBody,
+        expiresAt: row.expiresAt,
       }
     } catch (error) {
       throw toPersistenceError(error)

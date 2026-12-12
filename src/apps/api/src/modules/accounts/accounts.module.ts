@@ -8,6 +8,7 @@ import { IDEMPOTENCY_STORE_PORT_TOKEN } from '@/modules/accounts/application/por
 import { LEDGER_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/ledger.repository.port.js'
 import { AccountLedgerAdapter } from '@/modules/accounts/application/services/account-ledger.adapter.js'
 import { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
+import { IdempotencyCleanupService } from '@/modules/accounts/application/services/idempotency-cleanup.service.js'
 import { AuthUserKycStatusAdapter } from '@/modules/accounts/infrastructure/adapters/auth-user-kyc-status.adapter.js'
 import { DrizzleAccountsUnitOfWork } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
 import { DrizzleAccountRepository } from '@/modules/accounts/infrastructure/repositories/drizzle-account.repository.js'
@@ -20,10 +21,12 @@ import {
   ID_GENERATOR_PORT_TOKEN,
   uuidIdGenerator,
 } from '@/shared-kernel/application/ports/id-generator.port.js'
+import { IDEMPOTENCY_LOOKUP_PORT_TOKEN } from '@/shared-kernel/application/ports/idempotency-lookup.port.js'
 
 /**
  * Global bounded-context module for Accounts & Ledger (ADR 0003, Rule 01).
- * Exports ACCOUNT_LEDGER_PORT_TOKEN for transfers/ (#35) and payments/ + admin/ (#36).
+ * Exports ACCOUNT_LEDGER_PORT_TOKEN for transfers/ (#35) and payments/ + admin/ (#36),
+ * plus read-only IDEMPOTENCY_LOOKUP_PORT_TOKEN for the global IdempotencyInterceptor (#37).
  */
 @Global()
 @Module({
@@ -35,10 +38,12 @@ import {
     { provide: ACCOUNT_REPOSITORY_PORT_TOKEN, useClass: DrizzleAccountRepository },
     { provide: LEDGER_REPOSITORY_PORT_TOKEN, useClass: DrizzleLedgerRepository },
     { provide: IDEMPOTENCY_STORE_PORT_TOKEN, useClass: DrizzleIdempotencyStoreRepository },
+    { provide: IDEMPOTENCY_LOOKUP_PORT_TOKEN, useExisting: IDEMPOTENCY_STORE_PORT_TOKEN },
     { provide: ACCOUNT_KYC_STATUS_PORT_TOKEN, useClass: AuthUserKycStatusAdapter },
     { provide: ACCOUNT_LEDGER_PORT_TOKEN, useClass: AccountLedgerAdapter },
     AccountsService,
+    IdempotencyCleanupService,
   ],
-  exports: [ACCOUNT_LEDGER_PORT_TOKEN],
+  exports: [ACCOUNT_LEDGER_PORT_TOKEN, IDEMPOTENCY_LOOKUP_PORT_TOKEN],
 })
 export class AccountsModule {}

@@ -197,6 +197,10 @@ export const envSchema = z
     MFA_ENCRYPTION_KEY: optionalNonEmptyString,
     BACKUP_CODE_PEPPER: optionalNonEmptyString,
     AUTH_COOKIE_SECURE: envBooleanDefaultTrue,
+    RATE_LIMIT_TTL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
+    RATE_LIMIT_DEFAULT_MAX: z.coerce.number().int().min(1).max(10_000).default(100),
+    RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(10_000).default(5),
+    RATE_LIMIT_KEY_PREFIX: optionalNonEmptyString,
   })
   .superRefine((env, ctx) => {
     const isProduction = env.NODE_ENV === 'production'
@@ -255,6 +259,27 @@ export const envSchema = z
           code: 'custom',
           path: ['AUTH_COOKIE_SECURE'],
           message: 'AUTH_COOKIE_SECURE must be true when NODE_ENV is production.',
+        })
+      }
+      if (env.RATE_LIMIT_TTL_MS < 60_000) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RATE_LIMIT_TTL_MS'],
+          message: 'RATE_LIMIT_TTL_MS must be at least 60000 ms in production.',
+        })
+      }
+      if (env.RATE_LIMIT_DEFAULT_MAX > 100) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RATE_LIMIT_DEFAULT_MAX'],
+          message: 'RATE_LIMIT_DEFAULT_MAX must not exceed 100 req/window in production.',
+        })
+      }
+      if (env.RATE_LIMIT_AUTH_MAX > 5) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RATE_LIMIT_AUTH_MAX'],
+          message: 'RATE_LIMIT_AUTH_MAX must not exceed 5 req/window in production.',
         })
       }
     }

@@ -22,6 +22,17 @@ describe('security config CORS and Helmet CSP hardening (M8)', () => {
 
     expect(options.origin).toEqual(['https://bank.sigma.local', 'https://admin.bank.sigma.local'])
     expect(options.credentials).toBe(true)
+    expect(options.exposedHeaders).toEqual(
+      expect.arrayContaining([
+        'ETag',
+        'Idempotent-Replayed',
+        'Retry-After',
+        'X-RateLimit-Limit',
+        'X-RateLimit-Remaining',
+        'X-RateLimit-Reset',
+        'X-Request-Id',
+      ]),
+    )
     expect(() => createCorsOptions('*')).toThrowError(/Wildcard CORS origins/u)
   })
 })

@@ -69,7 +69,7 @@ export class TransfersController {
   ): Promise<TransferResponse> {
     const actor = extractAuthenticatedActor(req)
     const requestId = extractRequestId(req, this.cls)
-    const idempotency = extractIdempotencyContext(req, actor.userId, body)
+    const idempotency = extractIdempotencyContext(req, actor.userId, body, this.cls)
     const rawStepUp = req.headers['x-step-up-token']
     const stepUpToken = typeof rawStepUp === 'string' ? rawStepUp : undefined
 

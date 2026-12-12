@@ -40,6 +40,7 @@ describe('drizzle idempotency store repository', () => {
 
   it('findActiveRecordOutsideTx and findActiveRecord return found/not-found and map errors', async () => {
     const now = new Date('2026-12-01T12:00:00.000Z')
+    const expiresAt = new Date('2026-12-02T12:00:00.000Z')
     const limitMock = vi
       .fn()
       .mockResolvedValueOnce([
@@ -47,6 +48,7 @@ describe('drizzle idempotency store repository', () => {
           requestHash: 'hash-1',
           responseStatus: 201,
           responseBody: { accountId: 'acc-1' },
+          expiresAt,
         },
       ])
       .mockResolvedValueOnce([])
@@ -66,6 +68,7 @@ describe('drizzle idempotency store repository', () => {
       requestHash: 'hash-1',
       responseStatus: 201,
       responseBody: { accountId: 'acc-1' },
+      expiresAt,
     })
     await expect(repo.findActiveRecordOutsideTx(SCOPE, now)).resolves.toEqual({ found: false })
     await expect(repo.findActiveRecordOutsideTx(SCOPE, now)).rejects.toMatchObject({
@@ -129,6 +132,25 @@ describe('drizzle idempotency store repository', () => {
           expiresAt: expires,
         }),
       ).rejects.toMatchObject({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT })
+    })
+  })
+
+  it('deleteExpiredRecords deletes all expired rows and maps DB errors', async () => {
+    const now = new Date('2026-12-01T12:00:00.000Z')
+    const returning = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'r1' }, { id: 'r2' }])
+      .mockRejectedValueOnce(new Error('db fail'))
+    const db = {
+      delete: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning }),
+      }),
+    } as unknown as DrizzleExecutor
+
+    const repo = new DrizzleIdempotencyStoreRepository(db)
+    await expect(repo.deleteExpiredRecords(now)).resolves.toBe(2)
+    await expect(repo.deleteExpiredRecords(now)).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
     })
   })
 })
