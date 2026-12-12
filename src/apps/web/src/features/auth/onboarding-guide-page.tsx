@@ -9,7 +9,7 @@ import {
   SigmaLogo,
   UserIcon,
 } from '@workspace/ui'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { APP_PATHS } from '@/config/app-paths.js'
@@ -18,19 +18,35 @@ import { AuthShell } from './auth-shell.js'
 
 const SAMPLE_SETUP_KEY = 'JBSWY3DPEHPK3PXP'
 
-const SAMPLE_BACKUP_CODES = ['ALICE2026A', 'SIGMA84K2P', 'M9Q4T7V2N8', 'R5W3X1C6B9'] as const
+const SAMPLE_BACKUP_CODES = ['A7K9M2P4Q8', 'SIGMA84K2P', 'M9Q4T7V2N8', 'R5W3X1C6B9'] as const
 
 export function OnboardingGuidePage() {
   const [step, setStep] = useState<1 | 2>(1)
   const [previewDigits, setPreviewDigits] = useState<string[]>(['', '', '', '', '', ''])
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    },
+    [],
+  )
 
   const handleCopyKey = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(SAMPLE_SETUP_KEY).catch(() => {})
     }
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false)
+      copyTimerRef.current = null
+    }, 1800)
   }
 
   return (
@@ -162,10 +178,7 @@ export function OnboardingGuidePage() {
       ) : (
         <section className="flex flex-col gap-gutter-md">
           <div className="flex flex-col items-center gap-gutter-md rounded-md border border-outline bg-surface-recessed p-gutter-md sm:flex-row">
-            <div
-              className="flex h-28 w-28 shrink-0 items-center justify-center rounded-md border border-outline bg-surface-card p-2.5"
-              aria-label="Illustrative TOTP QR Code reference"
-            >
+            <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-md border border-outline bg-surface-card p-2.5">
               <svg
                 viewBox="0 0 21 21"
                 className="h-full w-full"
@@ -214,7 +227,7 @@ export function OnboardingGuidePage() {
                 <button
                   type="button"
                   onClick={handleCopyKey}
-                  className={`inline-flex min-h-[32px] min-w-[96px] cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-outline px-3 py-1 font-label text-label-sm transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`inline-flex min-h-[32px] min-w-[96px] cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-input-border px-3 py-1 font-label text-label-sm transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     copied
                       ? 'bg-primary-tint text-primary'
                       : 'bg-surface-card text-on-surface hover:bg-primary-tint hover:text-primary'
@@ -223,6 +236,9 @@ export function OnboardingGuidePage() {
                   {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                   <span>{copied ? 'Copied' : 'Copy key'}</span>
                 </button>
+                <span role="status" aria-live="polite" className="sr-only">
+                  {copied ? 'Example setup key copied to clipboard' : ''}
+                </span>
               </div>
             </div>
           </div>

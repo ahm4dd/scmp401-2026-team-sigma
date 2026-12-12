@@ -6,6 +6,7 @@ import { Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { APP_PATHS } from '@/config/app-paths.js'
+import { clearMfaChallenge, useMfaChallenge } from '@/lib/mfa-challenge-store.js'
 import {
   SEEDED_USERS,
   createAuthSessionResponse,
@@ -21,12 +22,13 @@ import type { components } from '@workspace/api-types'
 
 function MfaDestinationProbe() {
   const location = useLocation()
-  const state = location.state as { challengeToken?: string; emailHint?: string } | null
+  const challenge = useMfaChallenge()
   return (
     <main>
       <h1>MFA Challenge Screen</h1>
-      <p>{state?.challengeToken ?? 'missing-token'}</p>
-      <p>{state?.emailHint ?? 'missing-email'}</p>
+      <p>{challenge?.challengeToken ?? 'missing-token'}</p>
+      <p>{challenge?.emailHint ?? 'missing-email'}</p>
+      <p>{location.state === null ? 'router-state-empty' : 'router-state-leaked'}</p>
     </main>
   )
 }
@@ -45,7 +47,7 @@ function renderLoginRoutes() {
         }
       />
       <Route
-        path={APP_PATHS.adminRiskReport}
+        path={APP_PATHS.adminReportsRisk}
         element={
           <main>
             <h1>Admin Risk Console</h1>
@@ -67,6 +69,7 @@ function renderLoginRoutes() {
 
 describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
   beforeEach(() => {
+    clearMfaChallenge()
     localStorage.clear()
     sessionStorage.clear()
   })
@@ -114,7 +117,7 @@ describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
     expect(sessionStorage).toHaveLength(0)
   })
 
-  it('completes 2-step login by passing challengeToken via in-memory router state without browser storage', async () => {
+  it('completes 2-step login via memory-only MFA store without router history.state or browser storage', async () => {
     const user = userEvent.setup()
 
     server.use(
@@ -137,11 +140,12 @@ describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
     expect(await screen.findByRole('heading', { name: 'MFA Challenge Screen' })).toBeInTheDocument()
     expect(screen.getByText('mfa_chg_test_token_123')).toBeInTheDocument()
     expect(screen.getByText('alice@sigma.local')).toBeInTheDocument()
+    expect(screen.getByText('router-state-empty')).toBeInTheDocument()
     expect(localStorage).toHaveLength(0)
     expect(sessionStorage).toHaveLength(0)
   })
 
-  it('renders RFC 9457 error banners for 401 invalid credentials, 403 frozen, and 403 CSRF invalid', async () => {
+  it('renders RFC 9457 error banners for 401, 403 frozen, 403 CSRF, and maps 422 field pointers', async () => {
     const user = userEvent.setup()
 
     const cases = [
@@ -201,11 +205,37 @@ describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
       })
     }
 
+    // Verify 422 JSON Pointer field mapping and focus
+    server.use(
+      http.post('*/api/v1/auth/login', () =>
+        HttpResponse.json<components['schemas']['ProblemDetails']>(
+          createProblemDetails({
+            status: 422,
+            title: 'Unprocessable Entity',
+            errorCode: 'ERR_VALIDATION_FAILED',
+            detail: 'Request validation failed.',
+            instance: '/api/v1/auth/login',
+            requestId: 'req_login_422',
+            errors: [{ pointer: '/password', detail: 'Password rejected by policy.' }],
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: /^continue$/iu }))
+    const passwordInput = screen.getByLabelText(/^password$/iu)
+    await waitFor(() => {
+      expect(passwordInput).toHaveAttribute('aria-invalid', 'true')
+      expect(passwordInput).toHaveFocus()
+    })
+    expect(screen.getByText('ERR_VALIDATION_FAILED · req_login_422')).toBeInTheDocument()
+
     const errorStateAxe = await axe.run(container)
     expect(errorStateAxe).toHaveNoViolations()
   })
 
-  it('renders live Retry-After countdown banners for 423 lockout and 429 rate limit', async () => {
+  it('renders live Retry-After countdown banners and disables submit during 423 lockout and 429 rate limit', async () => {
     const user = userEvent.setup()
 
     const { container } = renderLoginRoutes()
@@ -238,9 +268,14 @@ describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
     const lockedAlert = await screen.findByRole('alert')
     expect(lockedAlert).toHaveTextContent('ERR_ACCOUNT_LOCKED · req_login_423')
     expect(lockedAlert).toHaveTextContent('15:00')
+    expect(screen.getByRole('button', { name: /^continue$/iu })).toBeDisabled()
     expect(
       screen.getByRole('link', { name: /view lockout recovery options/iu }),
     ).toBeInTheDocument()
+
+    // Dismissing the banner re-enables submission so the next scenario can be exercised
+    await user.click(screen.getByRole('button', { name: /dismiss error notice/iu }))
+    expect(screen.getByRole('button', { name: /^continue$/iu })).toBeEnabled()
 
     server.use(
       http.post('*/api/v1/auth/login', () =>
@@ -269,6 +304,7 @@ describe('login page (UR-1, SR-1.1, SR-1.2)', () => {
     await waitFor(() => {
       expect(rateAlert).toHaveTextContent('ERR_RATE_LIMITED · req_login_429')
       expect(rateAlert).toHaveTextContent('00:45')
+      expect(screen.getByRole('button', { name: /^continue$/iu })).toBeDisabled()
     })
 
     const results = await axe.run(container)

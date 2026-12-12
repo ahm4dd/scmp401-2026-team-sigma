@@ -24,7 +24,7 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary:
     'bg-primary text-on-primary hover:bg-primary-hover focus-visible:ring-primary disabled:opacity-70',
   secondary:
-    'bg-surface-card text-on-surface border border-outline hover:bg-surface-recessed focus-visible:ring-primary disabled:opacity-60',
+    'bg-surface-card text-on-surface border border-input-border hover:bg-surface-recessed focus-visible:ring-primary disabled:opacity-60',
   ghost:
     'bg-transparent text-on-surface-muted hover:text-on-surface hover:bg-surface-recessed focus-visible:ring-primary disabled:opacity-60',
   danger: 'bg-error text-on-primary hover:bg-error/90 focus-visible:ring-error disabled:opacity-70',

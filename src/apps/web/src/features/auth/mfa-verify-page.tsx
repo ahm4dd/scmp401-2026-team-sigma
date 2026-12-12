@@ -3,43 +3,18 @@ import { verifyMfaRequestSchema } from '@workspace/contracts/auth'
 import { AlertBanner, Badge, Button, Label, OtpInputGrid, SigmaLogo } from '@workspace/ui'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { APP_PATHS } from '@/config/app-paths.js'
 import { getDefaultHomePathForRole } from '@/hooks/use-auth-session.js'
+import { clearMfaChallenge, useMfaChallenge } from '@/lib/mfa-challenge-store.js'
 
 import { AuthShell } from './auth-shell.js'
 import { useVerifyMfaMutation } from './hooks/use-auth-mutations.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { VerifyMfaRequest } from '@workspace/contracts/auth'
-
-interface MfaVerifyLocationState {
-  readonly challengeToken: string
-  readonly challengeExpiresAt: string
-  readonly emailHint?: string
-}
-
-function parseLocationState(state: unknown): MfaVerifyLocationState | null {
-  if (typeof state !== 'object' || state === null) {
-    return null
-  }
-  const candidate = state as Record<string, unknown>
-  if (
-    typeof candidate.challengeToken !== 'string' ||
-    candidate.challengeToken.length === 0 ||
-    typeof candidate.challengeExpiresAt !== 'string' ||
-    candidate.challengeExpiresAt.length === 0
-  ) {
-    return null
-  }
-  return {
-    challengeToken: candidate.challengeToken,
-    challengeExpiresAt: candidate.challengeExpiresAt,
-    emailHint: typeof candidate.emailHint === 'string' ? candidate.emailHint : undefined,
-  }
-}
 
 function computeSecondsRemaining(expiresAtIso: string): number {
   const expiresMs = Date.parse(expiresAtIso)
@@ -57,18 +32,18 @@ function formatTimer(totalSeconds: number): string {
 }
 
 export function MfaVerifyPage() {
-  const location = useLocation()
   const navigate = useNavigate()
   const verifyMfaMutation = useVerifyMfaMutation()
-
-  const challengeState = parseLocationState(location.state)
+  const challengeState = useMfaChallenge()
+  const challengeExpiresAt = challengeState?.challengeExpiresAt
 
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', ''])
   const [shakeTrigger, setShakeTrigger] = useState(0)
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    challengeState ? computeSecondsRemaining(challengeState.challengeExpiresAt) : 0,
+  const [rawSecondsLeft, setRawSecondsLeft] = useState(() =>
+    challengeExpiresAt ? computeSecondsRemaining(challengeExpiresAt) : 0,
   )
+  const secondsLeft = challengeExpiresAt ? rawSecondsLeft : 0
 
   const {
     handleSubmit,
@@ -83,17 +58,25 @@ export function MfaVerifyPage() {
   })
 
   useEffect(() => {
-    if (!challengeState) {
+    setValue('challengeToken', challengeState?.challengeToken ?? '', { shouldValidate: false })
+  }, [challengeState?.challengeToken, setValue])
+
+  useEffect(() => {
+    if (!challengeExpiresAt) {
       return
     }
-    const expiresAt = challengeState.challengeExpiresAt
     const intervalId = window.setInterval(() => {
-      setSecondsLeft(computeSecondsRemaining(expiresAt))
+      const remaining = computeSecondsRemaining(challengeExpiresAt)
+      setRawSecondsLeft(remaining)
+      if (remaining === 0) {
+        clearMfaChallenge()
+        window.clearInterval(intervalId)
+      }
     }, 1000)
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [challengeState])
+  }, [challengeExpiresAt])
 
   if (!challengeState) {
     return (
@@ -105,8 +88,8 @@ export function MfaVerifyPage() {
               Verification challenge expired
             </h1>
             <p className="text-body-md text-on-surface-muted">
-              Your multi-factor challenge token is kept only in memory for security and is cleared
-              when this page is opened directly or reloaded.
+              Your multi-factor challenge token is kept strictly in JavaScript memory and is cleared
+              when this page is opened directly, reloaded, or expired.
             </p>
           </div>
         </header>
@@ -131,6 +114,7 @@ export function MfaVerifyPage() {
       setApiProblem(null)
       try {
         const result = await verifyMfaMutation.mutateAsync(values)
+        clearMfaChallenge()
         await navigate(getDefaultHomePathForRole(result.user.role), { replace: true })
       } catch (error) {
         const problem = error as ApiProblem
@@ -147,6 +131,7 @@ export function MfaVerifyPage() {
     apiProblem?.status === 423 ? (
       <Link
         to={APP_PATHS.locked}
+        onClick={() => clearMfaChallenge()}
         state={{
           retryAfterSeconds: apiProblem.retryAfterSeconds,
           requestId: apiProblem.requestId,
@@ -203,17 +188,19 @@ export function MfaVerifyPage() {
               }
             }}
             idPrefix="mfa-otp"
+            ariaInvalid={Boolean(errors.totpCode)}
+            ariaDescribedBy={errors.totpCode ? 'mfa-otp-error' : undefined}
             shakeTrigger={shakeTrigger}
             disabled={verifyMfaMutation.isPending}
           />
           {errors.totpCode?.message ? (
-            <p role="alert" className="text-body-sm text-error">
+            <p id="mfa-otp-error" role="alert" className="text-body-sm text-error">
               {errors.totpCode.message}
             </p>
           ) : null}
 
           <div className="flex items-center justify-between pt-0.5">
-            <span className="text-body-sm text-on-surface-muted">
+            <span aria-live="off" className="text-body-sm text-on-surface-muted">
               {secondsLeft > 0 ? (
                 <>
                   Challenge expires in{' '}
@@ -227,6 +214,7 @@ export function MfaVerifyPage() {
             </span>
             <Link
               to={APP_PATHS.login}
+              onClick={() => clearMfaChallenge()}
               className="rounded-sm text-body-sm text-on-surface-muted transition-colors hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Back to sign in
@@ -250,6 +238,7 @@ export function MfaVerifyPage() {
       <footer className="flex items-center justify-center border-t border-outline pt-3">
         <Link
           to={APP_PATHS.recoverMfa}
+          onClick={() => clearMfaChallenge()}
           className="rounded-sm font-body text-body-sm text-on-surface-muted transition-colors duration-tactile ease-tactile hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           Lost your authenticator?{' '}

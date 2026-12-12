@@ -7,10 +7,11 @@ import {
   CopyIcon,
   Input,
   Label,
+  QrCode,
   SigmaLogo,
   SlidingTabs,
 } from '@workspace/ui'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 
@@ -34,21 +35,51 @@ const MFA_RECOVERY_FIELD_POINTERS: Record<string, keyof MfaRecoveryRequest> = {
   '/staffVerificationReference': 'staffVerificationReference',
 }
 
+function extractManualSecret(provisioningUri: string): string | null {
+  try {
+    const parsed = new URL(provisioningUri)
+    const secret = parsed.searchParams.get('secret')?.trim()
+    return secret && secret.length > 0 ? secret : null
+  } catch {
+    return null
+  }
+}
+
+function formatBase32Groups(secret: string): string {
+  return secret.replaceAll(/(.{4})(?=.)/gu, '$1 ')
+}
+
+function formatUtcTimestamp(isoTimestamp: string): string {
+  const parsed = new Date(isoTimestamp)
+  if (Number.isNaN(parsed.getTime())) {
+    return isoTimestamp
+  }
+  const formatted = new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(parsed)
+  return `${formatted} UTC`
+}
+
 export function MfaRecoveryPage() {
   const mfaRecoveryMutation = useMfaRecoveryMutation()
+  const step2HeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const copyTimerRef = useRef<number | null>(null)
 
   const [recoveryMethod, setRecoveryMethod] = useState<MfaRecoveryMethod>('BACKUP_CODE')
   const [backupCodeValue, setBackupCodeValue] = useState('')
   const [staffRefValue, setStaffRefValue] = useState('')
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
   const [result, setResult] = useState<MfaRecoveryResponse | null>(null)
-  const [copiedUri, setCopiedUri] = useState(false)
+  const [copiedSecret, setCopiedSecret] = useState(false)
 
   const {
     register,
     handleSubmit,
     setValue,
     setError,
+    setFocus,
     clearErrors,
     formState: { errors },
   } = useForm<MfaRecoveryRequest>({
@@ -60,6 +91,23 @@ export function MfaRecoveryPage() {
       staffVerificationReference: undefined,
     },
   })
+
+  // ADR 0014 & annotations.md §4.1: focus Step 2 heading when provisioning result mounts; clear secret on unmount.
+  useEffect(() => {
+    if (result) {
+      step2HeadingRef.current?.focus()
+    }
+  }, [result])
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      setResult(null)
+    },
+    [],
+  )
 
   const handleMethodChange = (nextMethod: MfaRecoveryMethod) => {
     setRecoveryMethod(nextMethod)
@@ -75,12 +123,18 @@ export function MfaRecoveryPage() {
     clearErrors(['backupCode', 'staffVerificationReference', 'recoveryMethod'])
   }
 
-  const handleCopyUri = (uri: string) => {
+  const handleCopyText = (text: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(uri).catch(() => {})
+      void navigator.clipboard.writeText(text).catch(() => {})
     }
-    setCopiedUri(true)
-    window.setTimeout(() => setCopiedUri(false), 1800)
+    setCopiedSecret(true)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedSecret(false)
+      copyTimerRef.current = null
+    }, 1800)
   }
 
   const onSubmit = handleSubmit(async (values) => {
@@ -106,23 +160,31 @@ export function MfaRecoveryPage() {
       const problem = error as ApiProblem
       setApiProblem(problem)
       if (problem.errors) {
+        let firstInvalidField: keyof MfaRecoveryRequest | undefined
         for (const issue of problem.errors) {
           const fieldName = MFA_RECOVERY_FIELD_POINTERS[issue.pointer]
           if (fieldName) {
             setError(fieldName, { type: 'server', message: issue.detail })
+            firstInvalidField ??= fieldName
           }
+        }
+        if (firstInvalidField) {
+          setFocus(firstInvalidField)
         }
       }
     }
   })
 
+  const manualSecret = result ? extractManualSecret(result.totpProvisioningUri) : null
+
   return (
-    <AuthShell maxWidth="440px">
+    <AuthShell maxWidth="480px">
       <header className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <SigmaLogo />
           <Link
             to={APP_PATHS.login}
+            onClick={() => setResult(null)}
             className="rounded-sm font-label text-label-sm text-on-surface-muted transition-colors duration-tactile ease-tactile hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Back to sign in
@@ -146,7 +208,16 @@ export function MfaRecoveryPage() {
       <ProblemDetailsBanner problem={apiProblem} onDismiss={() => setApiProblem(null)} />
 
       {result ? (
-        <section className="flex flex-col gap-4">
+        <section className="flex flex-col gap-4" aria-labelledby="mfa-recovery-complete-heading">
+          <h2
+            id="mfa-recovery-complete-heading"
+            ref={step2HeadingRef}
+            tabIndex={-1}
+            className="font-headline text-headline-md text-on-surface focus:outline-none"
+          >
+            Scan your new authenticator factor
+          </h2>
+
           <AlertBanner variant="positive" title="MFA Recovery Complete">
             <div className="flex flex-col gap-1.5">
               <p>
@@ -156,41 +227,55 @@ export function MfaRecoveryPage() {
                 </span>{' '}
                 applies until{' '}
                 <span className="font-mono font-mono-tabular font-medium">
-                  {result.recoveryCooldownUntil}
+                  {formatUtcTimestamp(result.recoveryCooldownUntil)}
                 </span>
                 .
               </p>
             </div>
           </AlertBanner>
 
-          <div className="flex flex-col gap-2 rounded-md border border-outline bg-surface-recessed p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-label-sm text-on-surface">
-                One-time authenticator provisioning URI
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopyUri(result.totpProvisioningUri)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-outline bg-surface-card px-2.5 py-1 font-label text-label-sm text-on-surface transition-colors hover:bg-primary-tint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {copiedUri ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                <span>{copiedUri ? 'Copied' : 'Copy URI'}</span>
-              </button>
+          <div className="flex flex-col items-center gap-4 rounded-md border border-outline bg-surface-recessed p-4 sm:flex-row sm:items-start">
+            <div className="h-36 w-36 shrink-0 rounded-md border border-outline bg-surface-card p-2">
+              <QrCode value={result.totpProvisioningUri} label="New authenticator TOTP QR code" />
             </div>
-            <code className="break-all rounded-sm border border-outline bg-surface-card p-2 font-mono font-mono-tabular text-mono-sm text-on-surface">
-              {result.totpProvisioningUri}
-            </code>
-            <p className="text-body-sm text-on-surface-muted">
-              Add this factor to your authenticator app now. For your security, it is shown once and
-              never stored in your browser.
-            </p>
+
+            <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5">
+              <div className="flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface">
+                  Manual entry setup key (Base32)
+                </span>
+                <code className="break-all rounded-sm border border-outline bg-surface-card p-2 font-mono font-mono-tabular text-mono-sm text-on-surface select-all">
+                  {manualSecret ? formatBase32Groups(manualSecret) : result.totpProvisioningUri}
+                </code>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(manualSecret ?? result.totpProvisioningUri)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-input-border bg-surface-card px-3 py-1.5 font-label text-label-sm text-on-surface transition-colors hover:bg-primary-tint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {copiedSecret ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                  <span>{copiedSecret ? 'Copied' : 'Copy setup key'}</span>
+                </button>
+                <span role="status" aria-live="polite" className="sr-only">
+                  {copiedSecret ? 'Setup key copied to clipboard' : ''}
+                </span>
+              </div>
+
+              <p className="text-body-sm text-on-surface-muted">
+                Scan the QR code or enter the Base32 key in your authenticator app now. For your
+                security, this secret is shown once and dropped as soon as you leave this screen.
+              </p>
+            </div>
           </div>
 
           <Link
             to={APP_PATHS.login}
+            onClick={() => setResult(null)}
             className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-5 font-label text-label-lg text-on-primary transition-colors duration-tactile ease-tactile hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card"
           >
-            Return to Sign In
+            I Have Added It — Return to Sign In
           </Link>
         </section>
       ) : (
@@ -215,10 +300,11 @@ export function MfaRecoveryPage() {
               inputMode="email"
               placeholder="name@sigma.local"
               aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? 'mfa-recovery-email-error' : undefined}
               {...register('email')}
             />
             {errors.email?.message ? (
-              <p role="alert" className="text-body-sm text-error">
+              <p id="mfa-recovery-email-error" role="alert" className="text-body-sm text-error">
                 {errors.email.message}
               </p>
             ) : null}
@@ -233,9 +319,14 @@ export function MfaRecoveryPage() {
                 tabular
                 maxLength={10}
                 value={backupCodeValue}
-                placeholder="ALICE2026A"
+                placeholder="A7K9M2P4Q8"
                 className="uppercase tracking-widest"
                 aria-invalid={Boolean(errors.backupCode || errors.recoveryMethod)}
+                aria-describedby={
+                  errors.backupCode || errors.recoveryMethod
+                    ? 'mfa-recovery-backup-error'
+                    : undefined
+                }
                 onChange={(event) => {
                   const clean = event.target.value
                     .toUpperCase()
@@ -248,7 +339,7 @@ export function MfaRecoveryPage() {
                 }}
               />
               {errors.backupCode?.message || errors.recoveryMethod?.message ? (
-                <p role="alert" className="text-body-sm text-error">
+                <p id="mfa-recovery-backup-error" role="alert" className="text-body-sm text-error">
                   {errors.backupCode?.message ?? errors.recoveryMethod?.message}
                 </p>
               ) : null}
@@ -263,6 +354,11 @@ export function MfaRecoveryPage() {
                 value={staffRefValue}
                 placeholder="KYC-CLR-0123456789ABCDEF0123456789ABCDEF"
                 aria-invalid={Boolean(errors.staffVerificationReference || errors.recoveryMethod)}
+                aria-describedby={
+                  errors.staffVerificationReference || errors.recoveryMethod
+                    ? 'mfa-recovery-kyc-error'
+                    : undefined
+                }
                 onChange={(event) => {
                   const raw = event.target.value
                   setStaffRefValue(raw)
@@ -273,7 +369,7 @@ export function MfaRecoveryPage() {
                 }}
               />
               {errors.staffVerificationReference?.message || errors.recoveryMethod?.message ? (
-                <p role="alert" className="text-body-sm text-error">
+                <p id="mfa-recovery-kyc-error" role="alert" className="text-body-sm text-error">
                   {errors.staffVerificationReference?.message ?? errors.recoveryMethod?.message}
                 </p>
               ) : null}

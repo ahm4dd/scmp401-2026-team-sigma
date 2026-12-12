@@ -12,7 +12,7 @@ export interface RoleGateProps {
 }
 
 export function RoleGate({ allowed, role, fallback = null, children }: RoleGateProps) {
-  const { data } = useCurrentUser()
+  const { data } = useCurrentUser({ enabled: role === undefined })
   const activeRole = role ?? data?.user.role
 
   if (!hasAllowedRole(activeRole, allowed)) {

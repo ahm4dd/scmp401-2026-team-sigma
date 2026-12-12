@@ -14,9 +14,9 @@ import {
   SigmaLogo,
   SlidingTabs,
 } from '@workspace/ui'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { APP_PATHS } from '@/config/app-paths.js'
@@ -46,11 +46,26 @@ const CONFIRM_FIELD_POINTERS: Record<string, keyof PasswordRecoveryConfirmReques
   '/backupCode': 'backupCode',
 }
 
+function extractFragmentToken(hash: string): string | null {
+  const trimmed = hash.replace(/^#/u, '').trim()
+  if (!trimmed) {
+    return null
+  }
+  const params = new URLSearchParams(trimmed)
+  const token = params.get('token')?.trim()
+  return token && token.length > 0 ? token : null
+}
+
 export function PasswordRecoveryPage() {
+  const location = useLocation()
   const requestMutation = usePasswordRecoveryRequestMutation()
   const confirmMutation = usePasswordRecoveryConfirmMutation()
 
-  const [step, setStep] = useState<RecoveryStep>('request')
+  const initialFragmentToken = extractFragmentToken(
+    location.hash || (typeof window === 'undefined' ? '' : window.location.hash),
+  )
+
+  const [step, setStep] = useState<RecoveryStep>(() => (initialFragmentToken ? 'set' : 'request'))
   const [requestResult, setRequestResult] = useState<PasswordRecoveryRequestedResponse | null>(null)
   const [completed, setCompleted] = useState(false)
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
@@ -70,12 +85,19 @@ export function PasswordRecoveryPage() {
   const confirmForm = useForm<PasswordRecoveryConfirmRequest>({
     resolver: zodResolver(passwordRecoveryConfirmRequestSchema),
     defaultValues: {
-      resetToken: '',
+      resetToken: initialFragmentToken ?? '',
       newPassword: '',
       totpCode: undefined,
       backupCode: undefined,
     },
   })
+
+  // IA §6: Strip emailed #token=<hex> fragment from address bar/history immediately after reading into memory.
+  useEffect(() => {
+    if (initialFragmentToken && typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+  }, [initialFragmentToken])
 
   const passwordBytes = utf8Encoder.encode(newPasswordInput).length
   const hasLength = newPasswordInput.length >= 12
@@ -84,16 +106,18 @@ export function PasswordRecoveryPage() {
   const hasSymbol = /[^A-Za-z0-9]/u.test(newPasswordInput)
   const withinByteLimit = newPasswordInput.length > 0 && passwordBytes <= MAX_PASSWORD_UTF8_BYTES
 
-  const passwordRules = [
-    { ok: hasLength, label: '12+ characters', full: false },
-    { ok: hasCase, label: 'Mixed case', full: false },
-    { ok: hasNumber, label: 'Number', full: false },
-    { ok: hasSymbol, label: 'Symbol', full: false },
+  const requiredRules = [
+    { ok: hasLength, label: 'At least 12 characters' },
     {
       ok: withinByteLimit,
       label: 'Max 72 UTF-8 bytes & not one of your last 5 passwords',
-      full: true,
     },
+  ] as const
+
+  const recommendedRules = [
+    { ok: hasCase, label: 'Mixed case' },
+    { ok: hasNumber, label: 'Number' },
+    { ok: hasSymbol, label: 'Symbol' },
   ] as const
 
   const handleMethodChange = (nextMethod: SecondaryFactorMethod) => {
@@ -143,25 +167,32 @@ export function PasswordRecoveryPage() {
       } catch (error) {
         const problem = error as ApiProblem
         setApiProblem(problem)
-        if (verifyMethod === 'totp') {
+        if (verifyMethod === 'totp' && problem.errorCode === 'ERR_INVALID_CREDENTIALS') {
           setShakeTrigger((count) => count + 1)
         }
         if (problem.errors) {
+          let firstInvalidField: keyof PasswordRecoveryConfirmRequest | undefined
           for (const issue of problem.errors) {
             const fieldName = CONFIRM_FIELD_POINTERS[issue.pointer]
             if (fieldName) {
               confirmForm.setError(fieldName, { type: 'server', message: issue.detail })
+              firstInvalidField ??= fieldName
             }
+          }
+          if (firstInvalidField) {
+            confirmForm.setFocus(firstInvalidField)
           }
         }
       }
     },
-    () => {
-      if (verifyMethod === 'totp') {
+    (fieldErrors) => {
+      if (verifyMethod === 'totp' && fieldErrors.totpCode) {
         setShakeTrigger((count) => count + 1)
       }
     },
   )
+
+  const newPasswordRegistration = confirmForm.register('newPassword')
 
   return (
     <AuthShell maxWidth="440px">
@@ -253,14 +284,18 @@ export function PasswordRecoveryPage() {
                 inputMode="email"
                 placeholder="name@sigma.local"
                 aria-invalid={Boolean(requestForm.formState.errors.email)}
-                aria-describedby="recovery-email-help"
+                aria-describedby={
+                  requestForm.formState.errors.email
+                    ? 'recovery-email-help recovery-email-error'
+                    : 'recovery-email-help'
+                }
                 {...requestForm.register('email')}
               />
               <span id="recovery-email-help" className="text-body-sm text-on-surface-muted">
                 We will send a 15-minute single-use reset token if an eligible account exists.
               </span>
               {requestForm.formState.errors.email?.message ? (
-                <p role="alert" className="text-body-sm text-error">
+                <p id="recovery-email-error" role="alert" className="text-body-sm text-error">
                   {requestForm.formState.errors.email.message}
                 </p>
               ) : null}
@@ -291,10 +326,13 @@ export function PasswordRecoveryPage() {
               tabular
               placeholder="Paste your 64-character reset token"
               aria-invalid={Boolean(confirmForm.formState.errors.resetToken)}
+              aria-describedby={
+                confirmForm.formState.errors.resetToken ? 'recovery-reset-token-error' : undefined
+              }
               {...confirmForm.register('resetToken')}
             />
             {confirmForm.formState.errors.resetToken?.message ? (
-              <p role="alert" className="text-body-sm text-error">
+              <p id="recovery-reset-token-error" role="alert" className="text-body-sm text-error">
                 {confirmForm.formState.errors.resetToken.message}
               </p>
             ) : null}
@@ -307,8 +345,10 @@ export function PasswordRecoveryPage() {
               type={showNewPassword ? 'text' : 'password'}
               autoComplete="new-password"
               placeholder="Create a strong password"
-              value={newPasswordInput}
               aria-invalid={Boolean(confirmForm.formState.errors.newPassword)}
+              aria-describedby={
+                confirmForm.formState.errors.newPassword ? 'recovery-new-password-error' : undefined
+              }
               endAdornment={
                 <button
                   type="button"
@@ -320,41 +360,62 @@ export function PasswordRecoveryPage() {
                   {showNewPassword ? 'Hide' : 'Show'}
                 </button>
               }
+              {...newPasswordRegistration}
               onChange={(event) => {
-                const value = event.target.value
-                setNewPasswordInput(value)
-                confirmForm.setValue('newPassword', value, { shouldValidate: false })
+                setNewPasswordInput(event.target.value)
+                void newPasswordRegistration.onChange(event)
               }}
             />
             {confirmForm.formState.errors.newPassword?.message ? (
-              <p role="alert" className="text-body-sm text-error">
+              <p id="recovery-new-password-error" role="alert" className="text-body-sm text-error">
                 {confirmForm.formState.errors.newPassword.message}
               </p>
             ) : null}
 
-            <ul
-              className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1 text-body-sm text-on-surface-muted"
-              aria-label="Password requirements"
-            >
-              {passwordRules.map((rule) => (
-                <li
-                  key={rule.label}
-                  className={`flex items-center gap-1.5 ${rule.full ? 'col-span-2' : ''}`}
-                >
-                  {rule.ok ? (
-                    <CheckCircleIcon size={15} className="shrink-0 text-success" />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-on-surface-muted/40"
-                    />
-                  )}
-                  <span className={rule.ok ? 'text-on-surface' : 'text-on-surface-muted'}>
-                    {rule.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-col gap-1.5 pt-1 text-body-sm text-on-surface-muted">
+              <p className="font-label text-label-sm text-on-surface">Required</p>
+              <ul className="flex flex-col gap-1" aria-label="Required password rules">
+                {requiredRules.map((rule) => (
+                  <li key={rule.label} className="flex items-center gap-1.5">
+                    {rule.ok ? (
+                      <CheckCircleIcon size={15} className="shrink-0 text-success" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-input-border"
+                      />
+                    )}
+                    <span className={rule.ok ? 'text-on-surface' : 'text-on-surface-muted'}>
+                      {rule.label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="pt-1 font-label text-label-sm text-on-surface-muted">
+                Recommended (optional)
+              </p>
+              <ul
+                className="grid grid-cols-3 gap-x-2 gap-y-1"
+                aria-label="Recommended password strength hints"
+              >
+                {recommendedRules.map((rule) => (
+                  <li key={rule.label} className="flex items-center gap-1.5">
+                    {rule.ok ? (
+                      <CheckCircleIcon size={15} className="shrink-0 text-success" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-input-border"
+                      />
+                    )}
+                    <span className={rule.ok ? 'text-on-surface' : 'text-on-surface-muted'}>
+                      {rule.label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2 pt-1">
@@ -372,7 +433,7 @@ export function PasswordRecoveryPage() {
 
             {verifyMethod === 'totp' ? (
               <div className="flex flex-col gap-1.5 pt-1">
-                <Label htmlFor="pw-recovery-otp-1" className="sr-only">
+                <Label htmlFor="pw-recovery-otp-1" className="text-label-sm text-on-surface-muted">
                   Authenticator code
                 </Label>
                 <OtpInputGrid
@@ -385,18 +446,25 @@ export function PasswordRecoveryPage() {
                     })
                   }}
                   idPrefix="pw-recovery-otp"
+                  ariaInvalid={Boolean(confirmForm.formState.errors.totpCode)}
+                  ariaDescribedBy={
+                    confirmForm.formState.errors.totpCode ? 'pw-recovery-totp-error' : undefined
+                  }
                   shakeTrigger={shakeTrigger}
                   disabled={confirmMutation.isPending}
                 />
                 {confirmForm.formState.errors.totpCode?.message ? (
-                  <p role="alert" className="text-body-sm text-error">
+                  <p id="pw-recovery-totp-error" role="alert" className="text-body-sm text-error">
                     {confirmForm.formState.errors.totpCode.message}
                   </p>
                 ) : null}
               </div>
             ) : (
               <div className="flex flex-col gap-1.5 pt-1">
-                <Label htmlFor="pw-recovery-backup-code" className="sr-only">
+                <Label
+                  htmlFor="pw-recovery-backup-code"
+                  className="text-label-sm text-on-surface-muted"
+                >
                   One-time backup code
                 </Label>
                 <Input
@@ -405,9 +473,12 @@ export function PasswordRecoveryPage() {
                   tabular
                   maxLength={10}
                   value={backupCodeInput}
-                  placeholder="ALICE2026A"
+                  placeholder="A7K9M2P4Q8"
                   className="uppercase tracking-widest"
                   aria-invalid={Boolean(confirmForm.formState.errors.backupCode)}
+                  aria-describedby={
+                    confirmForm.formState.errors.backupCode ? 'pw-recovery-backup-error' : undefined
+                  }
                   onChange={(event) => {
                     const clean = event.target.value
                       .toUpperCase()
@@ -420,7 +491,7 @@ export function PasswordRecoveryPage() {
                   }}
                 />
                 {confirmForm.formState.errors.backupCode?.message ? (
-                  <p role="alert" className="text-body-sm text-error">
+                  <p id="pw-recovery-backup-error" role="alert" className="text-body-sm text-error">
                     {confirmForm.formState.errors.backupCode.message}
                   </p>
                 ) : null}

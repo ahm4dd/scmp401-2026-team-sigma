@@ -17,9 +17,9 @@ export const APP_PATHS = {
   transferReceipt: '/receipts/transfer/:transferId',
   paymentReceipt: '/receipts/payment/:paymentId',
   admin: '/admin',
-  adminRiskReport: '/admin/reports/risk',
-  adminFinancialReport: '/admin/reports/financial',
-  adminAuditReport: '/admin/reports/audit',
+  adminReportsRisk: '/admin/reports/risk',
+  adminReportsFinance: '/admin/reports/financial',
+  adminReportsAudit: '/admin/reports/audit',
   adminAccounts: '/admin/accounts',
 } as const
 

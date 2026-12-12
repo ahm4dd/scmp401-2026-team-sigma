@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router'
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { APP_PATHS } from '@/config/app-paths.js'
 import { getDefaultHomePathForRole } from '@/hooks/use-auth-session.js'
+import { setMfaChallenge } from '@/lib/mfa-challenge-store.js'
 
 import { AuthShell } from './auth-shell.js'
 import { useLoginMutation } from './hooks/use-auth-mutations.js'
@@ -29,12 +30,14 @@ export function LoginPage() {
   const [totpOpen, setTotpOpen] = useState(false)
   const [optionalTotp, setOptionalTotp] = useState('')
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
+  const [retryRemainingSeconds, setRetryRemainingSeconds] = useState(0)
 
   const {
     register,
     handleSubmit,
     setValue,
     setError,
+    setFocus,
     formState: { errors },
   } = useForm<LoginRequest>({
     resolver: zodResolver(loginRequestSchema),
@@ -67,13 +70,12 @@ export function LoginPage() {
     try {
       const result = await loginMutation.mutateAsync(payload)
       if (result.mfaRequired) {
-        await navigate(APP_PATHS.mfaVerify, {
-          state: {
-            challengeToken: result.challengeToken,
-            challengeExpiresAt: result.challengeExpiresAt,
-            emailHint: values.email,
-          },
+        setMfaChallenge({
+          challengeToken: result.challengeToken,
+          challengeExpiresAt: result.challengeExpiresAt,
+          emailHint: values.email,
         })
+        await navigate(APP_PATHS.mfaVerify)
         return
       }
       await navigate(getDefaultHomePathForRole(result.user.role), { replace: true })
@@ -82,11 +84,16 @@ export function LoginPage() {
       setApiProblem(problem)
 
       if (problem.errors) {
+        let firstInvalidField: keyof LoginRequest | undefined
         for (const issue of problem.errors) {
           const fieldName = LOGIN_FIELD_POINTERS[issue.pointer]
           if (fieldName) {
             setError(fieldName, { type: 'server', message: issue.detail })
+            firstInvalidField ??= fieldName
           }
+        }
+        if (firstInvalidField) {
+          setFocus(firstInvalidField)
         }
       }
     }
@@ -121,7 +128,11 @@ export function LoginPage() {
 
       <ProblemDetailsBanner
         problem={apiProblem}
-        onDismiss={() => setApiProblem(null)}
+        onDismiss={() => {
+          setApiProblem(null)
+          setRetryRemainingSeconds(0)
+        }}
+        onRetryCountdownChange={setRetryRemainingSeconds}
         action={lockoutLink}
       />
 
@@ -230,6 +241,7 @@ export function LoginPage() {
             fullWidth
             loading={loginMutation.isPending}
             loadingLabel="Verifying"
+            disabled={retryRemainingSeconds > 0}
           >
             Continue
           </Button>

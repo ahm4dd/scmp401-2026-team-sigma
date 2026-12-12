@@ -48,7 +48,7 @@ describe('mfa recovery page (SR-1.4, UC-08, ADR 0014)', () => {
     sessionStorage.clear()
   })
 
-  it('completes BACKUP_CODE recovery, displays $200.00 cooldown and Return to Sign In CTA (never auto-login)', async () => {
+  it('completes BACKUP_CODE recovery, renders ADR 0014 QR code & Base32 key, focuses step 2 heading, and exits to /login', async () => {
     const user = userEvent.setup()
 
     server.use(
@@ -57,7 +57,7 @@ describe('mfa recovery page (SR-1.4, UC-08, ADR 0014)', () => {
         expect(body).toEqual({
           email: 'alice@sigma.local',
           recoveryMethod: 'BACKUP_CODE',
-          backupCode: 'ALICE2026A',
+          backupCode: 'A7K9M2P4Q8',
         })
         return HttpResponse.json<components['schemas']['MfaRecoveryResponse']>(
           MFA_RECOVERY_SUCCESS,
@@ -71,17 +71,24 @@ describe('mfa recovery page (SR-1.4, UC-08, ADR 0014)', () => {
     expect(screen.getByText(/24-hour security cooldown applies/iu)).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/email address/iu), 'alice@sigma.local')
-    await user.type(screen.getByLabelText(/backup code/iu), 'alice2026a')
+    await user.type(screen.getByLabelText(/backup code/iu), 'a7k9m2p4q8')
 
     const formAxe = await axe.run(container)
     expect(formAxe).toHaveNoViolations()
 
     await user.click(screen.getByRole('button', { name: /complete mfa recovery/iu }))
 
-    expect(await screen.findByText(/mfa recovery complete/iu)).toBeInTheDocument()
+    const step2Heading = await screen.findByRole('heading', {
+      name: /scan your new authenticator factor/iu,
+    })
+    expect(step2Heading).toHaveFocus()
+    expect(screen.getByText(/mfa recovery complete/iu)).toBeInTheDocument()
     expect(screen.getByText('$200.00')).toBeInTheDocument()
-    expect(screen.getByText('2026-12-11T18:32:00.000Z')).toBeInTheDocument()
-    expect(screen.getByText(MFA_RECOVERY_SUCCESS.totpProvisioningUri)).toBeInTheDocument()
+    expect(screen.getByText(/UTC/u)).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: /new authenticator totp qr code/iu }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument()
 
     const completeAxe = await axe.run(container)
     expect(completeAxe).toHaveNoViolations()

@@ -19,6 +19,8 @@ export interface OtpInputGridProps {
   readonly onChange: (digits: string[]) => void
   readonly idPrefix: string
   readonly ariaLabel?: string
+  readonly ariaInvalid?: boolean
+  readonly ariaDescribedBy?: string
   readonly shakeTrigger?: number
   readonly disabled?: boolean
   readonly className?: string
@@ -37,6 +39,8 @@ export function OtpInputGrid({
   onChange,
   idPrefix,
   ariaLabel = '6-digit authenticator code',
+  ariaInvalid = false,
+  ariaDescribedBy,
   shakeTrigger = 0,
   disabled = false,
   className,
@@ -71,8 +75,13 @@ export function OtpInputGrid({
       }
     }
     element.addEventListener('animationend', handleNativeAnimationEnd)
+    // Fallback ensures shake clears even when reduced motion skips or short-circuits animationend.
+    const fallbackTimer = window.setTimeout(() => {
+      setIsShaking(false)
+    }, 450)
     return () => {
       element.removeEventListener('animationend', handleNativeAnimationEnd)
+      window.clearTimeout(fallbackTimer)
     }
   }, [isShaking])
 
@@ -119,20 +128,12 @@ export function OtpInputGrid({
       return
     }
     event.preventDefault()
-    const next = [...normalized]
-    for (let i = 0; i < OTP_LENGTH; i += 1) {
-      const char = pasted[i]
-      if (char !== undefined) {
-        next[i] = char
-      }
-    }
+    const next = Array.from({ length: OTP_LENGTH }, (_, index) => pasted[index] ?? '')
     onChange(next)
     inputRefs.current[Math.min(pasted.length, OTP_LENGTH - 1)]?.focus()
   }
 
-  const firstEmpty = normalized.indexOf('')
-  const activeRingIndex =
-    focusedIndex === null ? (firstEmpty >= 0 ? firstEmpty : OTP_LENGTH - 1) : focusedIndex
+  const showActiveRing = focusedIndex !== null && !disabled
 
   return (
     <div
@@ -151,15 +152,17 @@ export function OtpInputGrid({
         className,
       )}
     >
-      {/* Single gliding active focus ring across all 6 cells (gap = 10px, 5 gaps = 50px) */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 z-10 h-12 rounded-md border-2 border-primary ring-2 ring-primary/15 transition-transform duration-[260ms] ease-tactile"
-        style={{
-          width: 'calc((100% - 50px) / 6)',
-          transform: `translateX(calc(${activeRingIndex} * (100% + 10px)))`,
-        }}
-      />
+      {/* Single gliding active focus ring across all 6 cells (visible only while focused) */}
+      {showActiveRing ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 z-10 h-12 rounded-md border-2 border-primary ring-2 ring-primary/20 transition-transform duration-[260ms] ease-tactile"
+          style={{
+            width: 'calc((100% - 50px) / 6)',
+            transform: `translateX(calc(${focusedIndex} * (100% + 10px)))`,
+          }}
+        />
+      ) : null}
 
       {OTP_SLOTS.map(({ id: slotId, position }) => {
         const digit = normalized[position] ?? ''
@@ -172,17 +175,23 @@ export function OtpInputGrid({
               id={`${idPrefix}-${position + 1}`}
               type="text"
               inputMode="numeric"
-              maxLength={1}
+              pattern="[0-9]*"
+              maxLength={position === 0 ? OTP_LENGTH : 1}
               disabled={disabled}
               autoComplete={position === 0 ? 'one-time-code' : undefined}
               aria-label={`Digit ${position + 1}`}
+              aria-invalid={ariaInvalid || undefined}
+              aria-describedby={ariaDescribedBy}
               value={digit}
               onFocus={() => setFocusedIndex(position)}
               onBlur={() => setFocusedIndex((current) => (current === position ? null : current))}
               onChange={(event) => handleInput(position, event.target.value)}
               onKeyDown={(event) => handleKeyDown(position, event)}
               onPaste={handlePaste}
-              className="relative z-20 h-12 w-full rounded-md border border-outline bg-transparent text-center font-mono font-mono-tabular text-mono-otp text-transparent caret-primary selection:bg-primary/15 transition-colors duration-tactile ease-tactile focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className={cn(
+                'relative z-20 h-12 w-full rounded-md bg-transparent text-center font-mono font-mono-tabular text-mono-otp text-transparent caret-primary selection:bg-primary/15 transition-colors duration-tactile ease-tactile focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+                ariaInvalid ? 'border-2 border-error' : 'border border-input-border',
+              )}
             />
 
             <div

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 export interface ProblemDetailsBannerProps {
   readonly problem: ApiProblem | null
   readonly onDismiss?: () => void
+  readonly onRetryCountdownChange?: (remainingSeconds: number) => void
   readonly action?: ReactNode
   readonly className?: string
 }
@@ -18,34 +19,51 @@ function formatCountdown(totalSeconds: number): string {
   return `${minutes}:${seconds}`
 }
 
-function RetryCountdown({ initialSeconds }: { readonly initialSeconds: number }) {
-  const [remainingSeconds, setRemainingSeconds] = useState(initialSeconds)
+function RetryCountdown({
+  initialSeconds,
+  onChange,
+}: {
+  readonly initialSeconds: number
+  readonly onChange?: (remainingSeconds: number) => void
+}) {
+  const [remainingSeconds, setRemainingSeconds] = useState(() => Math.max(0, initialSeconds))
 
   useEffect(() => {
-    if (remainingSeconds <= 0) {
+    onChange?.(remainingSeconds)
+  }, [onChange, remainingSeconds])
+
+  useEffect(() => {
+    if (initialSeconds <= 0) {
       return
     }
+    const deadlineMs = Date.now() + Math.max(0, initialSeconds) * 1000
     const intervalId = window.setInterval(() => {
-      setRemainingSeconds((current) => (current > 0 ? current - 1 : 0))
+      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000))
+      setRemainingSeconds(next)
+      if (next === 0) {
+        window.clearInterval(intervalId)
+      }
     }, 1000)
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [remainingSeconds])
+  }, [initialSeconds])
+
+  if (remainingSeconds === 0) {
+    return (
+      <p role="status" aria-live="polite" className="text-body-sm text-error">
+        Cooldown window elapsed. You may retry now.
+      </p>
+    )
+  }
 
   return (
-    <p className="text-body-sm text-error">
-      {remainingSeconds > 0 ? (
-        <>
-          Try again in{' '}
-          <span className="font-mono font-mono-tabular font-medium">
-            {formatCountdown(remainingSeconds)}
-          </span>
-          .
-        </>
-      ) : (
-        'Cooldown window elapsed. You may retry now.'
-      )}
+    <p aria-live="off" className="text-body-sm text-error">
+      Try again in{' '}
+      <span className="font-mono font-mono-tabular font-medium">
+        {formatCountdown(remainingSeconds)}
+      </span>
+      .
     </p>
   )
 }
@@ -53,6 +71,7 @@ function RetryCountdown({ initialSeconds }: { readonly initialSeconds: number })
 export function ProblemDetailsBanner({
   problem,
   onDismiss,
+  onRetryCountdownChange,
   action,
   className,
 }: ProblemDetailsBannerProps) {
@@ -61,6 +80,12 @@ export function ProblemDetailsBanner({
     hasCountdownStatus && problem.retryAfterSeconds !== undefined
       ? problem.retryAfterSeconds
       : undefined
+
+  useEffect(() => {
+    if (retryAfterSeconds === undefined) {
+      onRetryCountdownChange?.(0)
+    }
+  }, [onRetryCountdownChange, retryAfterSeconds])
 
   return (
     <AnimatedCollapse open={problem !== null} className={className}>
@@ -77,6 +102,7 @@ export function ProblemDetailsBanner({
               <RetryCountdown
                 key={`${problem.requestId}-${retryAfterSeconds}`}
                 initialSeconds={retryAfterSeconds}
+                onChange={onRetryCountdownChange}
               />
             )}
 

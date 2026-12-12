@@ -87,8 +87,9 @@ export function ModalDepthStage({ children, className }: ModalDepthStageProps) {
       <div
         data-modal-receded={isModalOpen ? 'true' : 'false'}
         className={cn(
-          'min-h-screen w-full origin-top overflow-x-clip bg-surface transition-[transform,border-radius,filter] duration-[260ms] ease-tactile will-change-transform',
-          isModalOpen && 'scale-[0.978] rounded-2xl brightness-[0.96]',
+          'min-h-screen w-full origin-top overflow-x-clip bg-surface transition-[transform,border-radius,filter] duration-[260ms] ease-tactile',
+          isModalOpen &&
+            'motion-safe:will-change-transform motion-safe:scale-[0.978] motion-safe:rounded-2xl motion-safe:brightness-[0.96]',
           className,
         )}
       >

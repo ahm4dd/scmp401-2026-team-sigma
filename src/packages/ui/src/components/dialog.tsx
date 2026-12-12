@@ -23,14 +23,7 @@ export function DialogRoot({ open, defaultOpen = false, onOpenChange, ...props }
     onOpenChange?.(nextOpen, eventDetails)
   }
 
-  return (
-    <BaseDialog.Root
-      open={isOpen}
-      defaultOpen={defaultOpen}
-      onOpenChange={handleOpenChange}
-      {...props}
-    />
-  )
+  return <BaseDialog.Root open={isOpen} onOpenChange={handleOpenChange} {...props} />
 }
 
 export const DialogTrigger = BaseDialog.Trigger
@@ -58,14 +51,16 @@ export function DialogBackdrop({ className, ...props }: DialogBackdropProps) {
 
 export interface DialogPopupProps extends Omit<
   ComponentPropsWithoutRef<typeof BaseDialog.Popup>,
-  'className'
+  'className' | 'role'
 > {
+  readonly role?: 'dialog' | 'alertdialog'
   readonly className?: string
 }
 
-export function DialogPopup({ className, ...props }: DialogPopupProps) {
+export function DialogPopup({ role = 'dialog', className, ...props }: DialogPopupProps) {
   return (
     <BaseDialog.Popup
+      role={role}
       className={cn(
         'fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-3rem)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 flex-col gap-gutter-md rounded-lg border border-outline bg-surface-card p-gutter-xl whisper-shadow transition-[opacity,transform,filter] duration-[220ms] ease-tactile focus-visible:outline-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[starting-style]:blur-[3px] data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[ending-style]:blur-[2px]',
         className,

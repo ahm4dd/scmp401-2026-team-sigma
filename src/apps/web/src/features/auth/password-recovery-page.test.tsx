@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { APP_PATHS } from '@/config/app-paths.js'
 import { createProblemDetails } from '@/testing/fixtures/auth.fixtures.js'
@@ -16,7 +16,7 @@ import type { components } from '@workspace/api-types'
 
 const VALID_RESET_TOKEN = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
 
-function renderPasswordRecovery() {
+function renderPasswordRecovery(initialUrl: string = APP_PATHS.recoverPassword) {
   return renderWithProviders(
     <Routes>
       <Route path={APP_PATHS.recoverPassword} element={<PasswordRecoveryPage />} />
@@ -29,11 +29,23 @@ function renderPasswordRecovery() {
         }
       />
     </Routes>,
-    { initialEntries: [APP_PATHS.recoverPassword] },
+    { initialEntries: [initialUrl] },
   )
 }
 
 describe('password recovery page (SR-1.3, UC-08)', () => {
+  it('extracts #token=<hex> fragment into step 2 and immediately strips it via history.replaceState', () => {
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState')
+
+    renderPasswordRecovery(`${APP_PATHS.recoverPassword}#token=${VALID_RESET_TOKEN}`)
+
+    const tokenInput = screen.getByLabelText(/reset token/iu)
+    expect(tokenInput).toHaveValue(VALID_RESET_TOKEN)
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, '', window.location.pathname)
+
+    replaceStateSpy.mockRestore()
+  })
+
   it('submits step 1 (202) and step 2 (200) cleanly with zero axe violations', async () => {
     const user = userEvent.setup()
 
@@ -57,7 +69,7 @@ describe('password recovery page (SR-1.3, UC-08)', () => {
         expect(body).toEqual({
           resetToken: VALID_RESET_TOKEN,
           newPassword: 'NewSecureBankingPass!2026',
-          backupCode: 'ALICE2026A',
+          backupCode: 'A7K9M2P4Q8',
         })
         return HttpResponse.json<components['schemas']['PasswordRecoveryConfirmResponse']>(
           {
@@ -87,7 +99,7 @@ describe('password recovery page (SR-1.3, UC-08)', () => {
     await user.type(screen.getByLabelText(/reset token/iu), VALID_RESET_TOKEN)
     await user.type(screen.getByLabelText(/^new password$/iu), 'NewSecureBankingPass!2026')
     await user.click(screen.getByRole('tab', { name: /one-time backup code/iu }))
-    await user.type(screen.getByLabelText(/one-time backup code/iu), 'alice2026a')
+    await user.type(screen.getByLabelText(/one-time backup code/iu), 'a7k9m2p4q8')
 
     const step2Axe = await axe.run(container)
     expect(step2Axe).toHaveNoViolations()
@@ -137,6 +149,11 @@ describe('password recovery page (SR-1.3, UC-08)', () => {
 
     const reuseAlert = await screen.findByRole('alert')
     expect(reuseAlert).toHaveTextContent('ERR_PASSWORD_REUSE_NOT_ALLOWED · req_pw_reuse_422')
+    // Non-TOTP errors must not shake the OTP grid
+    expect(screen.getByRole('group', { name: '6-digit authenticator code' })).toHaveAttribute(
+      'data-shaking',
+      'false',
+    )
 
     server.use(
       http.post('*/api/v1/auth/recover/password/confirm', () =>

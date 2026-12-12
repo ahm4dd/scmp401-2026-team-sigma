@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import axe from 'axe-core'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { OtpInputGrid } from './otp-input-grid.js'
 
@@ -26,7 +26,11 @@ function ControlledOtpHarness({ initialShake = 0 }: { readonly initialShake?: nu
 }
 
 describe('otp input grid primitive', () => {
-  it('supports digit entry with auto-advance, arrow navigation, backspace, and 6-digit paste', async () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('supports digit entry, OS autofill maxLength, arrow navigation, backspace, and clean paste overwrite', async () => {
     const { container } = render(<ControlledOtpHarness />)
 
     const digit1 = screen.getByRole('textbox', { name: 'Digit 1' })
@@ -34,6 +38,8 @@ describe('otp input grid primitive', () => {
     const digit6 = screen.getByRole('textbox', { name: 'Digit 6' })
 
     expect(digit1).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(digit1).toHaveAttribute('maxlength', '6')
+    expect(digit1).toHaveAttribute('pattern', '[0-9]*')
 
     fireEvent.change(digit1, { target: { value: '4' } })
     expect(digit1).toHaveValue('4')
@@ -58,11 +64,20 @@ describe('otp input grid primitive', () => {
     expect(screen.getByRole('status', { name: 'Entered code' })).toHaveTextContent('482910')
     expect(digit6).toHaveFocus()
 
+    // Shorter paste replaces stale trailing digits cleanly
+    fireEvent.paste(digit1, {
+      clipboardData: {
+        getData: () => '123',
+      },
+    })
+    expect(screen.getByRole('status', { name: 'Entered code' })).toHaveTextContent('123')
+
     const results = await axe.run(container)
     expect(results).toHaveNoViolations()
   })
 
-  it('triggers and clears damped shake state when shakeTrigger increments', () => {
+  it('triggers and clears damped shake state via animationend and reduced-motion fallback timer', () => {
+    vi.useFakeTimers()
     render(<ControlledOtpHarness />)
 
     const group = screen.getByRole('group', { name: '6-digit authenticator code' })
@@ -72,6 +87,15 @@ describe('otp input grid primitive', () => {
     expect(group).toHaveAttribute('data-shaking', 'true')
 
     fireEvent.animationEnd(group)
+    expect(group).toHaveAttribute('data-shaking', 'false')
+
+    // Even when reduced-motion suppresses animationend, the fallback timer resets data-shaking
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger error shake' }))
+    expect(group).toHaveAttribute('data-shaking', 'true')
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
     expect(group).toHaveAttribute('data-shaking', 'false')
   })
 })

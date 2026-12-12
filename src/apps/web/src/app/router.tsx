@@ -8,19 +8,12 @@ import {
   CardTitle,
   SigmaLogo,
 } from '@workspace/ui'
-import { Navigate, createBrowserRouter } from 'react-router'
+import { Link, Navigate, createBrowserRouter } from 'react-router'
 
+import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from '@/components/route-guards.js'
 import { APP_PATHS } from '@/config/app-paths.js'
-import { ForbiddenPage } from '@/features/auth/forbidden-page.js'
-import { LockedPage } from '@/features/auth/locked-page.js'
-import { LoginPage } from '@/features/auth/login-page.js'
-import { MfaRecoveryPage } from '@/features/auth/mfa-recovery-page.js'
-import { MfaVerifyPage } from '@/features/auth/mfa-verify-page.js'
-import { OnboardingGuidePage } from '@/features/auth/onboarding-guide-page.js'
-import { PasswordRecoveryPage } from '@/features/auth/password-recovery-page.js'
-import { SessionExpiredPage } from '@/features/auth/session-expired-page.js'
-import { useCurrentUser, useLogout } from '@/hooks/use-auth-session.js'
+import { getDefaultHomePathForRole, useCurrentUser, useLogout } from '@/hooks/use-auth-session.js'
 import { ROLES } from '@/lib/rbac.js'
 
 import { AppLayout } from './layout.js'
@@ -42,6 +35,10 @@ function CustomerDashboardPlaceholder() {
         </CardDescription>
       </CardHeader>
       <CardContent className="pt-4">
+        <ProblemDetailsBanner
+          problem={logoutMutation.error}
+          onDismiss={() => logoutMutation.reset()}
+        />
         <div className="flex justify-end">
           <Button
             variant="secondary"
@@ -78,6 +75,10 @@ function AdminConsolePlaceholder() {
         </CardDescription>
       </CardHeader>
       <CardContent className="pt-4">
+        <ProblemDetailsBanner
+          problem={logoutMutation.error}
+          onDismiss={() => logoutMutation.reset()}
+        />
         <div className="flex justify-end">
           <Button
             variant="secondary"
@@ -96,6 +97,38 @@ function AdminConsolePlaceholder() {
   )
 }
 
+function NotFoundFallback() {
+  const { data } = useCurrentUser()
+  const destination = data ? getDefaultHomePathForRole(data.user.role) : APP_PATHS.login
+  const ctaLabel = data ? 'Return to Workspace' : 'Return to Sign In'
+
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="flex min-h-screen items-center justify-center bg-surface px-page-margin py-section"
+    >
+      <Card className="w-full max-w-[440px]">
+        <CardHeader className="gap-3">
+          <SigmaLogo />
+          <CardTitle>Page not found</CardTitle>
+          <CardDescription>
+            The requested address does not match a valid SIGMA Bank route.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <Link
+            to={destination}
+            className="inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-5 font-label text-label-lg text-on-primary transition-colors duration-tactile ease-tactile hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card"
+          >
+            {ctaLabel}
+          </Link>
+        </CardContent>
+      </Card>
+    </main>
+  )
+}
+
 export const router = createBrowserRouter([
   {
     path: APP_PATHS.home,
@@ -104,19 +137,60 @@ export const router = createBrowserRouter([
   {
     Component: PublicOnlyRoute,
     children: [
-      { path: APP_PATHS.login, Component: LoginPage },
-      { path: APP_PATHS.mfaVerify, Component: MfaVerifyPage },
-      { path: APP_PATHS.locked, Component: LockedPage },
-      { path: APP_PATHS.onboarding, Component: OnboardingGuidePage },
-      { path: APP_PATHS.recoverPassword, Component: PasswordRecoveryPage },
-      { path: APP_PATHS.recoverMfa, Component: MfaRecoveryPage },
+      {
+        path: APP_PATHS.login,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/login-page.js')).LoginPage,
+        }),
+      },
+      {
+        path: APP_PATHS.mfaVerify,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/mfa-verify-page.js')).MfaVerifyPage,
+        }),
+      },
+      {
+        path: APP_PATHS.locked,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/locked-page.js')).LockedPage,
+        }),
+      },
+      {
+        path: APP_PATHS.onboarding,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/onboarding-guide-page.js')).OnboardingGuidePage,
+        }),
+      },
+      {
+        path: APP_PATHS.recoverPassword,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/password-recovery-page.js'))
+            .PasswordRecoveryPage,
+        }),
+      },
+      {
+        path: APP_PATHS.recoverMfa,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/mfa-recovery-page.js')).MfaRecoveryPage,
+        }),
+      },
+      {
+        path: APP_PATHS.sessionExpired,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/session-expired-page.js')).SessionExpiredPage,
+        }),
+      },
     ],
   },
-  { path: APP_PATHS.forbidden, Component: ForbiddenPage },
-  { path: APP_PATHS.sessionExpired, Component: SessionExpiredPage },
   {
     Component: ProtectedRoute,
     children: [
+      {
+        path: APP_PATHS.forbidden,
+        lazy: async () => ({
+          Component: (await import('@/features/auth/forbidden-page.js')).ForbiddenPage,
+        }),
+      },
       {
         Component: AppLayout,
         children: [
@@ -126,10 +200,20 @@ export const router = createBrowserRouter([
           },
           {
             element: <RoleRoute allowed={[ROLES.BANK_STAFF, ROLES.ADMIN_AUDITOR]} />,
-            children: [{ path: APP_PATHS.adminRiskReport, Component: AdminConsolePlaceholder }],
+            children: [
+              {
+                path: APP_PATHS.admin,
+                element: <Navigate to={APP_PATHS.adminReportsRisk} replace />,
+              },
+              { path: APP_PATHS.adminReportsRisk, Component: AdminConsolePlaceholder },
+            ],
           },
         ],
       },
     ],
+  },
+  {
+    path: '*',
+    Component: NotFoundFallback,
   },
 ])

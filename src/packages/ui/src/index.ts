@@ -84,6 +84,9 @@ export type { ModalDepthProviderProps, ModalDepthStageProps } from './components
 export { OtpInputGrid } from './components/otp-input-grid.js'
 export type { OtpInputGridProps } from './components/otp-input-grid.js'
 
+export { QrCode, encodeQrMatrix } from './components/qr-code.js'
+export type { QrCodeProps, QrMatrix } from './components/qr-code.js'
+
 export { SigmaLogo } from './components/sigma-logo.js'
 export type { SigmaLogoProps } from './components/sigma-logo.js'
 

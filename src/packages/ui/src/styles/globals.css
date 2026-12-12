@@ -9,6 +9,7 @@
   --color-on-surface-recessed: #1c1917;
   --color-on-surface-muted: #57534e;
   --color-outline: #e6e1d8;
+  --color-input-border: #928b82;
 
   /* Compatibility aliases */
   --color-canvas: #faf8f5;
@@ -358,7 +359,17 @@ body {
   *,
   *::before,
   *::after {
-    transition: none !important;
-    animation: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spotlight-surface::before {
+    display: none !important;
+  }
+
+  .animate-receipt-stroke-draw {
+    stroke-dashoffset: 0 !important;
   }
 }

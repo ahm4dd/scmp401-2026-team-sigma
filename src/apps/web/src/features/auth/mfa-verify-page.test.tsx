@@ -6,6 +6,7 @@ import { Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { APP_PATHS } from '@/config/app-paths.js'
+import { clearMfaChallenge, getMfaChallenge, setMfaChallenge } from '@/lib/mfa-challenge-store.js'
 import {
   SEEDED_USERS,
   createAuthSessionResponse,
@@ -17,9 +18,8 @@ import { renderWithProviders } from '@/testing/render.js'
 import { MfaVerifyPage } from './mfa-verify-page.js'
 
 import type { components } from '@workspace/api-types'
-import type { InitialEntry } from 'react-router'
 
-function renderMfaVerify(initialEntry: InitialEntry) {
+function renderMfaVerify() {
   return renderWithProviders(
     <Routes>
       <Route path={APP_PATHS.mfaVerify} element={<MfaVerifyPage />} />
@@ -48,12 +48,13 @@ function renderMfaVerify(initialEntry: InitialEntry) {
         }
       />
     </Routes>,
-    { initialEntries: [initialEntry] },
+    { initialEntries: [APP_PATHS.mfaVerify] },
   )
 }
 
 describe('mfa verify page (SR-1.1, SR-1.2)', () => {
   beforeEach(() => {
+    clearMfaChallenge()
     localStorage.clear()
     sessionStorage.clear()
   })
@@ -77,14 +78,13 @@ describe('mfa verify page (SR-1.1, SR-1.2)', () => {
       ),
     )
 
-    const { container } = renderMfaVerify({
-      pathname: APP_PATHS.mfaVerify,
-      state: {
-        challengeToken: 'mfa_chg_valid_001',
-        challengeExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-        emailHint: 'alice@sigma.local',
-      },
+    setMfaChallenge({
+      challengeToken: 'mfa_chg_valid_001',
+      challengeExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      emailHint: 'alice@sigma.local',
     })
+
+    const { container } = renderMfaVerify()
 
     await user.type(screen.getByRole('textbox', { name: 'Digit 1' }), '1')
     await user.type(screen.getByRole('textbox', { name: 'Digit 2' }), '2')
@@ -131,7 +131,7 @@ describe('mfa verify page (SR-1.1, SR-1.2)', () => {
     expect(results).toHaveNoViolations()
   })
 
-  it('redirects to dashboard upon valid 6-digit MFA verification', async () => {
+  it('redirects to dashboard and clears memory challenge store upon valid 6-digit verification', async () => {
     const user = userEvent.setup()
 
     server.use(
@@ -148,14 +148,13 @@ describe('mfa verify page (SR-1.1, SR-1.2)', () => {
       }),
     )
 
-    renderMfaVerify({
-      pathname: APP_PATHS.mfaVerify,
-      state: {
-        challengeToken: 'mfa_chg_valid_002',
-        challengeExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-        emailHint: 'alice@sigma.local',
-      },
+    setMfaChallenge({
+      challengeToken: 'mfa_chg_valid_002',
+      challengeExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      emailHint: 'alice@sigma.local',
     })
+
+    renderMfaVerify()
 
     const digit1 = screen.getByRole('textbox', { name: 'Digit 1' })
     await user.click(digit1)
@@ -163,13 +162,27 @@ describe('mfa verify page (SR-1.1, SR-1.2)', () => {
     await user.click(screen.getByRole('button', { name: /verify & sign in/iu }))
 
     expect(await screen.findByRole('heading', { name: 'Customer Dashboard' })).toBeInTheDocument()
+    expect(getMfaChallenge()).toBeNull()
     expect(localStorage).toHaveLength(0)
     expect(sessionStorage).toHaveLength(0)
   })
 
-  it('shows a recovery exit notice to /login when opened directly without challenge state', async () => {
+  it('clears challenge store on Back to sign in and shows recovery notice when opened directly', async () => {
     const user = userEvent.setup()
-    const { container } = renderMfaVerify(APP_PATHS.mfaVerify)
+
+    setMfaChallenge({
+      challengeToken: 'mfa_chg_cancel_003',
+      challengeExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      emailHint: 'alice@sigma.local',
+    })
+
+    const { unmount } = renderMfaVerify()
+    await user.click(screen.getByRole('link', { name: /back to sign in/iu }))
+    expect(await screen.findByRole('heading', { name: 'Sign In Route' })).toBeInTheDocument()
+    expect(getMfaChallenge()).toBeNull()
+    unmount()
+
+    const { container } = renderMfaVerify()
 
     expect(
       screen.getByRole('heading', { name: /verification challenge expired/iu }),
@@ -177,8 +190,5 @@ describe('mfa verify page (SR-1.1, SR-1.2)', () => {
 
     const results = await axe.run(container)
     expect(results).toHaveNoViolations()
-
-    await user.click(screen.getByRole('link', { name: /return to sign in/iu }))
-    expect(await screen.findByRole('heading', { name: 'Sign In Route' })).toBeInTheDocument()
   })
 })

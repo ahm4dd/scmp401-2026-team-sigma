@@ -36,21 +36,27 @@ export function LockedPage() {
   const location = useLocation()
   const state = parseLockedState(location.state)
 
+  const initialSeconds = state.retryAfterSeconds
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
-    state.retryAfterSeconds ?? null,
+    initialSeconds === undefined ? null : Math.max(0, initialSeconds),
   )
 
   useEffect(() => {
-    if (remainingSeconds === null || remainingSeconds <= 0) {
+    if (initialSeconds === undefined || initialSeconds <= 0) {
       return
     }
+    const deadlineMs = Date.now() + Math.max(0, initialSeconds) * 1000
     const intervalId = window.setInterval(() => {
-      setRemainingSeconds((current) => (current !== null && current > 0 ? current - 1 : 0))
+      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000))
+      setRemainingSeconds(next)
+      if (next === 0) {
+        window.clearInterval(intervalId)
+      }
     }, 1000)
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [remainingSeconds])
+  }, [initialSeconds])
 
   return (
     <AuthShell maxWidth="440px">
@@ -86,19 +92,17 @@ export function LockedPage() {
               Wait for the 15-minute lockout period to elapse, or contact Bank Staff for verified
               early unlock.
             </p>
+          ) : remainingSeconds > 0 ? (
+            <p aria-live="off" className="text-body-sm">
+              Automatic unlock in{' '}
+              <span className="font-mono font-mono-tabular font-medium">
+                {formatCountdown(remainingSeconds)}
+              </span>
+              .
+            </p>
           ) : (
-            <p className="text-body-sm">
-              {remainingSeconds > 0 ? (
-                <>
-                  Automatic unlock in{' '}
-                  <span className="font-mono font-mono-tabular font-medium">
-                    {formatCountdown(remainingSeconds)}
-                  </span>
-                  .
-                </>
-              ) : (
-                'Your 15-minute lockout window has elapsed. You may sign in again.'
-              )}
+            <p role="status" aria-live="polite" className="text-body-sm">
+              Your 15-minute lockout window has elapsed. You may sign in again.
             </p>
           )}
           <p className="font-mono font-mono-tabular text-mono-sm opacity-85">
@@ -113,11 +117,8 @@ export function LockedPage() {
       >
         <h2 className="font-label text-label-lg text-on-surface">Need immediate access?</h2>
         <p className="text-pretty">
-          Bank Staff can complete identity verification and run an audited early unlock (
-          <code className="font-mono font-mono-tabular text-mono-sm text-on-surface">
-            unlockUserAccount
-          </code>
-          ) with step-up MFA approval.
+          Contact Bank Staff to complete identity verification and authorize a step-up MFA audited
+          early account unlock.
         </p>
       </section>
 

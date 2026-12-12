@@ -9,6 +9,7 @@ export type SlidingTabsVariant = 'segmented' | 'pills' | 'compact-segmented'
 export interface SlidingTabOption<T extends string> {
   readonly value: T
   readonly label: string
+  readonly panelId?: string
 }
 
 export interface SlidingTabsProps<T extends string> {
@@ -42,10 +43,11 @@ export function SlidingTabs<T extends string>({
   const [indicator, setIndicator] = useState<IndicatorGeometry | null>(null)
 
   const activeIndex = options.findIndex((option) => option.value === value)
+  const layoutSignature = `${activeIndex}:${variant}:${options.map((option) => option.label).join('\u0000')}`
 
   useLayoutEffect(() => {
     const measure = () => {
-      if (activeIndex < 0) {
+      if (activeIndex < 0 || layoutSignature.length === 0) {
         setIndicator(null)
         return
       }
@@ -64,16 +66,28 @@ export function SlidingTabs<T extends string>({
 
     measure()
 
+    let cancelled = false
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) {
+          measure()
+        }
+      })
+    }
+
     if (typeof ResizeObserver === 'undefined' || !containerRef.current) {
-      return
+      return () => {
+        cancelled = true
+      }
     }
 
     const observer = new ResizeObserver(measure)
     observer.observe(containerRef.current)
     return () => {
+      cancelled = true
       observer.disconnect()
     }
-  }, [activeIndex])
+  }, [activeIndex, layoutSignature])
 
   const handleKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
     if (options.length === 0) {
@@ -162,6 +176,7 @@ export function SlidingTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            aria-controls={option.panelId}
             tabIndex={active || (activeIndex === -1 && index === 0) ? 0 : -1}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(index, event)}

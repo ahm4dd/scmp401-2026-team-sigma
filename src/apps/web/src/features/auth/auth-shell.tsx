@@ -19,6 +19,7 @@ export function AuthShell({ maxWidth = '420px', children }: AuthShellProps) {
 
       <main
         id="main-content"
+        tabIndex={-1}
         className="mx-auto grid min-h-screen w-full max-w-screen-2xl grid-cols-12 items-center gap-x-gutter-lg px-page-margin py-section"
       >
         <div className="col-span-12 flex flex-col items-center justify-center gap-4">
