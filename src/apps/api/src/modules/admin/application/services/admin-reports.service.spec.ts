@@ -394,6 +394,11 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       format: 'csv',
     })
     expect(csvRes.format).toBe('csv')
+    expect(repo.querySecurityAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageSize: 5000,
+      }),
+    )
 
     const pdfRes = await service.generateSecurityAudit({
       from: '2026-12-01T00:00:00.000Z',
@@ -403,6 +408,80 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       format: 'pdf',
     })
     expect(pdfRes.format).toBe('pdf')
+    const secPdfText = (
+      pdfRes as Extract<typeof pdfRes, { format: 'pdf' }>
+    ).document.buffer.toString('latin1')
+    expect(secPdfText).toContain('Export Truncated: Showing first 5000 of 2 matching events')
+  })
+
+  it('exports all matched customers (not just flaggedProfiles) in risk-exposure CSV while keeping JSON flaggedProfiles strict', async () => {
+    const healthyUser = '55555555-5555-4555-8555-555555555555'
+    const riskyUser = '66666666-6666-4666-8666-666666666666'
+    const baseRow = {
+      kycScore: 40,
+      creditScore: 30,
+      tenureScore: 20,
+      penaltyFlags: 0,
+      lossGivenDefault: '0.7500',
+      lastEvaluatedCycle: '2026-12',
+      evaluatedAt: new Date('2026-12-12T00:00:00.000Z'),
+      billingCycle: '2026-12',
+    }
+    const { service } = createService({
+      queryRiskExposure: vi.fn().mockResolvedValue([
+        {
+          ...baseRow,
+          riskProfileId: '77777777-7777-4777-8777-777777777771',
+          userId: healthyUser,
+          trustScore: 90,
+          riskTier: 'LOW',
+          probabilityOfDefault: '0.0200',
+          consecutiveNegativeCycles: 0,
+          overdraftSuspended: false,
+          totalExposureAtDefault: '0.0000',
+          totalExpectedLoss: '0.0000',
+          totalGrossProfit: '100.0000',
+          totalNetRiskAdjustedProfit: '100.0000',
+        },
+        {
+          ...baseRow,
+          riskProfileId: '77777777-7777-4777-8777-777777777772',
+          userId: riskyUser,
+          trustScore: 40,
+          riskTier: 'HIGH',
+          probabilityOfDefault: '0.2500',
+          consecutiveNegativeCycles: 2,
+          overdraftSuspended: true,
+          totalExposureAtDefault: '400.0000',
+          totalExpectedLoss: '75.0000',
+          totalGrossProfit: '40.0000',
+          totalNetRiskAdjustedProfit: '-35.0000',
+        },
+      ]),
+    })
+
+    const jsonRes = await service.generateRiskExposure({
+      negativeNrpOnly: false,
+      format: 'json',
+    })
+    expect(jsonRes).toMatchObject({
+      format: 'json',
+      payload: {
+        portfolio: { totalCustomers: 2 },
+        flaggedProfiles: [expect.objectContaining({ userId: riskyUser })],
+      },
+    })
+
+    const csvRes = await service.generateRiskExposure({
+      negativeNrpOnly: false,
+      format: 'csv',
+    })
+    expect(csvRes.format).toBe('csv')
+    const csvText = (csvRes as Extract<typeof csvRes, { format: 'csv' }>).document.buffer.toString(
+      'utf8',
+    )
+    expect(csvText).toContain(healthyUser)
+    expect(csvText).toContain(riskyUser)
   })
 
   it('filters risk exposure by single tier, picks latest billingCycle with UTC fallback, and exports PDF', async () => {

@@ -49,6 +49,7 @@ function createAdapter(
   } as unknown as AccountRepositoryPort
 
   const ledgerRepository = {
+    acquirePaymentIdempotencyLock: vi.fn().mockResolvedValue(undefined),
     hasPendingPaymentWithIdempotencyKey: vi.fn().mockResolvedValue(false),
     getPendingHoldTotal: vi.fn().mockResolvedValue(Money.fromDb('10.0000')),
     getDailyOutboundTotalForUserUtc: vi.fn().mockResolvedValue(Money.fromDb('25.0000')),
@@ -143,7 +144,7 @@ describe('account payment adapter (ADR 0004, ADR 0007, ADR 0012)', () => {
     })
   })
 
-  it('returns existing in-tx idempotency replay before checking in-flight holds', async () => {
+  it('acquires user+key advisory lock and returns existing in-tx idempotency replay before checking in-flight holds', async () => {
     const { adapter, ledgerRepository } = createAdapter({
       idempotencyStore: {
         findActiveRecord: vi.fn().mockResolvedValue({
@@ -165,7 +166,6 @@ describe('account payment adapter (ADR 0004, ADR 0007, ADR 0012)', () => {
         idempotencyKey: IDEMP_KEY,
         requestHash: 'hash',
       },
-      ACCOUNT_ID,
       new Date('2026-12-12T10:00:00.000Z'),
     )
     expect(replay).toEqual({
@@ -173,11 +173,16 @@ describe('account payment adapter (ADR 0004, ADR 0007, ADR 0012)', () => {
       responseStatus: 201,
       responseBody: { paymentId: PAYMENT_ID },
     })
+    expect(ledgerRepository.acquirePaymentIdempotencyLock).toHaveBeenCalledWith(
+      TX,
+      USER_ID,
+      IDEMP_KEY,
+    )
     expect(ledgerRepository.hasPendingPaymentWithIdempotencyKey).not.toHaveBeenCalled()
   })
 
-  it('throws 409 ERR_CONCURRENT_TX_CONFLICT when an in-flight PENDING_SETTLEMENT payment holds the same idempotency key', async () => {
-    const { adapter } = createAdapter({
+  it('throws 409 ERR_CONCURRENT_TX_CONFLICT when an in-flight PENDING_SETTLEMENT payment holds the same user idempotency key', async () => {
+    const { adapter, ledgerRepository } = createAdapter({
       ledgerRepository: {
         hasPendingPaymentWithIdempotencyKey: vi.fn().mockResolvedValue(true),
       },
@@ -193,10 +198,14 @@ describe('account payment adapter (ADR 0004, ADR 0007, ADR 0012)', () => {
           idempotencyKey: IDEMP_KEY,
           requestHash: 'hash',
         },
-        ACCOUNT_ID,
         new Date('2026-12-12T10:00:00.000Z'),
       ),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_CONCURRENT_TX_CONFLICT }))
+    expect(ledgerRepository.hasPendingPaymentWithIdempotencyKey).toHaveBeenCalledWith(
+      TX,
+      USER_ID,
+      IDEMP_KEY,
+    )
 
     const okAdapter = createAdapter()
     await expect(
@@ -209,7 +218,6 @@ describe('account payment adapter (ADR 0004, ADR 0007, ADR 0012)', () => {
           idempotencyKey: IDEMP_KEY,
           requestHash: 'hash',
         },
-        ACCOUNT_ID,
         new Date('2026-12-12T10:00:00.000Z'),
       ),
     ).resolves.toBeNull()

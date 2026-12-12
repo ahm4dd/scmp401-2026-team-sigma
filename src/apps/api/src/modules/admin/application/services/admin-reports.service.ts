@@ -151,7 +151,36 @@ const TIER_DEFAULT_PD: Readonly<Record<ReportRiskTierValue, string>> = {
   CRITICAL: '0.5000',
 }
 const DEFAULT_LGD = '0.7500'
+const MAX_EXPORT_AUDIT_ROWS = 5000
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+
+function toRiskProfileExposureData(
+  row: RiskExposureViewRow,
+  ead: Money,
+  el: Money,
+  gp: Money,
+  nrp: Money,
+): RiskProfileExposureData {
+  return {
+    riskProfileId: row.riskProfileId,
+    userId: row.userId,
+    trustScore: row.trustScore,
+    riskTier: row.riskTier,
+    kycScore: row.kycScore,
+    creditScore: row.creditScore,
+    tenureScore: row.tenureScore,
+    penaltyFlags: row.penaltyFlags,
+    probabilityOfDefault: Money.fromDb(row.probabilityOfDefault).roundToStorage().toDb(),
+    exposureAtDefault: ead.roundToStorage().toDb(),
+    lossGivenDefault: Money.fromDb(row.lossGivenDefault).roundToStorage().toDb(),
+    expectedLoss: el.roundToStorage().toDb(),
+    grossProfit: gp.roundToStorage().toDb(),
+    netRiskAdjustedProfit: nrp.roundToStorage().toDb(),
+    consecutiveNegativeCycles: row.consecutiveNegativeCycles,
+    overdraftSuspended: row.overdraftSuspended,
+    evaluatedAt: row.evaluatedAt.toISOString(),
+  }
+}
 
 interface MetricAccumulator {
   count: number
@@ -397,6 +426,8 @@ export class AdminReportsService {
     const { from, to } = assertValidDateRange(input.from, input.to)
     const decodedCursor =
       input.cursor === undefined ? undefined : decodeSecurityAuditCursor(input.cursor)
+    const effectivePageSize =
+      input.format !== 'json' && input.cursor === undefined ? MAX_EXPORT_AUDIT_ROWS : input.pageSize
     const result = await this.reportingRepository.querySecurityAudit({
       from,
       to,
@@ -404,7 +435,7 @@ export class AdminReportsService {
       ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
       amlOnly: input.amlOnly,
       ...(decodedCursor === undefined ? {} : { cursor: decodedCursor }),
-      pageSize: input.pageSize,
+      pageSize: effectivePageSize,
     })
 
     const generatedAt = this.clock.now().toISOString()
@@ -473,17 +504,24 @@ export class AdminReportsService {
     }
 
     if (input.format === 'pdf') {
+      const metadataLines = [
+        `Generated At: ${report.generatedAt}`,
+        `Window: ${report.from} .. ${report.to}`,
+        `Summary: total=${report.summary.totalEvents}, lockouts=${report.summary.lockoutCount}, resets=${report.summary.recoveryResetCount}, aml=${report.summary.amlFlagCount}, unauthorized=${report.summary.unauthorizedAccessCount}`,
+      ]
+      if (result.hasMore) {
+        metadataLines.push(
+          `Export Truncated: Showing first ${MAX_EXPORT_AUDIT_ROWS} of ${report.summary.totalEvents} matching events`,
+        )
+      }
+
       return {
         format: 'pdf',
         contentType: 'application/pdf',
         filename: `security-audit-${report.from.slice(0, 10)}-to-${report.to.slice(0, 10)}.pdf`,
         document: exportToPdf({
           title: 'Team SIGMA Security & Recovery Audit Report',
-          metadataLines: [
-            `Generated At: ${report.generatedAt}`,
-            `Window: ${report.from} .. ${report.to}`,
-            `Summary: total=${report.summary.totalEvents}, lockouts=${report.summary.lockoutCount}, resets=${report.summary.recoveryResetCount}, aml=${report.summary.amlFlagCount}, unauthorized=${report.summary.unauthorizedAccessCount}`,
-          ],
+          metadataLines,
           bodyLines: entries.map(
             (e) =>
               `${e.timestamp} | ${e.action} | ${e.outcome} | reason=${e.reasonCode ?? 'NONE'} | req=${e.requestId} | hash=${e.entryHash.slice(0, 16)}`,
@@ -516,6 +554,7 @@ export class AdminReportsService {
     let overdraftSuspendedCount = 0
 
     const byTier = new Map<ReportRiskTierValue, RiskExposureViewRow[]>()
+    const allProfiles: RiskProfileExposureData[] = []
     const flaggedProfiles: RiskProfileExposureData[] = []
 
     for (const row of rows) {
@@ -539,26 +578,11 @@ export class AdminReportsService {
         byTier.set(row.riskTier, [row])
       }
 
+      const profileExposure = toRiskProfileExposureData(row, ead, el, gp, nrp)
+      allProfiles.push(profileExposure)
+
       if (nrp.isNegative() || row.overdraftSuspended) {
-        flaggedProfiles.push({
-          riskProfileId: row.riskProfileId,
-          userId: row.userId,
-          trustScore: row.trustScore,
-          riskTier: row.riskTier,
-          kycScore: row.kycScore,
-          creditScore: row.creditScore,
-          tenureScore: row.tenureScore,
-          penaltyFlags: row.penaltyFlags,
-          probabilityOfDefault: Money.fromDb(row.probabilityOfDefault).roundToStorage().toDb(),
-          exposureAtDefault: ead.roundToStorage().toDb(),
-          lossGivenDefault: Money.fromDb(row.lossGivenDefault).roundToStorage().toDb(),
-          expectedLoss: el.roundToStorage().toDb(),
-          grossProfit: gp.roundToStorage().toDb(),
-          netRiskAdjustedProfit: nrp.roundToStorage().toDb(),
-          consecutiveNegativeCycles: row.consecutiveNegativeCycles,
-          overdraftSuspended: row.overdraftSuspended,
-          evaluatedAt: row.evaluatedAt.toISOString(),
-        })
+        flaggedProfiles.push(profileExposure)
       }
     }
 
@@ -645,7 +669,7 @@ export class AdminReportsService {
             },
             { header: 'overdraftSuspended', kind: 'boolean', value: (r) => r.overdraftSuspended },
           ],
-          flaggedProfiles,
+          allProfiles,
         ),
       }
     }

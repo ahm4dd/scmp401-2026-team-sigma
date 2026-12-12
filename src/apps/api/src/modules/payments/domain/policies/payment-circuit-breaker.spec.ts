@@ -95,4 +95,36 @@ describe('payment circuit breaker (SRS §6 safety NFR)', () => {
       openedAtMs: null,
     })
   })
+
+  it('releases HALF_OPEN probe slot without closing circuit when aborted before gateway call', () => {
+    const breaker = new PaymentCircuitBreaker({ failureThreshold: 1, resetTimeoutMs: 5000 })
+    const t0 = new Date('2026-12-12T10:00:00.000Z')
+
+    // No-op when CLOSED or OPEN
+    breaker.releaseHalfOpenProbe()
+    expect(breaker.getSnapshot().state).toBe('CLOSED')
+
+    breaker.recordInfraFailure(t0)
+    expect(breaker.getSnapshot().state).toBe('OPEN')
+    breaker.releaseHalfOpenProbe()
+    expect(breaker.getSnapshot().state).toBe('OPEN')
+
+    // Acquire HALF_OPEN probe slot, abort before gateway, release slot -> next attempt allowed
+    const afterCooldown = new Date(t0.getTime() + 5000)
+    expect(breaker.tryAcquireAttempt(afterCooldown)).toEqual({
+      allowed: true,
+      isHalfOpenProbe: true,
+    })
+    expect(breaker.tryAcquireAttempt(afterCooldown)).toEqual({
+      allowed: false,
+      isHalfOpenProbe: false,
+    })
+
+    breaker.releaseHalfOpenProbe()
+    expect(breaker.getSnapshot().state).toBe('HALF_OPEN')
+    expect(breaker.tryAcquireAttempt(afterCooldown)).toEqual({
+      allowed: true,
+      isHalfOpenProbe: true,
+    })
+  })
 })

@@ -92,9 +92,14 @@ export class AccountPaymentAdapter implements AccountPaymentPort {
   async checkIdempotencyAndInFlightInTx(
     tx: TransactionContext,
     context: PaymentIdempotencyContext,
-    sourceAccountId: string,
     now: Date,
   ): Promise<PaymentIdempotencyReplayResult | null> {
+    await this.ledgerRepository.acquirePaymentIdempotencyLock(
+      tx,
+      context.userId,
+      context.idempotencyKey,
+    )
+
     const replay = await checkIdempotencyInTxWithStore(this.idempotencyStore, tx, context, now)
     if (replay !== null) {
       return replay
@@ -102,7 +107,7 @@ export class AccountPaymentAdapter implements AccountPaymentPort {
 
     const hasInFlight = await this.ledgerRepository.hasPendingPaymentWithIdempotencyKey(
       tx,
-      sourceAccountId,
+      context.userId,
       context.idempotencyKey,
     )
     if (hasInFlight) {

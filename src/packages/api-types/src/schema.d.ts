@@ -8924,6 +8924,71 @@ export interface operations {
           }
         }
       }
+      /** @description Validation Failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
     }
   }
   createPayment: {
@@ -9176,6 +9241,71 @@ export interface operations {
       }
       /** @description Forbidden */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /**
+             * Format: uri
+             * @description Stable problem URI identifying the canonical error code.
+             * @example https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+             */
+            type: string
+            /**
+             * @description Standard HTTP reason phrase for the response status.
+             * @example Unprocessable Entity
+             */
+            title: string
+            /**
+             * @description HTTP status code mapped from the frozen error catalog.
+             * @example 422
+             */
+            status: number
+            /**
+             * @description Safe human-readable error description.
+             * @example Request validation failed.
+             */
+            detail: string
+            /**
+             * @description Request path where the problem occurred.
+             * @example /api/v1/transfers
+             */
+            instance: string
+            /**
+             * @description Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+             * @example ERR_VALIDATION_FAILED
+             */
+            errorCode: string
+            /**
+             * @description Correlation identifier matching the X-Request-Id response header.
+             * @example req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+             */
+            requestId: string
+            /**
+             * Format: date-time
+             * @description UTC ISO 8601 timestamp when the problem response was created.
+             * @example 2026-12-10T18:30:00.000Z
+             */
+            timestamp: string
+            /** @description Present only on 422 ERR_VALIDATION_FAILED responses. */
+            errors?: {
+              /**
+               * @description RFC 6901 JSON Pointer to the invalid request field.
+               * @example /amount
+               */
+              pointer: string
+              /**
+               * @description Safe constraint message without echoing the submitted value.
+               * @example Amount must be a positive decimal string with at most 2 decimal places.
+               */
+              detail: string
+            }[]
+          }
+        }
+      }
+      /** @description Not Found */
+      404: {
         headers: {
           [name: string]: unknown
         }

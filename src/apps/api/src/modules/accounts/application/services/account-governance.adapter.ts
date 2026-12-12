@@ -63,11 +63,11 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
       if (!account) {
         throw new DomainError(ErrorCode.ERR_NOT_FOUND)
       }
-      if (account.status !== 'ACTIVE') {
-        throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
-      }
       if (account.version !== input.expectedVersion) {
         throw new DomainError(ErrorCode.ERR_PRECONDITION_FAILED)
+      }
+      if (account.status !== 'ACTIVE') {
+        throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
       }
 
       const previousStatus = account.status
@@ -140,11 +140,11 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
       if (!account) {
         throw new DomainError(ErrorCode.ERR_NOT_FOUND)
       }
-      if (account.status !== 'FROZEN') {
-        throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
-      }
       if (account.version !== input.expectedVersion) {
         throw new DomainError(ErrorCode.ERR_PRECONDITION_FAILED)
+      }
+      if (account.status !== 'FROZEN') {
+        throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
       }
 
       const previousStatus = account.status

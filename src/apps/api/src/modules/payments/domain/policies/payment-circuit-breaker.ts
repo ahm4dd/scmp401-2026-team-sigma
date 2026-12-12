@@ -10,6 +10,11 @@ export interface PaymentCircuitBreakerOptions {
   readonly resetTimeoutMs?: number
 }
 
+export interface CircuitAttemptGrant {
+  readonly allowed: boolean
+  readonly isHalfOpenProbe: boolean
+}
+
 export interface PaymentCircuitBreakerSnapshot {
   readonly state: CircuitBreakerState
   readonly consecutiveFailures: number
@@ -44,9 +49,9 @@ export class PaymentCircuitBreaker {
     this.#resetTimeoutMs = resetTimeoutMs
   }
 
-  canAttempt(now: Date): boolean {
+  tryAcquireAttempt(now: Date): CircuitAttemptGrant {
     if (this.#state === 'CLOSED') {
-      return true
+      return { allowed: true, isHalfOpenProbe: false }
     }
 
     if (this.#state === 'OPEN') {
@@ -54,17 +59,27 @@ export class PaymentCircuitBreaker {
       if (openedAt !== null && now.getTime() >= openedAt + this.#resetTimeoutMs) {
         this.#state = 'HALF_OPEN'
         this.#halfOpenProbeInFlight = true
-        return true
+        return { allowed: true, isHalfOpenProbe: true }
       }
-      return false
+      return { allowed: false, isHalfOpenProbe: false }
     }
 
     // HALF_OPEN admits exactly one probe while waiting for outcome.
     if (this.#halfOpenProbeInFlight) {
-      return false
+      return { allowed: false, isHalfOpenProbe: false }
     }
     this.#halfOpenProbeInFlight = true
-    return true
+    return { allowed: true, isHalfOpenProbe: true }
+  }
+
+  canAttempt(now: Date): boolean {
+    return this.tryAcquireAttempt(now).allowed
+  }
+
+  releaseHalfOpenProbe(): void {
+    if (this.#state === 'HALF_OPEN' && this.#halfOpenProbeInFlight) {
+      this.#halfOpenProbeInFlight = false
+    }
   }
 
   recordSuccess(): void {

@@ -129,7 +129,6 @@ export interface AccountPaymentPort {
   checkIdempotencyAndInFlightInTx(
     tx: TransactionContext,
     context: PaymentIdempotencyContext,
-    sourceAccountId: string,
     now: Date,
   ): Promise<PaymentIdempotencyReplayResult | null>
   getEffectiveOverdraftLimit(userId: string): Promise<Money | undefined>

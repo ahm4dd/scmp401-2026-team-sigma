@@ -190,7 +190,7 @@ describe('drizzle outbox worker repository (ADR 0005)', () => {
     expect(insertMock).not.toHaveBeenCalled()
   })
 
-  it('classifies broken payload and PG 22xxx/23xxx as POISON, and 55P03 as RETRYABLE_ERROR', async () => {
+  it('classifies broken payload and PG 22xxx/23xxx as POISON, 55P03 as LOCK_CONTENTION, and 08xxx as RETRYABLE_ERROR', async () => {
     const makeClaimDb = (rowPayload: unknown, insertError?: unknown) => {
       const selectMock = vi
         .fn()
@@ -264,18 +264,39 @@ describe('drizzle outbox worker repository (ADR 0005)', () => {
       sqlState: '23514',
     })
 
-    const repoRetryable = new DrizzleOutboxWorkerRepository(
+    const repoContention = new DrizzleOutboxWorkerRepository(
       makeClaimDb(VALID_PAYLOAD, { code: '55P03' }),
+      createConfig(),
+    )
+    await expect(repoContention.appendAuditAndLeaseNextPending(NOW, 30_000)).resolves.toMatchObject(
+      {
+        status: 'LOCK_CONTENTION',
+        sqlState: '55P03',
+      },
+    )
+
+    const repoRetryable = new DrizzleOutboxWorkerRepository(
+      makeClaimDb(VALID_PAYLOAD, { code: '08006' }),
       createConfig(),
     )
     await expect(repoRetryable.appendAuditAndLeaseNextPending(NOW, 30_000)).resolves.toMatchObject({
       status: 'RETRYABLE_ERROR',
-      sqlState: '55P03',
+      sqlState: '08006',
     })
   })
 
-  it('supports markProcessed, scheduleRetry, markFailed, listFailedEvents, and countFailedEvents', async () => {
-    const updateWhere = vi.fn().mockResolvedValue(undefined)
+  it('supports markProcessed, guarded scheduleRetry/markFailed, listFailedEvents, countFailedEvents, and wraps DB errors', async () => {
+    const returningMock = vi
+      .fn()
+      .mockResolvedValueOnce([{ outboxId: OUTBOX_ID }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ outboxId: OUTBOX_ID }])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('mark failed boom'))
+    const updateWhere = vi
+      .fn()
+      .mockResolvedValueOnce(undefined) // markProcessed ok
+      .mockReturnValue({ returning: returningMock })
     const selectList = vi.fn().mockReturnValue({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
@@ -290,20 +311,36 @@ describe('drizzle outbox worker repository (ADR 0005)', () => {
         where: vi.fn().mockResolvedValue([{ count: 3 }]),
       }),
     })
+    const selectCountErr = vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockRejectedValue(new Error('count fail')),
+      }),
+    })
 
     const db = {
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue({ where: updateWhere }) }),
-      select: vi.fn().mockImplementationOnce(selectList).mockImplementationOnce(selectCount),
+      select: vi
+        .fn()
+        .mockImplementationOnce(selectList)
+        .mockImplementationOnce(selectCount)
+        .mockImplementationOnce(selectCountErr),
     } as unknown as DrizzleExecutor
 
     const repo = new DrizzleOutboxWorkerRepository(db, createConfig())
     await repo.markProcessed(OUTBOX_ID, NOW)
-    await repo.scheduleRetry(OUTBOX_ID, 2, NOW)
-    await repo.markFailed(OUTBOX_ID, 5, NOW)
-    expect(updateWhere).toHaveBeenCalledTimes(3)
+    await expect(repo.scheduleRetry(OUTBOX_ID, 1, 2, NOW)).resolves.toBe(true)
+    await expect(repo.scheduleRetry(OUTBOX_ID, 1, 2, NOW)).resolves.toBe(false)
+    await expect(repo.markFailed(OUTBOX_ID, 4, 5, NOW)).resolves.toBe(true)
+    await expect(repo.markFailed(OUTBOX_ID, 4, 5, NOW)).resolves.toBe(false)
+    await expect(repo.markFailed(OUTBOX_ID, 4, 5, NOW)).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
 
     const failed = await repo.listFailedEvents(50)
     expect(failed).toHaveLength(1)
     await expect(repo.countFailedEvents()).resolves.toBe(3)
+    await expect(repo.countFailedEvents()).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
   })
 })

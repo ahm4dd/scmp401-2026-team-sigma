@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { PaymentGatewayError } from '@/modules/payments/application/ports/payment-gateway.port.js'
@@ -45,17 +45,21 @@ function isAbortError(error: unknown): boolean {
 @Injectable()
 export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
   constructor(
-    @Optional()
+    @Inject(ConfigService)
     private readonly config: ConfigService<Env, true> | null = null,
   ) {}
 
   async authorizeAndSettle(request: PaymentGatewayAuthorizeRequest): Promise<PaymentGatewayResult> {
+    const nodeEnv = this.config?.get('NODE_ENV', { infer: true })
     const gatewayUrl = this.config?.get('PAYMENT_GATEWAY_URL', { infer: true })
     const apiKey = this.config?.get('PAYMENT_GATEWAY_API_KEY', { infer: true })
     const timeoutMs =
       this.config?.get('PAYMENT_GATEWAY_TIMEOUT_MS', { infer: true }) ?? DEFAULT_TIMEOUT_MS
 
     if (isSandboxUrl(gatewayUrl)) {
+      if (nodeEnv === 'production') {
+        throw PaymentGatewayError.unavailable('Sandbox payment gateway is forbidden in production.')
+      }
       return {
         status: 'SETTLED',
         gatewayReference: `sandbox_${request.paymentId.replaceAll('-', '').slice(0, 16)}`,
@@ -65,6 +69,9 @@ export class HttpPaymentGatewayAdapter implements PaymentGatewayPort {
     const targetUrl = gatewayUrl
     if (!targetUrl) {
       throw PaymentGatewayError.unavailable('Payment gateway URL is missing.')
+    }
+    if (nodeEnv === 'production' && !targetUrl.startsWith('https://')) {
+      throw PaymentGatewayError.unavailable('Payment gateway must use HTTPS in production.')
     }
 
     const controller = new AbortController()

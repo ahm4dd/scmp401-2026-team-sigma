@@ -1,8 +1,7 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Interval } from '@nestjs/schedule'
 
-import { getPgErrorDetails } from '@/app/database/drizzle-transaction.js'
 import { ACCOUNT_OVERDRAFT_SUSPENSION_PORT_TOKEN } from '@/modules/accounts/application/ports/account-overdraft-suspension.port.js'
 import {
   OUTBOX_NOTIFICATION_PORT_TOKEN,
@@ -10,6 +9,7 @@ import {
 } from '@/modules/outbox/application/ports/outbox-worker.port.js'
 import { OutboxPoisonPayloadError } from '@/modules/outbox/domain/outbox-envelope.js'
 import { CLOCK_PORT_TOKEN, systemClock } from '@/shared-kernel/application/ports/clock.port.js'
+import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 
 import type { Env } from '@/app/config/env.schema.js'
 import type { AccountOverdraftSuspensionPort } from '@/modules/accounts/application/ports/account-overdraft-suspension.port.js'
@@ -68,10 +68,8 @@ export class OutboxWorkerService {
     @Inject(OUTBOX_NOTIFICATION_PORT_TOKEN)
     private readonly notificationPort: OutboxNotificationPort,
     private readonly config: ConfigService<Env, true>,
-    @Optional()
     @Inject(ACCOUNT_OVERDRAFT_SUSPENSION_PORT_TOKEN)
     accountOverdraftSuspensionPort: AccountOverdraftSuspensionPort | null = null,
-    @Optional()
     @Inject(CLOCK_PORT_TOKEN)
     clock: ClockPort = systemClock,
   ) {
@@ -170,9 +168,27 @@ export class OutboxWorkerService {
 
     if (claim.status === 'POISON') {
       const attemptCount = claim.retryCount + 1
-      await this.repository.markFailed(claim.outboxId, attemptCount, now)
-      this.#logFailedTransition(claim.eventId, claim.eventType, claim.sqlState, attemptCount)
+      const transitioned = await this.repository.markFailed(
+        claim.outboxId,
+        claim.retryCount,
+        attemptCount,
+        now,
+      )
+      if (transitioned) {
+        this.#logFailedTransition(claim.eventId, claim.eventType, claim.sqlState, attemptCount)
+      }
       return 'failed'
+    }
+
+    if (claim.status === 'LOCK_CONTENTION') {
+      const nextRetryAt = new Date(now.getTime() + BASE_RETRY_BACKOFF_MS)
+      await this.repository.scheduleRetry(
+        claim.outboxId,
+        claim.retryCount,
+        claim.retryCount,
+        nextRetryAt,
+      )
+      return 'retried'
     }
 
     if (claim.status === 'RETRYABLE_ERROR') {
@@ -193,17 +209,19 @@ export class OutboxWorkerService {
       return 'processed'
     } catch (error) {
       const failureTime = this.#clock.now()
-      const pgDetails = getPgErrorDetails(error)
+      const errorCode = error instanceof DomainError ? error.code : null
       const attemptCount = claim.retryCount + 1
 
       if (error instanceof OutboxPoisonPayloadError) {
-        await this.repository.markFailed(claim.outboxId, attemptCount, failureTime)
-        this.#logFailedTransition(
-          claim.eventId,
-          claim.eventType,
-          pgDetails.sqlState ?? null,
+        const transitioned = await this.repository.markFailed(
+          claim.outboxId,
+          claim.retryCount,
           attemptCount,
+          failureTime,
         )
+        if (transitioned) {
+          this.#logFailedTransition(claim.eventId, claim.eventType, errorCode, attemptCount)
+        }
         return 'failed'
       }
 
@@ -212,7 +230,7 @@ export class OutboxWorkerService {
         claim.eventId,
         claim.eventType,
         claim.retryCount,
-        pgDetails.sqlState ?? null,
+        errorCode,
         maxRetries,
         failureTime,
       )
@@ -230,13 +248,20 @@ export class OutboxWorkerService {
   ): Promise<'retried' | 'failed'> {
     const attemptCount = currentRetryCount + 1
     if (attemptCount >= maxRetries) {
-      await this.repository.markFailed(outboxId, attemptCount, now)
-      this.#logFailedTransition(eventId, eventType, sqlState, attemptCount)
+      const transitioned = await this.repository.markFailed(
+        outboxId,
+        currentRetryCount,
+        attemptCount,
+        now,
+      )
+      if (transitioned) {
+        this.#logFailedTransition(eventId, eventType, sqlState, attemptCount)
+      }
       return 'failed'
     }
 
     const nextRetryAt = new Date(now.getTime() + computeBackoffMs(attemptCount))
-    await this.repository.scheduleRetry(outboxId, attemptCount, nextRetryAt)
+    await this.repository.scheduleRetry(outboxId, currentRetryCount, attemptCount, nextRetryAt)
     return 'retried'
   }
 

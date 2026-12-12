@@ -1,4 +1,4 @@
-import { Global, Inject, Module, Optional } from '@nestjs/common'
+import { Global, Inject, Module } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { createDatabaseClient } from '@workspace/database'
 import { Pool } from 'pg'
@@ -100,10 +100,8 @@ export class DatabaseModule implements OnModuleInit, OnModuleDestroy {
     @Inject(DB_CONNECTION_TOKEN)
     private readonly connection: GatedDatabaseConnection | null,
     private readonly configService: ConfigService<Env, true>,
-    @Optional()
     @Inject(REPORTING_DB_POOL_TOKEN)
     reportingPool: Pool | null = null,
-    @Optional()
     @Inject(REPORTING_CONNECTION_TOKEN)
     reportingConnection: GatedReportingConnection | null = null,
   ) {

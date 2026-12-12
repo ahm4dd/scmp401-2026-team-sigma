@@ -327,6 +327,51 @@ export const envSchema = z
           message: 'RATE_LIMIT_AUTH_MAX must not exceed 5 req/window in production.',
         })
       }
+      if (env.PAYMENT_GATEWAY_URL === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_URL'],
+          message: 'PAYMENT_GATEWAY_URL is required in production.',
+        })
+      } else {
+        const parsedGatewayUrl = new URL(env.PAYMENT_GATEWAY_URL)
+        const host = parsedGatewayUrl.hostname.toLowerCase()
+        if (parsedGatewayUrl.protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['PAYMENT_GATEWAY_URL'],
+            message: 'PAYMENT_GATEWAY_URL must use https:// in production (SRS §6).',
+          })
+        }
+        if (isLoopbackHost(host) || host === 'sandbox.local' || host.endsWith('.local')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['PAYMENT_GATEWAY_URL'],
+            message:
+              'PAYMENT_GATEWAY_URL must not target a loopback or .local sandbox host in production.',
+          })
+        }
+      }
+      if (env.PAYMENT_GATEWAY_API_KEY === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_API_KEY'],
+          message: 'PAYMENT_GATEWAY_API_KEY is required in production.',
+        })
+      } else if (isPlaceholderSecret(env.PAYMENT_GATEWAY_API_KEY)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_API_KEY'],
+          message: 'PAYMENT_GATEWAY_API_KEY must not use a placeholder value in production.',
+        })
+      }
+      if (env.PAYMENT_GATEWAY_TIMEOUT_MS > 5000) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_TIMEOUT_MS'],
+          message: 'PAYMENT_GATEWAY_TIMEOUT_MS must not exceed 5000 ms in production (SRS §6).',
+        })
+      }
     }
 
     validateSecretField(ctx, 'JWT_SECRET', env.JWT_SECRET, requireRuntimeConfig, isProduction)

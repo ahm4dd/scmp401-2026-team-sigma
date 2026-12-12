@@ -30,6 +30,11 @@ export class MerchantsController {
   @ApiResponse({ status: 400, description: 'Bad Request', standardSchema: problemDetailsSchema })
   @ApiResponse({ status: 401, description: 'Unauthorized', standardSchema: problemDetailsSchema })
   @ApiResponse({ status: 403, description: 'Forbidden', standardSchema: problemDetailsSchema })
+  @ApiResponse({
+    status: 422,
+    description: 'Validation Failed',
+    standardSchema: problemDetailsSchema,
+  })
   async listMerchants(
     @Query({ schema: listMerchantsQuerySchema }) query: ListMerchantsQuery,
     @Res({ passthrough: true }) res: Response,

@@ -37,6 +37,8 @@ const VALID_PROD_ENV = {
   COOKIE_SECRET: 'prod-cookie-secret-with-more-than-32-random-chars-02',
   MFA_ENCRYPTION_KEY: REAL_MFA_KEY,
   BACKUP_CODE_PEPPER: 'prod-backup-pepper-with-more-than-32-random-chars-03',
+  PAYMENT_GATEWAY_URL: 'https://gateway.sigma-bank.example/v1/payments',
+  PAYMENT_GATEWAY_API_KEY: 'prod-payment-gateway-api-key-with-32-chars',
 } as const
 
 describe('env schema database connection strings (ADR 0003)', () => {
@@ -503,5 +505,68 @@ describe('env schema reporting pool, gateway & outbox defaults (S3-23)', () => {
     ).toBe(false)
     expect(envSchema.safeParse({ NODE_ENV: 'test', OUTBOX_BATCH_SIZE: '501' }).success).toBe(false)
     expect(envSchema.safeParse({ NODE_ENV: 'test', OUTBOX_MAX_RETRIES: '21' }).success).toBe(false)
+  })
+
+  it('fails closed in production when payment gateway URL, API key, or >5s timeout are unsafe', () => {
+    expect(envSchema.safeParse(VALID_PROD_ENV).success).toBe(true)
+
+    const missingGateway = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      PAYMENT_GATEWAY_URL: undefined,
+      PAYMENT_GATEWAY_API_KEY: undefined,
+    })
+    expect(missingGateway.success).toBe(false)
+    expect(missingGateway.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['PAYMENT_GATEWAY_URL'] }),
+    )
+    expect(missingGateway.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['PAYMENT_GATEWAY_API_KEY'] }),
+    )
+
+    const insecureHttp = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      PAYMENT_GATEWAY_URL: 'http://gateway.sigma-bank.example/v1/payments',
+    })
+    expect(insecureHttp.success).toBe(false)
+    expect(insecureHttp.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['PAYMENT_GATEWAY_URL'],
+        message: 'PAYMENT_GATEWAY_URL must use https:// in production (SRS §6).',
+      }),
+    )
+
+    const dotLocal = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      PAYMENT_GATEWAY_URL: 'https://sandbox.payment-gateway.local',
+    })
+    expect(dotLocal.success).toBe(false)
+    expect(dotLocal.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['PAYMENT_GATEWAY_URL'],
+        message:
+          'PAYMENT_GATEWAY_URL must not target a loopback or .local sandbox host in production.',
+      }),
+    )
+
+    const placeholderKey = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      PAYMENT_GATEWAY_API_KEY: 'replace-me',
+    })
+    expect(placeholderKey.success).toBe(false)
+    expect(placeholderKey.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ['PAYMENT_GATEWAY_API_KEY'] }),
+    )
+
+    const excessTimeout = envSchema.safeParse({
+      ...VALID_PROD_ENV,
+      PAYMENT_GATEWAY_TIMEOUT_MS: '5001',
+    })
+    expect(excessTimeout.success).toBe(false)
+    expect(excessTimeout.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['PAYMENT_GATEWAY_TIMEOUT_MS'],
+        message: 'PAYMENT_GATEWAY_TIMEOUT_MS must not exceed 5000 ms in production (SRS §6).',
+      }),
+    )
   })
 })

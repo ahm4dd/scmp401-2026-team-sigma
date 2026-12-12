@@ -458,6 +458,63 @@ describe('payments & merchant gateway HTTP + PG18 E2E (UR-7, SR-3.5, SRS §6, AD
     expect(accountRow?.balance).toBe('-150.0000')
   })
 
+  it('force-posts an already gateway-SETTLED hold when account is FROZEN mid-flight (C1 / ADR 0007)', async () => {
+    const accRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(sessionA))
+      .send({ accountType: 'CURRENT', openingDeposit: '600.00' })
+      .expect(201)
+    const accountId = accRes.body.accountId as string
+
+    controllableGateway.handler = async (gwReq) => {
+      await seedClient.query(
+        `UPDATE accounts_schema.accounts
+            SET status = 'FROZEN', freeze_reason_code = 'FRAUD_REVIEW', version = version + 1
+          WHERE account_id = $1`,
+        [accountId],
+      )
+      return {
+        status: 'SETTLED',
+        gatewayReference: `frozen_forced_${gwReq.paymentId.slice(0, 8)}`,
+      }
+    }
+
+    const payRes = await request(app.getHttpServer())
+      .post('/api/v1/payments')
+      .set(withCsrf(sessionA))
+      .set('x-idempotency-key', randomUUID())
+      .send({
+        fromAccountId: accountId,
+        merchantId: zeroFeeMerchantId,
+        invoiceReference: 'INV-FROZEN-FORCED',
+        amount: '200.00',
+      })
+      .expect(201)
+    expect(payRes.body.status).toBe('COMPLETED')
+    expect(payRes.body.balanceAfter).toBe('400.0000')
+
+    const [accountRow] = await db
+      .select({ balance: accounts.balance, status: accounts.status })
+      .from(accounts)
+      .where(eq(accounts.accountId, accountId))
+    expect(accountRow).toEqual({ balance: '400.0000', status: 'FROZEN' })
+
+    // Any NEW payment authorization on the frozen account is blocked with 409 ERR_ACCOUNT_STATE_INVALID
+    controllableGateway.reset()
+    const newPayOnFrozen = await request(app.getHttpServer())
+      .post('/api/v1/payments')
+      .set(withCsrf(sessionA))
+      .set('x-idempotency-key', randomUUID())
+      .send({
+        fromAccountId: accountId,
+        merchantId: zeroFeeMerchantId,
+        invoiceReference: 'INV-AFTER-FREEZE',
+        amount: '10.00',
+      })
+      .expect(409)
+    expect(newPayOnFrozen.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
+  })
+
   it('releases holds cleanly on DECLINED and TIMEOUT, then opens circuit breaker after 5 infra failures', async () => {
     const accRes = await request(app.getHttpServer())
       .post('/api/v1/accounts')
@@ -661,5 +718,78 @@ describe('payments & merchant gateway HTTP + PG18 E2E (UR-7, SR-3.5, SRS §6, AD
         [custB.userId],
       )
     }
+  })
+
+  it('serializes concurrent same-X-Idempotency-Key payments across different accounts without double gateway charge (H2)', async () => {
+    const acc1Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(sessionB))
+      .send({ accountType: 'CURRENT', openingDeposit: '400.00' })
+      .expect(201)
+    const acc2Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(sessionB))
+      .send({ accountType: 'CURRENT', openingDeposit: '400.00' })
+      .expect(201)
+    const acc1 = acc1Res.body.accountId as string
+    const acc2 = acc2Res.body.accountId as string
+
+    let markInGateway!: () => void
+    let releaseGateway!: () => void
+    const inGateway = new Promise<void>((resolve) => {
+      markInGateway = resolve
+    })
+    const gateRelease = new Promise<void>((resolve) => {
+      releaseGateway = resolve
+    })
+
+    controllableGateway.handler = async (gwReq) => {
+      markInGateway()
+      await gateRelease
+      return {
+        status: 'SETTLED',
+        gatewayReference: `idemp_cross_${gwReq.paymentId.slice(0, 8)}`,
+      }
+    }
+
+    const sharedKey = randomUUID()
+    const firstPromise = request(app.getHttpServer())
+      .post('/api/v1/payments')
+      .set(withCsrf(sessionB))
+      .set('x-idempotency-key', sharedKey)
+      .send({
+        fromAccountId: acc1,
+        merchantId: zeroFeeMerchantId,
+        invoiceReference: 'INV-CROSS-1',
+        amount: '50.00',
+      })
+      .then((r) => r)
+
+    await inGateway
+
+    // Concurrent request from acc2 with the SAME X-Idempotency-Key must reject with 409 WITHOUT calling gateway
+    const secondRes = await request(app.getHttpServer())
+      .post('/api/v1/payments')
+      .set(withCsrf(sessionB))
+      .set('x-idempotency-key', sharedKey)
+      .send({
+        fromAccountId: acc2,
+        merchantId: zeroFeeMerchantId,
+        invoiceReference: 'INV-CROSS-2',
+        amount: '50.00',
+      })
+      .expect(409)
+    expect(secondRes.body.errorCode).toBe(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
+
+    releaseGateway()
+    const firstRes = await firstPromise
+    expect(firstRes.status).toBe(201)
+    expect(controllableGateway.callCount).toBe(1)
+
+    const leftoverAcc2Holds = await db
+      .select()
+      .from(paymentHolds)
+      .where(eq(paymentHolds.sourceAccountId, acc2))
+    expect(leftoverAcc2Holds).toHaveLength(0)
   })
 })

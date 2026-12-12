@@ -188,6 +188,21 @@ describe('payments service 3-phase saga (SR-3.5, SRS §6)', () => {
     expect(authorizeAndSettle).toHaveBeenCalledTimes(5)
     expect(accountPaymentPort.createPendingPaymentHold).toHaveBeenCalledTimes(5)
     expect(accountPaymentPort.recordStandaloneAudit).toHaveBeenCalledTimes(1)
+    expect(accountPaymentPort.recordStandaloneAudit).toHaveBeenCalledWith([
+      expect.objectContaining({
+        aggregateId: expect.any(String),
+        audit: expect.objectContaining({
+          accountId: null,
+          resourceType: null,
+          resourceId: null,
+          reasonCode: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT,
+        }),
+        data: expect.objectContaining({
+          paymentId: null,
+          fromAccountId: null,
+        }),
+      }),
+    ])
   })
 
   it('enforces CUSTOMER ownership on GET /payments/:paymentId and audits 403', async () => {
@@ -374,7 +389,7 @@ describe('payments service 3-phase saga (SR-3.5, SRS §6)', () => {
     )
     expect(forbiddenHarness.accountPaymentPort.recordStandaloneAudit).toHaveBeenCalledTimes(1)
 
-    // Pre-hold insufficient funds writes standalone failure audit
+    // Pre-hold insufficient funds writes standalone failure audit with paymentId=null and verified accountId
     const insufficientHarness = createHarness({
       accountPaymentPort: {
         lockSourceAccountForPayment: vi.fn().mockResolvedValue({
@@ -392,9 +407,24 @@ describe('payments service 3-phase saga (SR-3.5, SRS §6)', () => {
     await expect(insufficientHarness.service.createPayment(VALID_CMD)).rejects.toThrowError(
       expect.objectContaining({ code: ErrorCode.ERR_INSUFFICIENT_FUNDS }),
     )
-    expect(insufficientHarness.accountPaymentPort.recordStandaloneAudit).toHaveBeenCalledTimes(1)
+    expect(insufficientHarness.accountPaymentPort.recordStandaloneAudit).toHaveBeenCalledWith([
+      expect.objectContaining({
+        aggregateType: 'account',
+        aggregateId: ACCOUNT_ID,
+        audit: expect.objectContaining({
+          accountId: ACCOUNT_ID,
+          resourceType: 'account',
+          resourceId: ACCOUNT_ID,
+          reasonCode: ErrorCode.ERR_INSUFFICIENT_FUNDS,
+        }),
+        data: expect.objectContaining({
+          paymentId: null,
+          fromAccountId: ACCOUNT_ID,
+        }),
+      }),
+    ])
 
-    // Mid-flight account freeze during gateway call -> release hold and throw ERR_ACCOUNT_STATE_INVALID
+    // Mid-flight account freeze during gateway SETTLED -> forced-post settlement completes cleanly (ADR 0007)
     const frozenMidFlightHarness = createHarness({
       accountPaymentPort: {
         lockSourceAccountForPayment: vi
@@ -421,12 +451,52 @@ describe('payments service 3-phase saga (SR-3.5, SRS §6)', () => {
           }),
       },
     })
-    await expect(frozenMidFlightHarness.service.createPayment(VALID_CMD)).rejects.toThrowError(
-      expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID }),
-    )
+    await expect(frozenMidFlightHarness.service.createPayment(VALID_CMD)).resolves.toEqual({
+      replayed: false,
+      body: expect.objectContaining({
+        status: 'COMPLETED',
+        totalAmount: '101.5000',
+        balanceAfter: '898.5000',
+      }),
+    })
+    expect(frozenMidFlightHarness.accountPaymentPort.applySettledPayment).toHaveBeenCalledTimes(1)
     expect(
       frozenMidFlightHarness.accountPaymentPort.releaseFailedPaymentHold,
-    ).toHaveBeenCalledTimes(1)
+    ).not.toHaveBeenCalled()
+
+    // Defensive CLOSED account state during Phase 3A -> throws ERR_TX_ROLLBACK without marking hold FAILED
+    const closedMidFlightHarness = createHarness({
+      accountPaymentPort: {
+        lockSourceAccountForPayment: vi
+          .fn()
+          .mockResolvedValueOnce({
+            accountId: ACCOUNT_ID,
+            userId: ACTOR_ID,
+            accountType: 'CURRENT',
+            status: 'ACTIVE',
+            balance: Money.fromDb('1000.0000'),
+            overdraftLimit: Money.zero(),
+            minBalanceFloor: Money.zero(),
+            version: 1,
+          })
+          .mockResolvedValueOnce({
+            accountId: ACCOUNT_ID,
+            userId: ACTOR_ID,
+            accountType: 'CURRENT',
+            status: 'CLOSED',
+            balance: Money.fromDb('1000.0000'),
+            overdraftLimit: Money.zero(),
+            minBalanceFloor: Money.zero(),
+            version: 2,
+          }),
+      },
+    })
+    await expect(closedMidFlightHarness.service.createPayment(VALID_CMD)).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }),
+    )
+    expect(
+      closedMidFlightHarness.accountPaymentPort.releaseFailedPaymentHold,
+    ).not.toHaveBeenCalled()
 
     // >= $10,000 payment emits both payment.completed and aml.flagged outbox events
     const amlHarness = createHarness({
@@ -455,5 +525,78 @@ describe('payments service 3-phase saga (SR-3.5, SRS §6)', () => {
         expect.objectContaining({ eventType: 'aml.flagged' }),
       ]),
     )
+  })
+
+  it('releases HALF_OPEN circuit probe slot when Phase 1 rejects or replays, and handles non-Error gateway throws', async () => {
+    let nowMs = new Date('2026-12-12T10:00:00.000Z').getTime()
+    const clock = { now: () => new Date(nowMs) }
+    const breaker = new PaymentCircuitBreaker({ failureThreshold: 1, resetTimeoutMs: 30_000 })
+
+    // 1. Non-Error throw from gateway still records infra failure and opens circuit
+    const nonErrorGateway = vi.fn().mockRejectedValueOnce('raw string outage').mockResolvedValue({
+      status: 'SETTLED',
+      gatewayReference: 'gw_recovered',
+    })
+    const { accountPaymentPort, outboxWriter } = createHarness({
+      circuitBreaker: breaker,
+      paymentGateway: { authorizeAndSettle: nonErrorGateway },
+    })
+
+    const recoveryCooldownPort: RecoveryCooldownPort = {
+      getCooldownStatus: vi.fn().mockResolvedValue({
+        active: false,
+        cooldownUntil: null,
+        dailyOutboundCap: '200.0000',
+      }),
+    }
+    let seq = 0
+    const service = new PaymentsService(
+      accountPaymentPort,
+      { authorizeAndSettle: nonErrorGateway },
+      outboxWriter,
+      recoveryCooldownPort,
+      clock,
+      { nextId: () => `bbbbbbbb-bbbb-4bbb-8bbb-${String(++seq).padStart(12, '0')}` },
+      breaker,
+    )
+
+    await expect(service.createPayment(VALID_CMD)).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT }),
+    )
+    expect(breaker.getSnapshot().state).toBe('OPEN')
+
+    // 2. Advance clock past resetTimeoutMs -> HALF_OPEN probe fails Phase 1 (ERR_INSUFFICIENT_FUNDS)
+    nowMs += 30_000
+    vi.mocked(accountPaymentPort.lockSourceAccountForPayment).mockResolvedValueOnce({
+      accountId: ACCOUNT_ID,
+      userId: ACTOR_ID,
+      accountType: 'CURRENT',
+      status: 'ACTIVE',
+      balance: Money.fromDb('1.0000'),
+      overdraftLimit: Money.zero(),
+      minBalanceFloor: Money.zero(),
+      version: 1,
+    })
+    await expect(service.createPayment(VALID_CMD)).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_INSUFFICIENT_FUNDS }),
+    )
+    expect(breaker.getSnapshot().state).toBe('HALF_OPEN')
+
+    // 3. Another HALF_OPEN probe returns in-tx idempotency replay -> still releases probe slot
+    vi.mocked(accountPaymentPort.checkIdempotencyAndInFlightInTx).mockResolvedValueOnce({
+      replayed: true,
+      responseStatus: 201,
+      responseBody: { paymentId: 'tx_replay_probe' },
+    })
+    await expect(service.createPayment(VALID_CMD)).resolves.toMatchObject({
+      replayed: true,
+      status: 201,
+    })
+
+    // 4. Subsequent valid payment IS admitted to gateway and closes the circuit!
+    const recovered = await service.createPayment(VALID_CMD)
+    expect(recovered).toMatchObject({ replayed: false, body: { status: 'COMPLETED' } })
+    expect(breaker.getSnapshot().state).toBe('CLOSED')
+    expect(nonErrorGateway).toHaveBeenCalledTimes(2)
   })
 })

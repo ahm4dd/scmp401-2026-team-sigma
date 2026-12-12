@@ -230,5 +230,33 @@ describe('account governance adapter (SR-1.5, SR-4.4, ADR 0013)', () => {
         occurredAt: NOW,
       }),
     ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
+
+    // Stale version on already-FROZEN freeze and already-ACTIVE unfreeze -> 412 before 409 (RFC 9110 §13.2.2)
+    await expect(
+      createHarness(makeAggregate('FROZEN', 3)).adapter.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'FRAUD',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_7',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
+
+    await expect(
+      createHarness(makeAggregate('ACTIVE', 4)).adapter.unfreezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 3,
+        reasonCode: 'CLEAR',
+        complianceReference: 'COMP-1',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_8',
+        eventId: EVENT_ID,
+        occurredAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
   })
 })

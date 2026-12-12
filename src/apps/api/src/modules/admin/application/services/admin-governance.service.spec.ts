@@ -159,7 +159,7 @@ describe('admin governance service (SR-1.5, SR-4.4, ADR 0013)', () => {
     expect(callOrder).toEqual(['verifyStepUp', 'freezeCommit', 'evictRedis'])
   })
 
-  it('propagates step-up MFA rejection without freezing the account', async () => {
+  it('propagates missing X-Step-Up-Token rejection BEFORE querying account snapshot', async () => {
     const { service, accountGovernancePort } = createGovernanceHarness({
       stepUpPort: {
         verifyAndConsume: vi
@@ -180,7 +180,35 @@ describe('admin governance service (SR-1.5, SR-4.4, ADR 0013)', () => {
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
 
+    expect(accountGovernancePort.getAccountGovernanceSnapshot).not.toHaveBeenCalled()
     expect(accountGovernancePort.freezeAccount).not.toHaveBeenCalled()
+  })
+
+  it('enforces 412 If-Match precedence before 409 status check when account is already FROZEN', async () => {
+    const { service, stepUpPort } = createGovernanceHarness({
+      governancePort: {
+        getAccountGovernanceSnapshot: vi.fn().mockResolvedValue({
+          accountId: ACCOUNT_ID,
+          accountNumber: '1000000001',
+          userId: OWNER_ID,
+          status: 'FROZEN',
+          version: 3,
+        }),
+      },
+    })
+
+    await expect(
+      service.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'FRAUD_SUSPECTED',
+        stepUpToken: 'step_up_1',
+        actorId: ACTOR_ID,
+        actorRole: Role.ADMIN_AUDITOR,
+        requestId: 'req_stale_frozen',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_PRECONDITION_FAILED }))
+    expect(stepUpPort.verifyAndConsume).not.toHaveBeenCalled()
   })
 
   it('unfreezes account with compliance reference and evicts stale session cache', async () => {

@@ -224,4 +224,33 @@ describe('pg reporting repository (sigma_reporting pool)', () => {
       [],
     )
   })
+
+  it('includes live auth.* lockout/recovery actions in security-audit summary SQL and maps DB errors', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error('fin boom'))
+      .mockRejectedValueOnce(new Error('sec boom'))
+      .mockRejectedValueOnce(new Error('risk boom'))
+    const repo = new PgReportingRepository({ query } as unknown as Pool)
+
+    await repo.querySecurityAudit({ from: FROM, to: TO, amlOnly: false, pageSize: 20 })
+    const summarySql = String(query.mock.calls[0]?.[0] ?? '')
+    expect(summarySql).toContain("action = 'auth.account_locked'")
+    expect(summarySql).toContain("'auth.password_reset_completed'")
+    expect(summarySql).toContain("'auth.mfa_recovery_completed'")
+
+    await expect(repo.queryFinancialSummary(FROM, TO)).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
+    await expect(
+      repo.querySecurityAudit({ from: FROM, to: TO, amlOnly: false, pageSize: 20 }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
+    await expect(repo.queryRiskExposure({ negativeNrpOnly: false })).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
+  })
 })

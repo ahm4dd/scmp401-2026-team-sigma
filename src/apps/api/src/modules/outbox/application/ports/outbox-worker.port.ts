@@ -49,6 +49,14 @@ export type OutboxClaimAndAuditResult =
       readonly retryCount: number
       readonly sqlState: string | null
     }
+  | {
+      readonly status: 'LOCK_CONTENTION'
+      readonly outboxId: string
+      readonly eventId: string
+      readonly eventType: string
+      readonly retryCount: number
+      readonly sqlState: '55P03'
+    }
 
 export interface OutboxNotificationMessage {
   readonly eventId: string
@@ -71,8 +79,18 @@ export interface OutboxWorkerRepositoryPort {
    */
   appendAuditAndLeaseNextPending(now: Date, leaseMs: number): Promise<OutboxClaimAndAuditResult>
   markProcessed(outboxId: string, processedAt: Date): Promise<void>
-  scheduleRetry(outboxId: string, nextRetryCount: number, nextRetryAt: Date): Promise<void>
-  markFailed(outboxId: string, nextRetryCount: number, processedAt: Date): Promise<void>
+  scheduleRetry(
+    outboxId: string,
+    expectedRetryCount: number,
+    nextRetryCount: number,
+    nextRetryAt: Date,
+  ): Promise<boolean>
+  markFailed(
+    outboxId: string,
+    expectedRetryCount: number,
+    nextRetryCount: number,
+    processedAt: Date,
+  ): Promise<boolean>
   listFailedEvents(limit?: number): Promise<readonly FailedOutboxEventRecord[]>
   countFailedEvents(): Promise<number>
 }

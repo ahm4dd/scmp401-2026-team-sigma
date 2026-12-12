@@ -51,6 +51,7 @@ export class PaymentsController {
   @ApiResponse({ status: 400, description: 'Bad Request', standardSchema: problemDetailsSchema })
   @ApiResponse({ status: 401, description: 'Unauthorized', standardSchema: problemDetailsSchema })
   @ApiResponse({ status: 403, description: 'Forbidden', standardSchema: problemDetailsSchema })
+  @ApiResponse({ status: 404, description: 'Not Found', standardSchema: problemDetailsSchema })
   @ApiResponse({ status: 409, description: 'Conflict', standardSchema: problemDetailsSchema })
   @ApiResponse({
     status: 422,

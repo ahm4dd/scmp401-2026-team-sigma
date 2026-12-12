@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { REPORTING_DB_POOL_TOKEN } from '@/app/database/database.tokens.js'
+import { toPersistenceError } from '@/app/database/drizzle-transaction.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
@@ -100,8 +101,9 @@ export class PgReportingRepository implements ReportingRepositoryPort {
 
   async queryFinancialSummary(from: Date, to: Date): Promise<readonly FinancialSummaryViewRow[]> {
     const pool = this.#requirePool()
-    const { rows } = await pool.query<RawFinancialRow>(
-      `
+    try {
+      const { rows } = await pool.query<RawFinancialRow>(
+        `
         SELECT
           report_date::text AS "reportDate",
           transaction_type AS "transactionType",
@@ -116,19 +118,22 @@ export class PgReportingRepository implements ReportingRepositoryPort {
           AND report_date <= ($2::timestamptz AT TIME ZONE 'UTC')::date
         ORDER BY report_date ASC, transaction_type ASC, status ASC
       `,
-      [from.toISOString(), to.toISOString()],
-    )
+        [from.toISOString(), to.toISOString()],
+      )
 
-    return rows.map((row) => ({
-      reportDate: row.reportDate,
-      transactionType: row.transactionType,
-      status: row.status,
-      currency: row.currency,
-      txCount: Math.trunc(Number(row.txCount)),
-      totalAmount: row.totalAmount,
-      totalFeeAmount: row.totalFeeAmount,
-      amlFlaggedCount: Math.trunc(Number(row.amlFlaggedCount)),
-    }))
+      return rows.map((row) => ({
+        reportDate: row.reportDate,
+        transactionType: row.transactionType,
+        status: row.status,
+        currency: row.currency,
+        txCount: Math.trunc(Number(row.txCount)),
+        totalAmount: row.totalAmount,
+        totalFeeAmount: row.totalFeeAmount,
+        amlFlaggedCount: Math.trunc(Number(row.amlFlaggedCount)),
+      }))
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
   async querySecurityAudit(filter: SecurityAuditQueryFilter): Promise<SecurityAuditQueryResult> {
@@ -153,46 +158,57 @@ export class PgReportingRepository implements ReportingRepositoryPort {
 
     const baseWhere = baseClauses.join(' AND ')
 
-    const summaryResult = await pool.query<RawSecuritySummaryRow>(
-      `
+    try {
+      const summaryResult = await pool.query<RawSecuritySummaryRow>(
+        `
         SELECT
           COUNT(*)::int AS "totalEvents",
-          COALESCE(SUM(CASE WHEN is_lockout THEN 1 ELSE 0 END), 0)::int AS "lockoutCount",
-          COALESCE(SUM(CASE WHEN is_recovery_reset THEN 1 ELSE 0 END), 0)::int AS "recoveryResetCount",
+          COALESCE(SUM(CASE WHEN is_lockout OR action = 'auth.account_locked' THEN 1 ELSE 0 END), 0)::int AS "lockoutCount",
+          COALESCE(
+            SUM(
+              CASE
+                WHEN is_recovery_reset
+                  OR action IN ('auth.password_reset_completed', 'auth.mfa_recovery_completed')
+                THEN 1
+                ELSE 0
+              END
+            ),
+            0
+          )::int AS "recoveryResetCount",
           COALESCE(SUM(CASE WHEN is_aml_flag THEN 1 ELSE 0 END), 0)::int AS "amlFlagCount",
           COALESCE(SUM(CASE WHEN is_unauthorized_access THEN 1 ELSE 0 END), 0)::int AS "unauthorizedAccessCount"
         FROM audit_schema.v_security_audit
         WHERE ${baseWhere}
       `,
-      baseParams,
-    )
-
-    const summary: SecurityAuditSummaryRow = summaryResult.rows[0] ?? {
-      totalEvents: 0,
-      lockoutCount: 0,
-      recoveryResetCount: 0,
-      amlFlagCount: 0,
-      unauthorizedAccessCount: 0,
-    }
-
-    const pageClauses = [...baseClauses]
-    const pageParams = [...baseParams]
-
-    if (filter.cursor !== undefined) {
-      pageParams.push(filter.cursor.occurredAt.toISOString())
-      const occurredAtIdx = pageParams.length
-      pageParams.push(filter.cursor.auditId)
-      const auditIdIdx = pageParams.length
-      pageClauses.push(
-        `(occurred_at < $${occurredAtIdx}::timestamptz OR (occurred_at = $${occurredAtIdx}::timestamptz AND audit_id < $${auditIdIdx}::uuid))`,
+        baseParams,
       )
-    }
 
-    pageParams.push(filter.pageSize + 1)
-    const limitIdx = pageParams.length
+      const summary: SecurityAuditSummaryRow = summaryResult.rows[0] ?? {
+        totalEvents: 0,
+        lockoutCount: 0,
+        recoveryResetCount: 0,
+        amlFlagCount: 0,
+        unauthorizedAccessCount: 0,
+      }
 
-    const pageResult = await pool.query<RawSecurityAuditRow>(
-      `
+      const pageClauses = [...baseClauses]
+      const pageParams = [...baseParams]
+
+      if (filter.cursor !== undefined) {
+        pageParams.push(filter.cursor.occurredAt.toISOString())
+        const occurredAtIdx = pageParams.length
+        pageParams.push(filter.cursor.auditId)
+        const auditIdIdx = pageParams.length
+        pageClauses.push(
+          `(occurred_at < $${occurredAtIdx}::timestamptz OR (occurred_at = $${occurredAtIdx}::timestamptz AND audit_id < $${auditIdIdx}::uuid))`,
+        )
+      }
+
+      pageParams.push(filter.pageSize + 1)
+      const limitIdx = pageParams.length
+
+      const pageResult = await pool.query<RawSecurityAuditRow>(
+        `
         SELECT
           audit_id AS "auditId",
           event_id AS "eventId",
@@ -214,31 +230,34 @@ export class PgReportingRepository implements ReportingRepositoryPort {
         ORDER BY occurred_at DESC, audit_id DESC
         LIMIT $${limitIdx}
       `,
-      pageParams,
-    )
+        pageParams,
+      )
 
-    const hasMore = pageResult.rows.length > filter.pageSize
-    const slice = hasMore ? pageResult.rows.slice(0, filter.pageSize) : pageResult.rows
+      const hasMore = pageResult.rows.length > filter.pageSize
+      const slice = hasMore ? pageResult.rows.slice(0, filter.pageSize) : pageResult.rows
 
-    const rows: SecurityAuditViewRow[] = slice.map((row) => ({
-      auditId: row.auditId,
-      eventId: row.eventId,
-      occurredAt: row.occurredAt instanceof Date ? row.occurredAt : new Date(row.occurredAt),
-      actorId: row.actorId,
-      role: row.role,
-      accountId: row.accountId,
-      action: row.action,
-      resourceType: row.resourceType,
-      resourceId: row.resourceId,
-      amount: row.amount,
-      outcome: row.outcome,
-      reasonCode: row.reasonCode,
-      requestId: row.requestId,
-      prevHash: row.prevHash,
-      entryHash: row.entryHash,
-    }))
+      const rows: SecurityAuditViewRow[] = slice.map((row) => ({
+        auditId: row.auditId,
+        eventId: row.eventId,
+        occurredAt: row.occurredAt instanceof Date ? row.occurredAt : new Date(row.occurredAt),
+        actorId: row.actorId,
+        role: row.role,
+        accountId: row.accountId,
+        action: row.action,
+        resourceType: row.resourceType,
+        resourceId: row.resourceId,
+        amount: row.amount,
+        outcome: row.outcome,
+        reasonCode: row.reasonCode,
+        requestId: row.requestId,
+        prevHash: row.prevHash,
+        entryHash: row.entryHash,
+      }))
 
-    return { summary, rows, hasMore }
+      return { summary, rows, hasMore }
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
   async queryRiskExposure(
@@ -257,8 +276,9 @@ export class PgReportingRepository implements ReportingRepositoryPort {
     }
 
     const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
-    const { rows } = await pool.query<RawRiskExposureRow>(
-      `
+    try {
+      const { rows } = await pool.query<RawRiskExposureRow>(
+        `
         SELECT
           risk_profile_id AS "riskProfileId",
           user_id AS "userId",
@@ -291,29 +311,32 @@ export class PgReportingRepository implements ReportingRepositoryPort {
           total_net_risk_adjusted_profit ASC,
           user_id ASC
       `,
-      params,
-    )
+        params,
+      )
 
-    return rows.map((row) => ({
-      riskProfileId: row.riskProfileId,
-      userId: row.userId,
-      trustScore: row.trustScore,
-      riskTier: row.riskTier,
-      kycScore: row.kycScore,
-      creditScore: row.creditScore,
-      tenureScore: row.tenureScore,
-      penaltyFlags: row.penaltyFlags,
-      probabilityOfDefault: row.probabilityOfDefault,
-      lossGivenDefault: row.lossGivenDefault,
-      consecutiveNegativeCycles: row.consecutiveNegativeCycles,
-      overdraftSuspended: row.overdraftSuspended,
-      lastEvaluatedCycle: row.lastEvaluatedCycle,
-      evaluatedAt: row.evaluatedAt instanceof Date ? row.evaluatedAt : new Date(row.evaluatedAt),
-      billingCycle: row.billingCycle,
-      totalExposureAtDefault: row.totalExposureAtDefault,
-      totalExpectedLoss: row.totalExpectedLoss,
-      totalGrossProfit: row.totalGrossProfit,
-      totalNetRiskAdjustedProfit: row.totalNetRiskAdjustedProfit,
-    }))
+      return rows.map((row) => ({
+        riskProfileId: row.riskProfileId,
+        userId: row.userId,
+        trustScore: row.trustScore,
+        riskTier: row.riskTier,
+        kycScore: row.kycScore,
+        creditScore: row.creditScore,
+        tenureScore: row.tenureScore,
+        penaltyFlags: row.penaltyFlags,
+        probabilityOfDefault: row.probabilityOfDefault,
+        lossGivenDefault: row.lossGivenDefault,
+        consecutiveNegativeCycles: row.consecutiveNegativeCycles,
+        overdraftSuspended: row.overdraftSuspended,
+        lastEvaluatedCycle: row.lastEvaluatedCycle,
+        evaluatedAt: row.evaluatedAt instanceof Date ? row.evaluatedAt : new Date(row.evaluatedAt),
+        billingCycle: row.billingCycle,
+        totalExposureAtDefault: row.totalExposureAtDefault,
+        totalExpectedLoss: row.totalExpectedLoss,
+        totalGrossProfit: row.totalGrossProfit,
+        totalNetRiskAdjustedProfit: row.totalNetRiskAdjustedProfit,
+      }))
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 }

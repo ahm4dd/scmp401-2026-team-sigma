@@ -348,7 +348,16 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .expect(200)
     const freezeStepUpToken = stepUpRes.body.stepUpToken as string
 
-    // Missing X-Step-Up-Token -> 403 ERR_STEP_UP_MFA_REQUIRED
+    // Missing X-Step-Up-Token returns 403 ERR_STEP_UP_MFA_REQUIRED even for a non-existent accountId (no oracle)
+    const missingTokenMissingAcc = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${randomUUID()}/freeze`)
+      .set(withCsrf(auditorSession))
+      .set('if-match', '"v1"')
+      .send({ reasonCode: 'FRAUD_SUSPECTED' })
+      .expect(403)
+    expect(missingTokenMissingAcc.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
+
+    // Missing X-Step-Up-Token on real account -> 403 ERR_STEP_UP_MFA_REQUIRED
     const noMfaRes = await request(app.getHttpServer())
       .post(`/api/v1/accounts/${accountId}/freeze`)
       .set(withCsrf(auditorSession))
@@ -386,6 +395,37 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .get('/api/v1/accounts/me')
       .set(withCsrf(customerSession))
       .expect(401)
+
+    // Stale ETag on already-FROZEN account returns 412 before 409; fresh ETag returns 409 (H4)
+    const secondFreezeStepUp = await request(app.getHttpServer())
+      .post('/api/v1/auth/mfa/step-up')
+      .set(withCsrf(auditorSession))
+      .send({
+        action: 'ACCOUNT_FREEZE',
+        totpCode: generateTotpAt(auditorTotp, Date.now() + 30_000),
+        accountId,
+        reasonCode: 'FRAUD_SUSPECTED',
+      })
+      .expect(200)
+    const secondStepUpToken = secondFreezeStepUp.body.stepUpToken as string
+
+    const staleFreezeOnFrozen = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${accountId}/freeze`)
+      .set(withCsrf(auditorSession))
+      .set('if-match', '"v1"')
+      .set('x-step-up-token', secondStepUpToken)
+      .send({ reasonCode: 'FRAUD_SUSPECTED' })
+      .expect(412)
+    expect(staleFreezeOnFrozen.body.errorCode).toBe(ErrorCode.ERR_PRECONDITION_FAILED)
+
+    const currentFreezeOnFrozen = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${accountId}/freeze`)
+      .set(withCsrf(auditorSession))
+      .set('if-match', '"v2"')
+      .set('x-step-up-token', secondStepUpToken)
+      .send({ reasonCode: 'FRAUD_SUSPECTED' })
+      .expect(409)
+    expect(currentFreezeOnFrozen.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
 
     // ADMIN_AUDITOR is forbidden from unfreezing (ADR 0013 separation of duties)
     const auditorUnfreezeRes = await request(app.getHttpServer())
@@ -429,6 +469,23 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
     expect(unfreezeBody.accountStatus).toBe('ACTIVE')
     expect(unfreezeBody.version).toBe(3)
     expect(unfreezeRes.headers['etag']).toBe('"v3"')
+
+    // Stale ETag on already-ACTIVE account returns 412 before 409; fresh ETag returns 409 (H4)
+    const staleUnfreezeOnActive = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${accountId}/unfreeze`)
+      .set(withCsrf(staffSession))
+      .set('if-match', '"v2"')
+      .send({ reasonCode: 'COMPLIANCE_CLEARED', complianceReference: 'COMP-2026-001' })
+      .expect(412)
+    expect(staleUnfreezeOnActive.body.errorCode).toBe(ErrorCode.ERR_PRECONDITION_FAILED)
+
+    const currentUnfreezeOnActive = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${accountId}/unfreeze`)
+      .set(withCsrf(staffSession))
+      .set('if-match', '"v3"')
+      .send({ reasonCode: 'COMPLIANCE_CLEARED', complianceReference: 'COMP-2026-001' })
+      .expect(409)
+    expect(currentUnfreezeOnActive.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
 
     await drainUntilAuditAction(outboxWorker, db, accountId, 'account.unfrozen')
 
@@ -594,5 +651,57 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
         createHash('sha256').update(pdfBuffer).digest('hex'),
       )
     }
+
+    // 3. H5: Real auth.account_locked lockout event increments security-audit summary.lockoutCount
+    const fieldCrypto = app.get<FieldCryptoPort>(FIELD_CRYPTO_TOKEN)
+    const passwordHasher = app.get<PasswordHasherPort>(PASSWORD_HASHER_TOKEN)
+    const totpPort = app.get<TotpPort>(TOTP_PORT_TOKEN)
+    const lockedTarget = await seedAuthUser(
+      seedClient,
+      fieldCrypto,
+      totpPort,
+      await passwordHasher.hash(TEST_PASSWORD),
+      { tag: 'adm-lock', role: Role.CUSTOMER, mfaEnabled: false },
+    )
+    for (let attempt = 0; attempt < 3; attempt++) {
+      // oxlint-disable-next-line no-await-in-loop
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: lockedTarget.email, password: 'WrongPassword123!' })
+    }
+    for (let round = 0; round < 30; round++) {
+      // oxlint-disable-next-line no-await-in-loop
+      const b = await outboxWorker.processBatch(100)
+      if (b.stoppedEarly) break
+    }
+    const lockoutAuditRes = await request(app.getHttpServer())
+      .get(
+        `/api/v1/admin/reports/security-audit?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&action=auth.account_locked`,
+      )
+      .set(withCsrf(auditorSession))
+      .expect(200)
+    expect(lockoutAuditRes.body.summary.lockoutCount).toBeGreaterThanOrEqual(1)
+
+    // 4. H6b: risk-exposure CSV with negativeNrpOnly=false exports healthy non-flagged profiles too
+    const healthyCust = await seedAuthUser(
+      seedClient,
+      fieldCrypto,
+      totpPort,
+      await passwordHasher.hash(TEST_PASSWORD),
+      { tag: 'adm-hlth', role: Role.CUSTOMER, mfaEnabled: false },
+    )
+    await riskPort.onboardCustomerProfile({
+      userId: healthyCust.userId,
+      requestId: `${globalThis.e2ePrefix}_onb_hlth`.slice(0, 64),
+      actorRole: Role.CUSTOMER,
+      trustScoreComponents: { kycScore: 40, creditScore: 35, tenureScore: 25 },
+    })
+    const fullRiskCsv = await request(app.getHttpServer())
+      .get('/api/v1/admin/reports/risk-exposure?negativeNrpOnly=false&format=csv')
+      .set(withCsrf(auditorSession))
+      .buffer(true)
+      .parse(parseBinaryResponse)
+      .expect(200)
+    expect((fullRiskCsv.body as Buffer).toString('utf8')).toContain(healthyCust.userId)
   })
 })

@@ -46,8 +46,8 @@ function createRepoMock(claims: OutboxClaimAndAuditResult[]): {
 } {
   let index = 0
   const markProcessed = vi.fn().mockResolvedValue(undefined)
-  const scheduleRetry = vi.fn().mockResolvedValue(undefined)
-  const markFailed = vi.fn().mockResolvedValue(undefined)
+  const scheduleRetry = vi.fn().mockResolvedValue(true)
+  const markFailed = vi.fn().mockResolvedValue(true)
   const repo: OutboxWorkerRepositoryPort = {
     appendAuditAndLeaseNextPending: vi.fn<
       OutboxWorkerRepositoryPort['appendAuditAndLeaseNextPending']
@@ -187,7 +187,7 @@ describe('outbox worker service (ADR 0005)', () => {
       failedCount: 1,
       stoppedEarly: true,
     })
-    expect(markFailed).toHaveBeenCalledWith(OUTBOX_ID_1, 1, new Date('2026-12-12T12:00:00.000Z'))
+    expect(markFailed).toHaveBeenCalledWith(OUTBOX_ID_1, 0, 1, new Date('2026-12-12T12:00:00.000Z'))
     expect(markProcessed).toHaveBeenCalledWith(OUTBOX_ID_2, new Date('2026-12-12T12:00:00.000Z'))
     expect(loggerSpy).toHaveBeenCalledWith({
       eventId: EVENT_ID_1,
@@ -273,9 +273,14 @@ describe('outbox worker service (ADR 0005)', () => {
       stoppedEarly: true,
     })
     // Attempt 2 -> 2000ms * 2^(2-1) = 4000ms backoff
-    expect(scheduleRetry).toHaveBeenCalledWith(OUTBOX_ID_1, 2, new Date('2026-12-12T12:00:04.000Z'))
+    expect(scheduleRetry).toHaveBeenCalledWith(
+      OUTBOX_ID_1,
+      1,
+      2,
+      new Date('2026-12-12T12:00:04.000Z'),
+    )
     // Attempt 5 reaches OUTBOX_MAX_RETRIES=5 -> FAILED
-    expect(markFailed).toHaveBeenCalledWith(OUTBOX_ID_2, 5, new Date('2026-12-12T12:00:00.000Z'))
+    expect(markFailed).toHaveBeenCalledWith(OUTBOX_ID_2, 4, 5, new Date('2026-12-12T12:00:00.000Z'))
     expect(loggerSpy).toHaveBeenCalledTimes(1)
     loggerSpy.mockRestore()
   })
@@ -344,8 +349,8 @@ describe('outbox worker service (ADR 0005)', () => {
     const repo: OutboxWorkerRepositoryPort = {
       appendAuditAndLeaseNextPending,
       markProcessed: vi.fn().mockResolvedValue(undefined),
-      scheduleRetry: vi.fn().mockResolvedValue(undefined),
-      markFailed: vi.fn().mockResolvedValue(undefined),
+      scheduleRetry: vi.fn().mockResolvedValue(true),
+      markFailed: vi.fn().mockResolvedValue(true),
       listFailedEvents: vi.fn().mockResolvedValue([{ outboxId: OUTBOX_ID_1 }]),
       countFailedEvents: vi.fn().mockResolvedValue(1),
     }
@@ -442,5 +447,55 @@ describe('outbox worker service (ADR 0005)', () => {
       stoppedEarly: true,
     })
     expect(scheduleRetry).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not burn retryCount on 55P03 LOCK_CONTENTION and suppresses duplicate FAILED log when markFailed returns false', async () => {
+    const loggerSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    const { repo, scheduleRetry, markFailed } = createRepoMock([
+      {
+        status: 'LOCK_CONTENTION',
+        outboxId: OUTBOX_ID_1,
+        eventId: EVENT_ID_1,
+        eventType: 'payment.completed',
+        retryCount: 4,
+        sqlState: '55P03',
+      },
+      {
+        status: 'POISON',
+        outboxId: OUTBOX_ID_2,
+        eventId: EVENT_ID_2,
+        eventType: 'auth.bad_role',
+        retryCount: 0,
+        sqlState: '23514',
+      },
+    ])
+    markFailed.mockResolvedValueOnce(false)
+
+    const worker = new OutboxWorkerService(
+      repo,
+      { dispatch: vi.fn().mockResolvedValue(undefined) },
+      createConfig({ OUTBOX_MAX_RETRIES: 5 }),
+      null,
+      createClock('2026-12-12T12:00:00.000Z'),
+    )
+
+    const result = await worker.processBatch(5)
+    expect(result).toEqual({
+      claimedCount: 2,
+      processedCount: 0,
+      retriedCount: 1,
+      failedCount: 1,
+      stoppedEarly: true,
+    })
+    // retryCount remains 4 (not incremented to 5 / FAILED)
+    expect(scheduleRetry).toHaveBeenCalledWith(
+      OUTBOX_ID_1,
+      4,
+      4,
+      new Date('2026-12-12T12:00:02.000Z'),
+    )
+    // Suppresses duplicate error log when concurrent worker already transitioned row to FAILED
+    expect(loggerSpy).not.toHaveBeenCalled()
+    loggerSpy.mockRestore()
   })
 })

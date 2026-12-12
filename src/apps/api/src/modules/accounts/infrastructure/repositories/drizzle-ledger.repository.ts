@@ -228,9 +228,23 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
     }
   }
 
+  async acquirePaymentIdempotencyLock(
+    tx: TransactionContext,
+    userId: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    const lockName = `sigma.payment.idemp:${userId}:${idempotencyKey}`
+    try {
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockName}, 0))`)
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
   async hasPendingPaymentWithIdempotencyKey(
     tx: TransactionContext,
-    sourceAccountId: string,
+    userId: string,
     idempotencyKey: string,
   ): Promise<boolean> {
     const db = this.#executor(tx)
@@ -238,9 +252,10 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
       const [row] = await db
         .select({ transactionId: ledgerTransactions.transactionId })
         .from(ledgerTransactions)
+        .innerJoin(accounts, eq(ledgerTransactions.sourceAccountId, accounts.accountId))
         .where(
           and(
-            eq(ledgerTransactions.sourceAccountId, sourceAccountId),
+            eq(accounts.userId, userId),
             eq(ledgerTransactions.transactionType, 'PAYMENT'),
             eq(ledgerTransactions.status, 'PENDING_SETTLEMENT'),
             eq(ledgerTransactions.idempotencyKey, idempotencyKey),

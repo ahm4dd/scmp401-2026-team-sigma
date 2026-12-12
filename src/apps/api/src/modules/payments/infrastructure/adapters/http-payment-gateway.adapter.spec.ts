@@ -24,6 +24,7 @@ function createConfig(
   overrides: Partial<Record<keyof Env, unknown>> = {},
 ): ConfigService<Env, true> {
   const values: Record<string, unknown> = {
+    NODE_ENV: 'test',
     PAYMENT_GATEWAY_URL: undefined,
     PAYMENT_GATEWAY_API_KEY: undefined,
     PAYMENT_GATEWAY_TIMEOUT_MS: 5000,
@@ -182,5 +183,42 @@ describe('http payment gateway adapter (SRS §6)', () => {
     await expect(liveAdapter.authorizeAndSettle(SAMPLE_REQUEST)).rejects.toMatchObject({
       kind: 'UNAVAILABLE',
     })
+  })
+
+  it('fails closed in NODE_ENV=production for unset, .local sandbox, and plain http:// URLs', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const prodUnset = new HttpPaymentGatewayAdapter(
+      createConfig({ NODE_ENV: 'production', PAYMENT_GATEWAY_URL: undefined }),
+    )
+    await expect(prodUnset.authorizeAndSettle(SAMPLE_REQUEST)).rejects.toMatchObject({
+      name: 'PaymentGatewayError',
+      kind: 'UNAVAILABLE',
+    })
+
+    const prodLocal = new HttpPaymentGatewayAdapter(
+      createConfig({
+        NODE_ENV: 'production',
+        PAYMENT_GATEWAY_URL: 'https://sandbox.payment-gateway.local',
+      }),
+    )
+    await expect(prodLocal.authorizeAndSettle(SAMPLE_REQUEST)).rejects.toMatchObject({
+      name: 'PaymentGatewayError',
+      kind: 'UNAVAILABLE',
+    })
+
+    const prodPlainHttp = new HttpPaymentGatewayAdapter(
+      createConfig({
+        NODE_ENV: 'production',
+        PAYMENT_GATEWAY_URL: 'http://gateway.example.com/v1/authorize',
+      }),
+    )
+    await expect(prodPlainHttp.authorizeAndSettle(SAMPLE_REQUEST)).rejects.toMatchObject({
+      name: 'PaymentGatewayError',
+      kind: 'UNAVAILABLE',
+    })
+
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })

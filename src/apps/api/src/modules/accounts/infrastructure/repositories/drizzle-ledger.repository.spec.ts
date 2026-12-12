@@ -649,7 +649,25 @@ describe('drizzle ledger repository', () => {
     })
   })
 
-  it('hasPendingPaymentWithIdempotencyKey detects active holds, empty results, and DB errors', async () => {
+  it('acquirePaymentIdempotencyLock executes pg_advisory_xact_lock and maps DB errors', async () => {
+    const executeMock = vi
+      .fn()
+      .mockResolvedValueOnce(undefined) // UnitOfWork SET LOCAL lock_timeout
+      .mockResolvedValueOnce(undefined) // advisory lock
+      .mockRejectedValueOnce(new Error('lock failure'))
+    const exec = { execute: executeMock }
+
+    await withMockTx(exec, async (tx) => {
+      const repo = new DrizzleLedgerRepository(exec as unknown as DrizzleExecutor)
+      await repo.acquirePaymentIdempotencyLock(tx, USER_A, 'idem-lock-1')
+      expect(executeMock).toHaveBeenCalledTimes(2)
+      await expect(
+        repo.acquirePaymentIdempotencyLock(tx, USER_A, 'idem-lock-2'),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+  })
+
+  it('hasPendingPaymentWithIdempotencyKey detects active user-scoped holds, empty results, and DB errors', async () => {
     const limitMock = vi
       .fn()
       .mockResolvedValueOnce([{ transactionId: TX_1 }])
@@ -658,8 +676,10 @@ describe('drizzle ledger repository', () => {
     const exec = {
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: limitMock,
+          innerJoin: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: limitMock,
+            }),
           }),
         }),
       }),
@@ -667,14 +687,14 @@ describe('drizzle ledger repository', () => {
 
     await withMockTx(exec, async (tx) => {
       const repo = new DrizzleLedgerRepository(exec as unknown as DrizzleExecutor)
-      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-1')).resolves.toBe(
+      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, USER_A, 'idem-1')).resolves.toBe(
         true,
       )
-      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-2')).resolves.toBe(
+      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, USER_A, 'idem-2')).resolves.toBe(
         false,
       )
       await expect(
-        repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-3'),
+        repo.hasPendingPaymentWithIdempotencyKey(tx, USER_A, 'idem-3'),
       ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
     })
   })

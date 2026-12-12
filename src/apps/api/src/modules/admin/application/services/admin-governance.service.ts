@@ -64,18 +64,32 @@ export class AdminGovernanceService {
   ) {}
 
   async freezeAccount(command: FreezeAccountCommand): Promise<AccountGovernanceTransitionResult> {
-    // Pre-flight state and version BEFORE consuming the single-use X-Step-Up-Token.
+    if (!command.stepUpToken?.trim()) {
+      await this.stepUpMfaPort.verifyAndConsume({
+        userId: command.actorId,
+        role: command.actorRole,
+        payload: {
+          action: 'ACCOUNT_FREEZE',
+          accountId: command.accountId,
+          reasonCode: command.reasonCode,
+        },
+        token: command.stepUpToken,
+        requestId: command.requestId,
+      })
+    }
+
+    // Pre-flight ETag version (412) and state (409) BEFORE consuming a supplied single-use X-Step-Up-Token.
     const snapshot = await this.accountGovernancePort.getAccountGovernanceSnapshot(
       command.accountId,
     )
     if (!snapshot) {
       throw new DomainError(ErrorCode.ERR_NOT_FOUND)
     }
-    if (snapshot.status !== 'ACTIVE') {
-      throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
-    }
     if (snapshot.version !== command.expectedVersion) {
       throw new DomainError(ErrorCode.ERR_PRECONDITION_FAILED)
+    }
+    if (snapshot.status !== 'ACTIVE') {
+      throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
     }
 
     await this.stepUpMfaPort.verifyAndConsume({

@@ -112,8 +112,8 @@ export function toPaymentFailureAuditMessage(input: {
   readonly eventId: string
   readonly actorId: string
   readonly role: RoleValue
-  readonly paymentId: string
-  readonly fromAccountId: string
+  readonly paymentId: string | null
+  readonly fromAccountId: string | null
   readonly merchantId: string
   readonly amount: Money | null
   readonly reasonCode: ErrorCodeValue
@@ -121,18 +121,35 @@ export function toPaymentFailureAuditMessage(input: {
   readonly occurredAt: Date
   readonly gatewayReference?: string | null
 }): OutboxMessage {
+  let aggregateType: string = PAYMENT_HOLD_RESOURCE
+  let aggregateId: string = input.eventId
+  let resourceType: string | null = null
+  let resourceId: string | null = null
+
+  if (input.paymentId !== null) {
+    aggregateType = PAYMENT_HOLD_RESOURCE
+    aggregateId = input.paymentId
+    resourceType = PAYMENT_HOLD_RESOURCE
+    resourceId = input.paymentId
+  } else if (input.fromAccountId !== null) {
+    aggregateType = ACCOUNT_RESOURCE
+    aggregateId = input.fromAccountId
+    resourceType = ACCOUNT_RESOURCE
+    resourceId = input.fromAccountId
+  }
+
   return {
     eventId: input.eventId,
     eventType: PAYMENTS_OUTBOX_EVENT_TYPE.PAYMENT_FAILED,
-    aggregateType: PAYMENT_HOLD_RESOURCE,
-    aggregateId: input.paymentId,
+    aggregateType,
+    aggregateId,
     audit: {
       actorId: input.actorId,
       role: input.role,
       accountId: input.fromAccountId,
       action: PAYMENTS_OUTBOX_EVENT_TYPE.PAYMENT_FAILED,
-      resourceType: PAYMENT_HOLD_RESOURCE,
-      resourceId: input.paymentId,
+      resourceType,
+      resourceId,
       amount: input.amount ? input.amount.toDb() : null,
       outcome: 'FAILURE',
       reasonCode: input.reasonCode,

@@ -167,9 +167,14 @@ export interface LedgerRepositoryPort {
     tx: TransactionContext,
     input: PostLedgerTransactionInput,
   ): Promise<void>
+  acquirePaymentIdempotencyLock(
+    tx: TransactionContext,
+    userId: string,
+    idempotencyKey: string,
+  ): Promise<void>
   hasPendingPaymentWithIdempotencyKey(
     tx: TransactionContext,
-    sourceAccountId: string,
+    userId: string,
     idempotencyKey: string,
   ): Promise<boolean>
   createPendingPaymentHold(

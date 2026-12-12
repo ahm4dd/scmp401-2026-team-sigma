@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common'
+import { Inject, Injectable } from '@nestjs/common'
 
 import { ACCOUNT_PAYMENT_PORT_TOKEN } from '@/modules/accounts/application/ports/account-payment.port.js'
 import { RECOVERY_COOLDOWN_PORT_TOKEN } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
@@ -203,11 +203,10 @@ export class PaymentsService {
     private readonly clock: ClockPort,
     @Inject(ID_GENERATOR_PORT_TOKEN)
     private readonly idGenerator: IdGeneratorPort,
-    @Optional()
     @Inject(PaymentCircuitBreaker)
-    circuitBreaker?: PaymentCircuitBreaker,
+    circuitBreaker: PaymentCircuitBreaker = new PaymentCircuitBreaker(),
   ) {
-    this.#circuitBreaker = circuitBreaker ?? new PaymentCircuitBreaker()
+    this.#circuitBreaker = circuitBreaker
   }
 
   getCircuitBreakerSnapshot(): PaymentCircuitBreakerSnapshot {
@@ -254,26 +253,16 @@ export class PaymentsService {
       }
     }
 
-    if (!this.#circuitBreaker.canAttempt(preCheckNow)) {
+    const circuitAttempt = this.#circuitBreaker.tryAcquireAttempt(preCheckNow)
+    if (!circuitAttempt.allowed) {
       await this.#auditPreHoldFailureSafely(
         command,
         amount,
         new DomainError(ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT),
+        false,
       )
       throw new DomainError(ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT)
     }
-
-    // Fetch cooldown status and risk suspension cap outside any row-locked DB transaction (ADR 0007).
-    const [cooldownStatus, riskCurrentOverdraftLimit] = await Promise.all([
-      this.recoveryCooldownPort.getCooldownStatus(command.actorId),
-      this.accountPaymentPort.getEffectiveOverdraftLimit(command.actorId),
-    ])
-    const inRecoveryCooldown = cooldownStatus.active
-
-    const paymentId = this.idGenerator.nextId()
-    const transactionId = this.idGenerator.nextId()
-    const holdCreatedAt = this.clock.now()
-    const { utcDayStart, utcDayEnd } = getUtcDayRange(holdCreatedAt)
 
     type Phase1Outcome =
       | { readonly replayed: true; readonly status: number; readonly body: Record<string, unknown> }
@@ -283,95 +272,118 @@ export class PaymentsService {
           readonly payment: PaymentAggregate
         }
 
+    let reachedGateway = false
     let phase1: Phase1Outcome
     try {
-      phase1 = await this.accountPaymentPort.executeInTransaction(async (tx) => {
-        // Sequential awaits inside the Drizzle transaction prevent pg query-pipelining races.
-        const lockedSource = await this.accountPaymentPort.lockSourceAccountForPayment(
-          tx,
-          command.fromAccountId,
-          inRecoveryCooldown ? command.actorId : undefined,
-        )
-        const txReplay = await this.accountPaymentPort.checkIdempotencyAndInFlightInTx(
-          tx,
-          command.idempotency,
-          command.fromAccountId,
-          holdCreatedAt,
-        )
-        if (txReplay !== null) {
-          return {
-            replayed: true as const,
-            status: txReplay.responseStatus,
-            body: txReplay.responseBody,
+      // Fetch cooldown status and risk suspension cap outside any row-locked DB transaction (ADR 0007).
+      const [cooldownStatus, riskCurrentOverdraftLimit] = await Promise.all([
+        this.recoveryCooldownPort.getCooldownStatus(command.actorId),
+        this.accountPaymentPort.getEffectiveOverdraftLimit(command.actorId),
+      ])
+      const inRecoveryCooldown = cooldownStatus.active
+
+      const paymentId = this.idGenerator.nextId()
+      const transactionId = this.idGenerator.nextId()
+      const holdCreatedAt = this.clock.now()
+      const { utcDayStart, utcDayEnd } = getUtcDayRange(holdCreatedAt)
+
+      try {
+        phase1 = await this.accountPaymentPort.executeInTransaction(async (tx) => {
+          // Sequential awaits inside the Drizzle transaction avoid pg pipelining issues.
+          // Lock order is always advisory(userId, idempotencyKey) -> ascending account UUIDs (deadlock-free).
+          const txReplay = await this.accountPaymentPort.checkIdempotencyAndInFlightInTx(
+            tx,
+            command.idempotency,
+            holdCreatedAt,
+          )
+          if (txReplay !== null) {
+            return {
+              replayed: true as const,
+              status: txReplay.responseStatus,
+              body: txReplay.responseBody,
+            }
           }
-        }
 
-        if (!lockedSource) {
-          throw new DomainError(ErrorCode.ERR_NOT_FOUND)
-        }
-
-        const merchant = await this.accountPaymentPort.findMerchantById(tx, command.merchantId)
-        const { existingPendingHolds, dailyOutboundTotalUtc } =
-          await this.accountPaymentPort.getPaymentCapacityInputsInTx(
+          const lockedSource = await this.accountPaymentPort.lockSourceAccountForPayment(
             tx,
             command.fromAccountId,
-            command.actorId,
-            utcDayStart,
-            utcDayEnd,
-            inRecoveryCooldown,
+            inRecoveryCooldown ? command.actorId : undefined,
           )
 
-        const payment = PaymentAggregate.placeHold({
-          paymentId,
-          transactionId,
-          eventId: this.idGenerator.nextId(),
-          actorUserId: command.actorId,
-          account: lockedSource,
-          merchant,
-          invoiceReference: command.invoiceReference,
-          amount,
-          existingPendingHolds,
-          ...(riskCurrentOverdraftLimit === undefined ? {} : { riskCurrentOverdraftLimit }),
-          dailyOutboundTotalUtc,
-          inRecoveryCooldown,
-          occurredAt: holdCreatedAt,
+          if (!lockedSource) {
+            throw new DomainError(ErrorCode.ERR_NOT_FOUND)
+          }
+
+          const merchant = await this.accountPaymentPort.findMerchantById(tx, command.merchantId)
+          const { existingPendingHolds, dailyOutboundTotalUtc } =
+            await this.accountPaymentPort.getPaymentCapacityInputsInTx(
+              tx,
+              command.fromAccountId,
+              command.actorId,
+              utcDayStart,
+              utcDayEnd,
+              inRecoveryCooldown,
+            )
+
+          const payment = PaymentAggregate.placeHold({
+            paymentId,
+            transactionId,
+            eventId: this.idGenerator.nextId(),
+            actorUserId: command.actorId,
+            account: lockedSource,
+            merchant,
+            invoiceReference: command.invoiceReference,
+            amount,
+            existingPendingHolds,
+            ...(riskCurrentOverdraftLimit === undefined ? {} : { riskCurrentOverdraftLimit }),
+            dailyOutboundTotalUtc,
+            inRecoveryCooldown,
+            occurredAt: holdCreatedAt,
+          })
+
+          if (!merchant) {
+            throw new DomainError(ErrorCode.ERR_INVALID_MERCHANT)
+          }
+
+          await this.accountPaymentPort.createPendingPaymentHold(tx, {
+            paymentId: payment.paymentId,
+            transactionId: payment.transactionId,
+            sourceAccountId: payment.fromAccountId,
+            merchantId: payment.merchantId,
+            invoiceReference: payment.invoiceReference,
+            amount: payment.amount,
+            feeAmount: payment.feeAmount,
+            amlFlagged: payment.amlFlagged,
+            idempotencyKey: command.idempotency.idempotencyKey,
+            createdAt: holdCreatedAt,
+          })
+          payment.clearDomainEvents()
+
+          return {
+            replayed: false as const,
+            merchant,
+            payment,
+          }
         })
-
-        if (!merchant) {
-          throw new DomainError(ErrorCode.ERR_INVALID_MERCHANT)
+      } catch (error) {
+        if (error instanceof DomainError) {
+          await this.#auditPreHoldFailureSafely(command, amount, error, true)
         }
-
-        await this.accountPaymentPort.createPendingPaymentHold(tx, {
-          paymentId: payment.paymentId,
-          transactionId: payment.transactionId,
-          sourceAccountId: payment.fromAccountId,
-          merchantId: payment.merchantId,
-          invoiceReference: payment.invoiceReference,
-          amount: payment.amount,
-          feeAmount: payment.feeAmount,
-          amlFlagged: payment.amlFlagged,
-          idempotencyKey: command.idempotency.idempotencyKey,
-          createdAt: holdCreatedAt,
-        })
-
-        return {
-          replayed: false as const,
-          merchant,
-          payment,
-        }
-      })
-    } catch (error) {
-      if (error instanceof DomainError) {
-        await this.#auditPreHoldFailureSafely(command, amount, error)
+        throw error
       }
-      throw error
-    }
 
-    if (phase1.replayed) {
-      return {
-        replayed: true,
-        status: phase1.status,
-        body: phase1.body,
+      if (phase1.replayed) {
+        return {
+          replayed: true,
+          status: phase1.status,
+          body: phase1.body,
+        }
+      }
+
+      reachedGateway = true
+    } finally {
+      if (circuitAttempt.isHalfOpenProbe && !reachedGateway) {
+        this.#circuitBreaker.releaseHalfOpenProbe()
       }
     }
 
@@ -450,10 +462,8 @@ export class PaymentsService {
         currency: payment.currency,
         requestId,
       })
-    } catch (error) {
-      if (error instanceof Error) {
-        this.#circuitBreaker.recordInfraFailure(this.clock.now())
-      }
+    } catch {
+      this.#circuitBreaker.recordInfraFailure(this.clock.now())
       return {
         outcome: 'FAILED',
         reasonCode: ErrorCode.ERR_PAYMENT_GATEWAY_TIMEOUT,
@@ -486,82 +496,61 @@ export class PaymentsService {
     const settledAt = this.clock.now()
     const expiresAt = new Date(settledAt.getTime() + IDEMPOTENCY_TTL_MS)
 
-    return this.accountPaymentPort
-      .executeInTransaction(async (tx) => {
-        const lockedSource = await this.accountPaymentPort.lockSourceAccountForPayment(
-          tx,
-          command.fromAccountId,
-        )
-        if (!lockedSource) {
-          throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
-        }
+    return this.accountPaymentPort.executeInTransaction(async (tx) => {
+      const lockedSource = await this.accountPaymentPort.lockSourceAccountForPayment(
+        tx,
+        command.fromAccountId,
+      )
+      if (!lockedSource || lockedSource.status === 'CLOSED') {
+        // Leave PENDING_SETTLEMENT intact for reconciliation when gateway already settled.
+        throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+      }
 
-        if (lockedSource.status !== 'ACTIVE') {
-          await this.#releaseHoldInOpenTx(
-            tx,
-            payment,
-            command,
-            ErrorCode.ERR_ACCOUNT_STATE_INVALID,
-            gatewayReference,
-            settledAt,
-          )
-          return {
-            replayed: true as const,
-            status: 409,
-            body: {},
-          }
-        }
-
-        const balanceAfter = lockedSource.balance.minus(payment.totalAmount)
-        payment.settle({
-          eventId: this.idGenerator.nextId(),
-          gatewayReference,
-          balanceAfter,
-          settledAt,
-        })
-
-        const responseBody = toPaymentReceiptView(payment)
-        await this.accountPaymentPort.applySettledPayment(tx, {
-          sourceAccount: lockedSource,
-          newSourceBalance: balanceAfter,
-          paymentId: payment.paymentId,
-          transactionId: payment.transactionId,
-          amount: payment.amount,
-          feeAmount: payment.feeAmount,
-          totalAmount: payment.totalAmount,
-          gatewayReference,
-          settledAt,
-          idempotency: {
-            context: command.idempotency,
-            responseStatus: 201,
-            responseBody: responseBody as unknown as Record<string, unknown>,
-            expiresAt,
-          },
-        })
-
-        const outboxMessages = toPaymentSettledOutboxMessages(
-          payment.getDomainEvents(),
-          {
-            actorId: command.actorId,
-            role: command.actorRole,
-            requestId: command.requestId,
-          },
-          () => this.idGenerator.nextId(),
-        )
-        await this.outboxWriter.append(tx, outboxMessages)
-        payment.clearDomainEvents()
-
-        return {
-          replayed: false as const,
-          body: responseBody,
-        }
+      // Forced post (ADR 0007): both ACTIVE and mid-flight FROZEN accounts settle once gateway confirms SETTLED.
+      const balanceAfter = lockedSource.balance.minus(payment.totalAmount)
+      payment.settle({
+        eventId: this.idGenerator.nextId(),
+        gatewayReference,
+        balanceAfter,
+        settledAt,
       })
-      .then((result) => {
-        if (result.replayed && result.status === 409) {
-          throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
-        }
-        return result
+
+      const responseBody = toPaymentReceiptView(payment)
+      await this.accountPaymentPort.applySettledPayment(tx, {
+        sourceAccount: lockedSource,
+        newSourceBalance: balanceAfter,
+        paymentId: payment.paymentId,
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        feeAmount: payment.feeAmount,
+        totalAmount: payment.totalAmount,
+        gatewayReference,
+        settledAt,
+        idempotency: {
+          context: command.idempotency,
+          responseStatus: 201,
+          responseBody: responseBody as unknown as Record<string, unknown>,
+          expiresAt,
+        },
       })
+
+      const outboxMessages = toPaymentSettledOutboxMessages(
+        payment.getDomainEvents(),
+        {
+          actorId: command.actorId,
+          role: command.actorRole,
+          requestId: command.requestId,
+        },
+        () => this.idGenerator.nextId(),
+      )
+      await this.outboxWriter.append(tx, outboxMessages)
+      payment.clearDomainEvents()
+
+      return {
+        replayed: false as const,
+        body: responseBody,
+      }
+    })
   }
 
   async #releaseHoldOnFailure(
@@ -612,12 +601,14 @@ export class PaymentsService {
         gatewayReference,
       }),
     ])
+    payment.clearDomainEvents()
   }
 
   async #auditPreHoldFailureSafely(
     command: CreatePaymentCommand,
     amount: Money,
     error: DomainError,
+    accountOwnershipVerified: boolean,
   ): Promise<void> {
     const occurredAt = this.clock.now()
     try {
@@ -646,8 +637,8 @@ export class PaymentsService {
             eventId: this.idGenerator.nextId(),
             actorId: command.actorId,
             role: command.actorRole,
-            paymentId: this.idGenerator.nextId(),
-            fromAccountId: command.fromAccountId,
+            paymentId: null,
+            fromAccountId: accountOwnershipVerified ? command.fromAccountId : null,
             merchantId: command.merchantId,
             amount,
             reasonCode: error.code,

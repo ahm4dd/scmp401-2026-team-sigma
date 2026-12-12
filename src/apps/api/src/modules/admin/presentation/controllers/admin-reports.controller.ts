@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Res, StreamableFile } from '@nestjs/common'
+import { Controller, Get, Logger, Query, Req, Res, StreamableFile } from '@nestjs/common'
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import {
   financialSummaryReportQuerySchema,
@@ -9,7 +9,9 @@ import {
   securityAuditReportResponseSchema,
 } from '@workspace/contracts/admin'
 import { problemDetailsSchema } from '@workspace/contracts/common'
+import { ClsService } from 'nestjs-cls'
 
+import { extractAuthenticatedActor, extractRequestId } from '@/app/http/request-actor.helper.js'
 import { AdminReportsService } from '@/modules/admin/application/services/admin-reports.service.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
@@ -20,31 +22,52 @@ import type {
   RiskExposureReportQuery,
   SecurityAuditReportQuery,
 } from '@workspace/contracts/admin'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 import type { z } from 'zod'
-
-function sendRenderedReport<TJson>(
-  res: Response,
-  rendered: RenderedReportResult<TJson>,
-  jsonSchema: z.ZodType<TJson>,
-): TJson | StreamableFile {
-  res.setHeader('Cache-Control', 'no-store')
-  if (rendered.format === 'json') {
-    return jsonSchema.parse(rendered.payload)
-  }
-
-  res.setHeader('Content-Disposition', `attachment; filename="${rendered.filename}"`)
-  res.setHeader('X-Content-SHA256', rendered.document.sha256Hex)
-  return new StreamableFile(rendered.document.buffer, {
-    type: rendered.contentType,
-  })
-}
 
 @ApiTags('Admin Reports')
 @Controller('admin/reports')
 @Roles(Role.BANK_STAFF, Role.ADMIN_AUDITOR)
 export class AdminReportsController {
-  constructor(private readonly adminReportsService: AdminReportsService) {}
+  readonly #logger = new Logger(AdminReportsController.name)
+
+  constructor(
+    private readonly adminReportsService: AdminReportsService,
+    private readonly cls: ClsService,
+  ) {}
+
+  #sendRenderedReport<TJson>(
+    req: Request,
+    res: Response,
+    reportType: 'FINANCIAL_SUMMARY' | 'SECURITY_AUDIT' | 'RISK_EXPOSURE',
+    rendered: RenderedReportResult<TJson>,
+    jsonSchema: z.ZodType<TJson>,
+  ): TJson | StreamableFile {
+    const actor = extractAuthenticatedActor(req)
+    const requestId = extractRequestId(req, this.cls)
+
+    this.#logger.log({
+      eventType: rendered.format === 'json' ? 'admin.report_generated' : 'admin.report_exported',
+      reportType,
+      format: rendered.format,
+      actorId: actor.userId,
+      actorRole: actor.role,
+      requestId,
+      ...(rendered.format === 'json' ? {} : { contentSha256: rendered.document.sha256Hex }),
+      message: 'Administrative report generated',
+    })
+
+    res.setHeader('Cache-Control', 'no-store')
+    if (rendered.format === 'json') {
+      return jsonSchema.parse(rendered.payload)
+    }
+
+    res.setHeader('Content-Disposition', `attachment; filename="${rendered.filename}"`)
+    res.setHeader('X-Content-SHA256', rendered.document.sha256Hex)
+    return new StreamableFile(rendered.document.buffer, {
+      type: rendered.contentType,
+    })
+  }
 
   @Get('financial-summary')
   @ApiOperation({
@@ -76,6 +99,7 @@ export class AdminReportsController {
   })
   async getFinancialSummaryReport(
     @Query({ schema: financialSummaryReportQuerySchema }) query: FinancialSummaryReportQuery,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const rendered = await this.adminReportsService.generateFinancialSummary({
@@ -83,7 +107,13 @@ export class AdminReportsController {
       to: query.to,
       format: query.format,
     })
-    return sendRenderedReport(res, rendered, financialSummaryReportResponseSchema)
+    return this.#sendRenderedReport(
+      req,
+      res,
+      'FINANCIAL_SUMMARY',
+      rendered,
+      financialSummaryReportResponseSchema,
+    )
   }
 
   @Get('security-audit')
@@ -117,6 +147,7 @@ export class AdminReportsController {
   })
   async getSecurityAuditReport(
     @Query({ schema: securityAuditReportQuerySchema }) query: SecurityAuditReportQuery,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const rendered = await this.adminReportsService.generateSecurityAudit({
@@ -129,7 +160,13 @@ export class AdminReportsController {
       pageSize: query.pageSize,
       format: query.format,
     })
-    return sendRenderedReport(res, rendered, securityAuditReportResponseSchema)
+    return this.#sendRenderedReport(
+      req,
+      res,
+      'SECURITY_AUDIT',
+      rendered,
+      securityAuditReportResponseSchema,
+    )
   }
 
   @Get('risk-exposure')
@@ -162,6 +199,7 @@ export class AdminReportsController {
   })
   async getRiskExposureReport(
     @Query({ schema: riskExposureReportQuerySchema }) query: RiskExposureReportQuery,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const rendered = await this.adminReportsService.generateRiskExposure({
@@ -169,6 +207,12 @@ export class AdminReportsController {
       negativeNrpOnly: query.negativeNrpOnly,
       format: query.format,
     })
-    return sendRenderedReport(res, rendered, riskExposureReportResponseSchema)
+    return this.#sendRenderedReport(
+      req,
+      res,
+      'RISK_EXPOSURE',
+      rendered,
+      riskExposureReportResponseSchema,
+    )
   }
 }

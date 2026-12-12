@@ -8,6 +8,7 @@ import {
   drizzleExecutorOf,
   getPgErrorDetails,
   runInDrizzleTransaction,
+  toPersistenceError,
 } from '@/app/database/drizzle-transaction.js'
 import {
   AUDIT_CHAIN_ADVISORY_LOCK_KEY,
@@ -203,6 +204,17 @@ export class DrizzleOutboxWorkerRepository implements OutboxWorkerRepositoryPort
         }
       }
 
+      if (pgDetails.sqlState === '55P03') {
+        return {
+          status: 'LOCK_CONTENTION',
+          outboxId: claimedRow.outboxId,
+          eventId: claimedRow.eventId,
+          eventType: claimedRow.eventType,
+          retryCount: claimedRow.retryCount,
+          sqlState: '55P03',
+        }
+      }
+
       return {
         status: 'RETRYABLE_ERROR',
         outboxId: claimedRow.outboxId,
@@ -216,38 +228,76 @@ export class DrizzleOutboxWorkerRepository implements OutboxWorkerRepositoryPort
 
   async markProcessed(outboxId: string, processedAt: Date): Promise<void> {
     const db = this.#requireDb()
-    await db
-      .update(outboxEvents)
-      .set({
-        status: 'PROCESSED',
-        processedAt,
-        nextRetryAt: null,
-      })
-      .where(and(eq(outboxEvents.outboxId, outboxId), eq(outboxEvents.status, 'PENDING')))
+    try {
+      await db
+        .update(outboxEvents)
+        .set({
+          status: 'PROCESSED',
+          processedAt,
+          nextRetryAt: null,
+        })
+        .where(and(eq(outboxEvents.outboxId, outboxId), eq(outboxEvents.status, 'PENDING')))
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
-  async scheduleRetry(outboxId: string, nextRetryCount: number, nextRetryAt: Date): Promise<void> {
+  async scheduleRetry(
+    outboxId: string,
+    expectedRetryCount: number,
+    nextRetryCount: number,
+    nextRetryAt: Date,
+  ): Promise<boolean> {
     const db = this.#requireDb()
-    await db
-      .update(outboxEvents)
-      .set({
-        retryCount: nextRetryCount,
-        nextRetryAt,
-      })
-      .where(and(eq(outboxEvents.outboxId, outboxId), eq(outboxEvents.status, 'PENDING')))
+    try {
+      const updated = await db
+        .update(outboxEvents)
+        .set({
+          retryCount: nextRetryCount,
+          nextRetryAt,
+        })
+        .where(
+          and(
+            eq(outboxEvents.outboxId, outboxId),
+            eq(outboxEvents.status, 'PENDING'),
+            eq(outboxEvents.retryCount, expectedRetryCount),
+          ),
+        )
+        .returning({ outboxId: outboxEvents.outboxId })
+      return updated.length === 1
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
-  async markFailed(outboxId: string, nextRetryCount: number, processedAt: Date): Promise<void> {
+  async markFailed(
+    outboxId: string,
+    expectedRetryCount: number,
+    nextRetryCount: number,
+    processedAt: Date,
+  ): Promise<boolean> {
     const db = this.#requireDb()
-    await db
-      .update(outboxEvents)
-      .set({
-        status: 'FAILED',
-        retryCount: nextRetryCount,
-        processedAt,
-        nextRetryAt: null,
-      })
-      .where(and(eq(outboxEvents.outboxId, outboxId), eq(outboxEvents.status, 'PENDING')))
+    try {
+      const updated = await db
+        .update(outboxEvents)
+        .set({
+          status: 'FAILED',
+          retryCount: nextRetryCount,
+          processedAt,
+          nextRetryAt: null,
+        })
+        .where(
+          and(
+            eq(outboxEvents.outboxId, outboxId),
+            eq(outboxEvents.status, 'PENDING'),
+            eq(outboxEvents.retryCount, expectedRetryCount),
+          ),
+        )
+        .returning({ outboxId: outboxEvents.outboxId })
+      return updated.length === 1
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
   async listFailedEvents(
@@ -255,30 +305,38 @@ export class DrizzleOutboxWorkerRepository implements OutboxWorkerRepositoryPort
   ): Promise<readonly FailedOutboxEventRecord[]> {
     const db = this.#requireDb()
     const boundedLimit = Math.max(1, Math.min(limit, 500))
-    return db
-      .select({
-        outboxId: outboxEvents.outboxId,
-        seqNo: outboxEvents.seqNo,
-        eventId: outboxEvents.eventId,
-        eventType: outboxEvents.eventType,
-        aggregateType: outboxEvents.aggregateType,
-        aggregateId: outboxEvents.aggregateId,
-        retryCount: outboxEvents.retryCount,
-        createdAt: outboxEvents.createdAt,
-        processedAt: outboxEvents.processedAt,
-      })
-      .from(outboxEvents)
-      .where(eq(outboxEvents.status, 'FAILED'))
-      .orderBy(asc(outboxEvents.seqNo))
-      .limit(boundedLimit)
+    try {
+      return await db
+        .select({
+          outboxId: outboxEvents.outboxId,
+          seqNo: outboxEvents.seqNo,
+          eventId: outboxEvents.eventId,
+          eventType: outboxEvents.eventType,
+          aggregateType: outboxEvents.aggregateType,
+          aggregateId: outboxEvents.aggregateId,
+          retryCount: outboxEvents.retryCount,
+          createdAt: outboxEvents.createdAt,
+          processedAt: outboxEvents.processedAt,
+        })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.status, 'FAILED'))
+        .orderBy(asc(outboxEvents.seqNo))
+        .limit(boundedLimit)
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 
   async countFailedEvents(): Promise<number> {
     const db = this.#requireDb()
-    const [row] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(outboxEvents)
-      .where(eq(outboxEvents.status, 'FAILED'))
-    return row?.count ?? 0
+    try {
+      const [row] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(outboxEvents)
+        .where(eq(outboxEvents.status, 'FAILED'))
+      return row?.count ?? 0
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
   }
 }
