@@ -73,10 +73,13 @@ describe('etag precondition helper', () => {
     expect((caught as ProblemException).getStatus()).toBe(412)
   })
 
-  it('evaluates If-None-Match headers against strong ETags', () => {
+  it('evaluates If-None-Match headers using RFC 9110 weak comparison', () => {
     expect(matchesIfNoneMatch(undefined, '"v3"')).toBe(false)
     expect(matchesIfNoneMatch('"v2"', '"v3"')).toBe(false)
     expect(matchesIfNoneMatch('"v3"', '"v3"')).toBe(true)
+    expect(matchesIfNoneMatch('W/"v3"', '"v3"')).toBe(true)
+    expect(matchesIfNoneMatch('W/"v1", W/"v3"', '"v3"')).toBe(true)
+    expect(matchesIfNoneMatch('w/"v3"', '"v3"')).toBe(false)
     expect(matchesIfNoneMatch(['"v1"', '"v3", "v4"'], '"v3"')).toBe(true)
     expect(matchesIfNoneMatch('*', '"v3"')).toBe(true)
   })

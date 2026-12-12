@@ -25,6 +25,6 @@ export interface IdempotencyStorePort {
   ): Promise<IdempotencyLookupResult>
   findActiveRecordOutsideTx(scope: IdempotencyScope, now: Date): Promise<IdempotencyLookupResult>
   deleteExpiredRecord(tx: TransactionContext, scope: IdempotencyScope, now: Date): Promise<void>
-  deleteExpiredRecords(now: Date): Promise<number>
+  deleteExpiredRecords(now: Date, batchSize?: number): Promise<number>
   saveRecord(tx: TransactionContext, input: SaveIdempotencyRecordInput): Promise<void>
 }

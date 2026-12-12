@@ -201,6 +201,7 @@ export const envSchema = z
     RATE_LIMIT_DEFAULT_MAX: z.coerce.number().int().min(1).max(10_000).default(100),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(10_000).default(5),
     RATE_LIMIT_KEY_PREFIX: optionalNonEmptyString,
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   })
   .superRefine((env, ctx) => {
     const isProduction = env.NODE_ENV === 'production'

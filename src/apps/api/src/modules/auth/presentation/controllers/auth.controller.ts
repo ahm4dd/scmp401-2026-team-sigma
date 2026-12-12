@@ -518,6 +518,7 @@ export class AuthController {
     })
   }
 
+  @ThrottleProfile('auth')
   @Post('recover/unlock')
   @Roles(Role.BANK_STAFF, Role.ADMIN_AUDITOR)
   @HttpCode(200)

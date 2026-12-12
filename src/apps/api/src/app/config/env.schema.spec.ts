@@ -420,4 +420,17 @@ describe('env schema rate-limit defaults and production bounds (S3-21)', () => {
       expect.objectContaining({ path: ['RATE_LIMIT_AUTH_MAX'] }),
     )
   })
+
+  it('defaults TRUST_PROXY_HOPS to 0 and accepts 1..10 while rejecting out-of-range values', () => {
+    const defaults = envSchema.safeParse({ NODE_ENV: 'test' })
+    expect(defaults.success).toBe(true)
+    expect(defaults.data?.TRUST_PROXY_HOPS).toBe(0)
+
+    const valid = envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '2' })
+    expect(valid.success).toBe(true)
+    expect(valid.data?.TRUST_PROXY_HOPS).toBe(2)
+
+    expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '-1' }).success).toBe(false)
+    expect(envSchema.safeParse({ NODE_ENV: 'test', TRUST_PROXY_HOPS: '11' }).success).toBe(false)
+  })
 })

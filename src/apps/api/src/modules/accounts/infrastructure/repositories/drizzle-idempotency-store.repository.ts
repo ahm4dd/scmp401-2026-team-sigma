@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { idempotencyKeys } from '@workspace/database/ledger'
-import { and, eq, gt, lte } from 'drizzle-orm'
+import { and, eq, gt, lte, sql } from 'drizzle-orm'
 
 import { DB_TOKEN } from '@/app/database/database.tokens.js'
 import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
@@ -19,6 +19,9 @@ import type { TransactionContext } from '@/shared-kernel/application/ports/trans
 /**
  * Drizzle repository for `ledger_schema.idempotency_keys` (ADR 0004).
  */
+const DEFAULT_CLEANUP_BATCH_SIZE = 1000
+const MAX_CLEANUP_BATCHES = 100
+
 @Injectable()
 export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
   constructor(
@@ -74,14 +77,31 @@ export class DrizzleIdempotencyStoreRepository implements IdempotencyStorePort {
     }
   }
 
-  async deleteExpiredRecords(now: Date): Promise<number> {
+  async deleteExpiredRecords(now: Date, batchSize = DEFAULT_CLEANUP_BATCH_SIZE): Promise<number> {
+    if (!Number.isInteger(batchSize) || batchSize < 1) {
+      throw new RangeError('batchSize must be a positive integer.')
+    }
     const db = this.#executor()
+    let totalDeleted = 0
     try {
-      const deleted = await db
-        .delete(idempotencyKeys)
-        .where(lte(idempotencyKeys.expiresAt, now))
-        .returning({ id: idempotencyKeys.idempotencyRecordId })
-      return deleted.length
+      for (let batch = 0; batch < MAX_CLEANUP_BATCHES; batch += 1) {
+        const result = await db.execute(sql`
+          DELETE FROM ledger_schema.idempotency_keys
+          WHERE idempotency_record_id IN (
+            SELECT idempotency_record_id
+            FROM ledger_schema.idempotency_keys
+            WHERE expires_at <= ${now}
+            ORDER BY expires_at ASC
+            LIMIT ${batchSize}
+          )
+        `)
+        const deletedCount = result.rowCount ?? 0
+        totalDeleted += deletedCount
+        if (deletedCount < batchSize) {
+          break
+        }
+      }
+      return totalDeleted
     } catch (error) {
       throw toPersistenceError(error)
     }

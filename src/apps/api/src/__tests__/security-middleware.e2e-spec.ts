@@ -442,13 +442,33 @@ describe('security middleware E2E (S3-21 / #37: rate-limit, idempotency, AES-256
     expect(ok.headers['etag']).toBe('"v3"')
     expect(ok.body).toEqual({ version: 3, etag: '"v3"' })
   })
+
+  it('enforces 5 req/min auth rate limit on POST /api/v1/auth/recover/unlock (H1)', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/recover/unlock')
+        .send({})
+        .expect(401)
+      expect(res.headers['x-ratelimit-limit']).toBe('5')
+      expect(res.headers['x-ratelimit-remaining']).toBe(String(4 - i))
+    }
+
+    const throttled = await request(app.getHttpServer())
+      .post('/api/v1/auth/recover/unlock')
+      .send({})
+      .expect(429)
+    expect(throttled.body.errorCode).toBe(ErrorCode.ERR_RATE_LIMITED)
+    expect(Number(throttled.headers['retry-after'])).toBeGreaterThanOrEqual(1)
+  })
 })
 
 describe('/auth/login 5 req/min bucket and AppThrottlerGuard ordering (S3-21)', () => {
-  it('enforces 5 req/min on POST /api/v1/auth/login starting from 0 hits', async () => {
+  it('enforces 5 req/min on POST /api/v1/auth/login and ignores spoofed leftmost X-Forwarded-For under TRUST_PROXY_HOPS=1 (H2)', async () => {
     const prevPrefix = process.env['RATE_LIMIT_KEY_PREFIX']
     const prevAuthMax = process.env['RATE_LIMIT_AUTH_MAX']
+    const prevTrustProxy = process.env['TRUST_PROXY_HOPS']
     process.env['RATE_LIMIT_KEY_PREFIX'] = `${globalThis.e2ePrefix}:login_bucket`
+    process.env['TRUST_PROXY_HOPS'] = '1'
     delete process.env['RATE_LIMIT_AUTH_MAX']
 
     let probeApp: NestExpressApplication | undefined
@@ -461,6 +481,7 @@ describe('/auth/login 5 req/min bucket and AppThrottlerGuard ordering (S3-21)', 
       for (let i = 0; i < 5; i += 1) {
         const res = await request(probeApp.getHttpServer())
           .post('/api/v1/auth/login')
+          .set('X-Forwarded-For', `203.0.113.${i + 1}, 198.51.100.77`)
           .send({ email: `no-user-${i}@sigma.test`, password: 'WrongPassword123!' })
           .expect(401)
         expect(res.headers['x-ratelimit-limit']).toBe('5')
@@ -469,6 +490,7 @@ describe('/auth/login 5 req/min bucket and AppThrottlerGuard ordering (S3-21)', 
 
       const throttled = await request(probeApp.getHttpServer())
         .post('/api/v1/auth/login')
+        .set('X-Forwarded-For', '203.0.113.99, 198.51.100.77')
         .send({ email: 'no-user-blocked@sigma.test', password: 'WrongPassword123!' })
         .expect(429)
       expect(throttled.body.errorCode).toBe(ErrorCode.ERR_RATE_LIMITED)
@@ -484,6 +506,11 @@ describe('/auth/login 5 req/min bucket and AppThrottlerGuard ordering (S3-21)', 
         delete process.env['RATE_LIMIT_AUTH_MAX']
       } else {
         process.env['RATE_LIMIT_AUTH_MAX'] = prevAuthMax
+      }
+      if (prevTrustProxy === undefined) {
+        delete process.env['TRUST_PROXY_HOPS']
+      } else {
+        process.env['TRUST_PROXY_HOPS'] = prevTrustProxy
       }
     }
   })

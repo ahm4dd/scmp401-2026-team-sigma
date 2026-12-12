@@ -156,4 +156,44 @@ describe('app throttler guard', () => {
       retryAfterSeconds: 1,
     })
   })
+
+  it('tracks req.ip with IPv6 normalization while ignoring spoofed req.ips entries (H2)', async () => {
+    const guard = new AppThrottlerGuard(
+      [{ name: 'default', ttl: 60_000, limit: 5 }],
+      new RedisThrottlerStorage(null),
+      new Reflector(),
+      makeConfig(),
+    )
+
+    const getTracker = Reflect.get(guard, 'getTracker') as (
+      req: Record<string, unknown>,
+    ) => Promise<string>
+
+    await expect(
+      getTracker.call(guard, {
+        ip: '198.51.100.42',
+        ips: ['203.0.113.9', '10.0.0.1'],
+      }),
+    ).resolves.toBe('198.51.100.42')
+
+    await expect(
+      getTracker.call(guard, {
+        ip: '::ffff:198.51.100.42',
+      }),
+    ).resolves.toBe('198.51.100.42')
+
+    await expect(
+      getTracker.call(guard, {
+        ip: '2001:db8:1:2::abcd',
+      }),
+    ).resolves.toBe('2001:db8:1:2::/64')
+
+    await expect(
+      getTracker.call(guard, {
+        socket: { remoteAddress: '192.0.2.10' },
+      }),
+    ).resolves.toBe('192.0.2.10')
+
+    await expect(getTracker.call(guard, {})).resolves.toBe('unknown')
+  })
 })

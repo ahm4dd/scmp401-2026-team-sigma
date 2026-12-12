@@ -63,8 +63,13 @@ export function assertStrongEtagMatches(expectedVersion: number, currentVersion:
   }
 }
 
+function stripWeakPrefix(tag: string): string {
+  return tag.startsWith('W/') ? tag.slice(2) : tag
+}
+
 /**
  * Evaluates an optional `If-None-Match` header against a strong ETag (`304 Not Modified`).
+ * Uses weak comparison per RFC 9110 §13.1.2 (supporting `W/"v<version>"` from compression proxies).
  */
 export function matchesIfNoneMatch(
   headerValue: string | string[] | undefined,
@@ -73,9 +78,10 @@ export function matchesIfNoneMatch(
   if (headerValue === undefined) {
     return false
   }
+  const normalizedTarget = stripWeakPrefix(strongEtag)
   const raw = Array.isArray(headerValue) ? headerValue.join(',') : headerValue
   return raw
     .split(',')
     .map((candidate) => candidate.trim())
-    .some((candidate) => candidate === '*' || candidate === strongEtag)
+    .some((candidate) => candidate === '*' || stripWeakPrefix(candidate) === normalizedTarget)
 }

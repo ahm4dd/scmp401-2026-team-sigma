@@ -96,6 +96,10 @@ function decodeAesKey(rawKey: string | undefined): Buffer | null {
 /**
  * Reusable AES-256-GCM PII cipher backed by `MFA_ENCRYPTION_KEY` (SR-1, NFR Security-Storage).
  * Uses a fresh 96-bit CSPRNG IV per encryption and rejects corrupted envelopes with sanitized RangeError.
+ *
+ * Envelope `v1:` preserves compatibility with seeded `auth_schema` ciphertexts (no AAD).
+ * Pass `{ aad }` on new PII fields to bind row/column context; future HKDF key derivation and
+ * zero-downtime key rotation will introduce a versioned `v2:` keyring format.
  */
 @Injectable()
 export class Aes256GcmPiiCipher implements PiiCipherPort {

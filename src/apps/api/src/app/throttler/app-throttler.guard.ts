@@ -52,6 +52,23 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     super(options, storageService, reflector)
   }
 
+  protected override async getTracker(req: Record<string, unknown>): Promise<string> {
+    const expressReq = req as {
+      readonly ip?: unknown
+      readonly socket?: { readonly remoteAddress?: unknown }
+    }
+    // Always track Express `req.ip` (rightmost untrusted hop under `trust proxy` N hops)
+    // and delegate to super.getTracker({ ip }) for IPv6 /64 normalization, ignoring req.ips[0].
+    const rawIp =
+      typeof expressReq.ip === 'string' && expressReq.ip.length > 0
+        ? expressReq.ip
+        : typeof expressReq.socket?.remoteAddress === 'string' &&
+            expressReq.socket.remoteAddress.length > 0
+          ? expressReq.socket.remoteAddress
+          : 'unknown'
+    return super.getTracker({ ip: rawIp })
+  }
+
   protected override generateKey(context: ExecutionContext, suffix: string, name: string): string {
     const profile = this.reflector.getAllAndOverride<ThrottleProfileKind | undefined>(
       THROTTLE_PROFILE_KEY,
@@ -60,6 +77,8 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     const prefix = resolveKeyPrefix(this.configService)
     const hashedSuffix = createHash('sha256').update(suffix, 'utf8').digest('hex').slice(0, 32)
 
+    // Per-handler auth buckets match api_contract.md §7.2 so multi-step login -> mfa/verify ->
+    // mfa/step-up flows do not self-throttle while capping brute force per endpoint at 5 req/min.
     if (profile === 'auth') {
       return `${prefix}:auth:${context.getClass().name}:${context.getHandler().name}:${name}:${hashedSuffix}`
     }
