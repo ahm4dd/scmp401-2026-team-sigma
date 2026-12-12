@@ -39,7 +39,10 @@ function makeAggregate(status: 'ACTIVE' | 'FROZEN' = 'ACTIVE', version = 2): Acc
   })
 }
 
-function createHarness(account: AccountAggregate | null = makeAggregate()) {
+function createHarness(
+  account: AccountAggregate | null = makeAggregate(),
+  otherFrozenAccounts = 0,
+) {
   const unitOfWork: AccountsUnitOfWorkPort = {
     run: vi.fn(async (work) => work(TX)),
   }
@@ -47,10 +50,21 @@ function createHarness(account: AccountAggregate | null = makeAggregate()) {
     findById: vi.fn().mockResolvedValue(account),
     findByIdForUpdate: vi.fn().mockResolvedValue(account),
     updateStatusAndVersion: vi.fn().mockResolvedValue(undefined),
+    countFrozenByUserId: vi.fn().mockResolvedValue(otherFrozenAccounts),
   } as unknown as AccountRepositoryPort
 
   const sessionRevocationPort = {
     revokeSessionsInTx: vi.fn().mockResolvedValue(['jti-1']),
+    freezeUserInTx: vi.fn().mockResolvedValue(undefined),
+    // Mirrors auth: the guard runs only after the user row is locked.
+    releaseUserFreezeInTx: vi.fn(
+      async (
+        _tx: TransactionContext,
+        _userId: string,
+        _at: Date,
+        canRelease: () => Promise<boolean>,
+      ) => ((await canRelease()) ? 'ACTIVE' : 'FROZEN'),
+    ),
   } as unknown as SessionRevocationPort
 
   const outboxWriter = {
@@ -116,8 +130,46 @@ describe('account governance adapter (SR-1.5, SR-4.4, ADR 0013)', () => {
     expect(outcome.revokedJtis).toEqual(['jti-1'])
     expect(accountRepository.updateStatusAndVersion).toHaveBeenCalledTimes(1)
     expect(sessionRevocationPort.revokeSessionsInTx).toHaveBeenCalledWith(TX, OWNER_ID)
+    // The owner's login is frozen in the same transaction (#126, UC-01 1a).
+    expect(sessionRevocationPort.freezeUserInTx).toHaveBeenCalledWith(TX, OWNER_ID, NOW)
     expect(outboxWriter.append).toHaveBeenCalledWith(TX, [
-      expect.objectContaining({ eventType: 'account.frozen' }),
+      expect.objectContaining({
+        eventType: 'account.frozen',
+        data: expect.objectContaining({ ownerAuthStatus: 'FROZEN' }),
+      }),
+    ])
+  })
+
+  it('keeps the owner FROZEN on unfreeze while another of their accounts is still frozen (#126)', async () => {
+    const { adapter, accountRepository, sessionRevocationPort, outboxWriter } = createHarness(
+      makeAggregate('FROZEN', 3),
+      1,
+    )
+
+    await adapter.unfreezeAccount({
+      accountId: ACCOUNT_ID,
+      expectedVersion: 3,
+      reasonCode: 'COMPLIANCE_CLEARED',
+      complianceReference: 'COMP-2026-11',
+      actorId: ACTOR_ID,
+      actorRole: Role.BANK_STAFF,
+      requestId: 'req_unfreeze_02',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+
+    expect(sessionRevocationPort.releaseUserFreezeInTx).toHaveBeenCalledWith(
+      TX,
+      OWNER_ID,
+      NOW,
+      expect.any(Function),
+    )
+    expect(accountRepository.countFrozenByUserId).toHaveBeenCalledWith(TX, OWNER_ID)
+    expect(outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        eventType: 'account.unfrozen',
+        data: expect.objectContaining({ ownerAuthStatus: 'FROZEN' }),
+      }),
     ])
   })
 
@@ -144,6 +196,8 @@ describe('account governance adapter (SR-1.5, SR-4.4, ADR 0013)', () => {
         data: expect.objectContaining({
           complianceReference: 'COMP-2026-10',
           dualLogged: true,
+          // No other frozen account: the owner can sign in again (#126).
+          ownerAuthStatus: 'ACTIVE',
         }),
       }),
     ])

@@ -5,7 +5,7 @@
 **Contract Version:** `1.0.0` (OpenAPI `3.0.3`)
 **Companion Contracts:** [`openapi.yaml`](./openapi.yaml) · [`api_contract.md`](./api_contract.md) · [`error_catalog.md`](./error_catalog.md) · [SRS v2.1](../software_requirements_specification.md) · [ADR Index](../adr/README.md)
 
-> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. All **25 `/api/v1` business endpoints** and the operational endpoints are implemented in `src/apps/api`: `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`). `openapi.yaml` is exported from code by `pnpm openapi:export`, and the CI `contract` job fails on any drift ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
+> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. All **26 `/api/v1` business endpoints** and the operational endpoints are implemented in `src/apps/api`: `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`). `openapi.yaml` is exported from code by `pnpm openapi:export`, and the CI `contract` job fails on any drift ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
 
 ---
 
@@ -24,7 +24,7 @@
 - **Server-enforced session TTL (`SR-1.1`):** Backed by a Redis JTI session with a **15-minute sliding idle TTL** refreshed on every authenticated request and an **8-hour absolute maximum lifetime**. Sessions are immediately revoked on logout, password reset (`SR-1.3`), MFA recovery (`SR-1.4`), and account freeze/unfreeze (`SR-4.4`).
 - **CSRF protection:** Every unsafe (`POST`, `PUT`, `PATCH`, `DELETE`) cookie-authenticated endpoint requires `X-CSRF-Token` matching the non-HttpOnly `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`).
 - **Default-deny RBAC (`SR-4.1`):** All `/api/v1/*` routes require authentication unless explicitly marked `@Public`. Roles are `CUSTOMER`, `BANK_STAFF`, and `ADMIN_AUDITOR`. Unauthorized role access returns `403 ERR_FORBIDDEN_ROLE` and writes a security audit alert; cross-user resource access returns `403 ERR_FORBIDDEN_RESOURCE` plus an audit alert (`SR-3.3`).
-- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers strictly greater than `$2,500.00` (`TRANSFER`), account freezes (`ACCOUNT_FREEZE`), and staff-verified user unlocks (`ACCOUNT_UNLOCK`) require a single-use, 5-minute `X-Step-Up-Token` obtained via `POST /api/v1/auth/mfa/step-up` and bound server-side to `(userId, action, canonicalPayloadHash)` (`403 ERR_STEP_UP_MFA_REQUIRED`).
+- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers strictly greater than `$2,500.00` (`TRANSFER`), account freezes (`ACCOUNT_FREEZE`), staff-verified user unlocks (`ACCOUNT_UNLOCK`), and staff KYC MFA recovery references (`MFA_RECOVERY_REFERENCE`, `SR-1.4`) require a single-use, 5-minute `X-Step-Up-Token` obtained via `POST /api/v1/auth/mfa/step-up` and bound server-side to `(userId, action, canonicalPayloadHash)` (`403 ERR_STEP_UP_MFA_REQUIRED`).
 
 ### 1.3 Fixed-Point Money, Strict Validation & Identifiers
 
@@ -67,17 +67,18 @@
 
 ### 2.2 Auth & Credential Recovery (9 Routes)
 
-| Method | Path                                    | Operation ID              | Auth / Roles                  | Controls                           | Success | SRS / UC Trace                         |
-| :----- | :-------------------------------------- | :------------------------ | :---------------------------- | :--------------------------------- | :------ | :------------------------------------- |
-| `POST` | `/api/v1/auth/login`                    | `login`                   | `@Public`                     | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
-| `POST` | `/api/v1/auth/mfa/verify`               | `verifyMfa`               | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
-| `POST` | `/api/v1/auth/mfa/step-up`              | `requestStepUpMfa`        | All authenticated roles       | CSRF, throttle `5/min`             | `200`   | UR-6, SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
-| `GET`  | `/api/v1/auth/me`                       | `getCurrentUser`          | All authenticated roles       | Refreshes 15m idle Redis TTL       | `200`   | UR-1, SR-1.1                           |
-| `POST` | `/api/v1/auth/logout`                   | `logout`                  | All authenticated roles       | CSRF, revokes JTI, clears cookies  | `204`   | UR-1, SR-1.1                           |
-| `POST` | `/api/v1/auth/recover/password/request` | `requestPasswordRecovery` | `@Public`                     | Throttle `5/min`, uniform 202      | `202`   | UR-8, SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `confirmPasswordRecovery` | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all      | `200`   | UR-8, SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/mfa`              | `recoverMfa`              | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap     | `200`   | UR-8, SR-1.4, UC-08                    |
-| `POST` | `/api/v1/auth/recover/unlock`           | `unlockUserAccount`       | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log | `200`   | UR-8, SR-1.5, UC-08, ADR 0013          |
+| Method | Path                                       | Operation ID                     | Auth / Roles                  | Controls                                                                       | Success | SRS / UC Trace                         |
+| :----- | :----------------------------------------- | :------------------------------- | :---------------------------- | :----------------------------------------------------------------------------- | :------ | :------------------------------------- |
+| `POST` | `/api/v1/auth/login`                       | `login`                          | `@Public`                     | Throttle `5/min`, lockout 3/5m                                                 | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/verify`                  | `verifyMfa`                      | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m                                                 | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/step-up`                 | `requestStepUpMfa`               | All authenticated roles       | CSRF, throttle `5/min`                                                         | `200`   | UR-6, SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                          | `getCurrentUser`                 | All authenticated roles       | Refreshes 15m idle Redis TTL                                                   | `200`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                      | `logout`                         | All authenticated roles       | CSRF, revokes JTI, clears cookies                                              | `204`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request`    | `requestPasswordRecovery`        | `@Public`                     | Throttle `5/min`, uniform 202                                                  | `202`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm`    | `confirmPasswordRecovery`        | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all                                                  | `200`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`                 | `recoverMfa`                     | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap, one-time `totpProvisioningUri` (ADR 0014)      | `200`   | UR-8, SR-1.4, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa/staff-reference` | `issueStaffKycRecoveryReference` | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, reason code, audit log, `no-store`; not for own login | `201`   | UR-8, SR-1.4, UC-08, ADR 0013          |
+| `POST` | `/api/v1/auth/recover/unlock`              | `unlockUserAccount`              | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                                             | `200`   | UR-8, SR-1.5, UC-08, ADR 0013          |
 
 ### 2.3 Accounts & Ledger Inquiry (4 Routes)
 
@@ -102,13 +103,13 @@
 
 ### 2.5 Admin Governance & Reporting (5 Routes)
 
-| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                              | Success        | SRS / UC Trace                |
-| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------------------------------------ | :------------- | :---------------------------- |
-| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013 |
-| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance                        | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10       |
-| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                   | `200`          | UR-9, SR-4.2, UC-09           |
-| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`                              | `200`          | UR-9, SR-4.2, DR-4, UC-09     |
-| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`                           | `200`          | UR-9, SR-2.4/4.3, UC-09       |
+| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                                                        | Success        | SRS / UC Trace                          |
+| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :-------------------------------------------------------------------------------------- | :------------- | :-------------------------------------- |
+| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions, owner login `FROZEN`     | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013, ADR 0015 |
+| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance, owner login `ACTIVE` if no other frozen account | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10, ADR 0015       |
+| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                                             | `200`          | UR-9, SR-4.2, UC-09                     |
+| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`                                                        | `200`          | UR-9, SR-4.2, DR-4, UC-09               |
+| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`                                                     | `200`          | UR-9, SR-2.4/4.3, UC-09                 |
 
 > **Traceability & RBAC note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09`. Retention of `ADMIN_AUDITOR` on freeze and unlock with compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
 
@@ -369,49 +370,49 @@ Cache-Control: no-store
 
 Every `errorCode` below is frozen in [`error_catalog.md`](./error_catalog.md), [ADR 0002](../adr/0002-error-model-and-error-codes.md), and `src/apps/api/src/shared-kernel/domain/errors/error-code.ts`. No other `ERR_*` string may be returned.
 
-| HTTP  | Error Code                         | Title                  | Primary Applicable Endpoints                                                   | Source / Trace           |
-| :---- | :--------------------------------- | :--------------------- | :----------------------------------------------------------------------------- | :----------------------- |
-| `400` | `ERR_BAD_REQUEST`                  | Bad Request            | Any route receiving malformed JSON or unreadable request framing               | Protocol (RFC 9110)      |
-| `400` | `ERR_IDEMPOTENCY_KEY_INVALID`      | Bad Request            | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                         | Protocol (ADR 0004)      |
-| `400` | `ERR_RECOVERY_TOKEN_INVALID`       | Bad Request            | `/auth/recover/password/confirm`, `/auth/recover/mfa`                          | SRS (SR-1.3/1.4, UC-08)  |
-| `401` | `ERR_INVALID_CREDENTIALS`          | Unauthorized           | `/auth/login`, `/auth/mfa/verify`, `/mfa/step-up`, `/recover/password/confirm` | SRS (SR-1.1, UC-01)      |
-| `401` | `ERR_UNAUTHORIZED_ACCESS`          | Unauthorized           | All authenticated `/api/v1/*` routes                                           | SRS (SR-1.1/3.3, UC-04)  |
-| `403` | `ERR_ACCOUNT_FROZEN`               | Forbidden              | `/auth/login`, `/auth/mfa/verify`, recovery endpoints                          | SRS (SR-1.5, UC-01)      |
-| `403` | `ERR_CSRF_INVALID`                 | Forbidden              | All unsafe (`POST`) cookie-authenticated routes                                | Protocol (Rule 02)       |
-| `403` | `ERR_FORBIDDEN_RESOURCE`           | Forbidden              | `/accounts/{id}`, `/transactions/history`, mutations, receipts                 | SRS (SR-3.3, UC-04)      |
-| `403` | `ERR_FORBIDDEN_ROLE`               | Forbidden              | Role-restricted customer and staff/admin routes                                | SRS (SR-4.1, UC-09)      |
-| `403` | `ERR_STEP_UP_MFA_REQUIRED`         | Forbidden              | `POST /api/v1/transfers` (`amount > $2,500.00`), freeze, unlock                | Extension (SR-3.4/ADR13) |
-| `404` | `ERR_NOT_FOUND`                    | Not Found              | Resource-by-ID routes, dev-only docs in production                             | Protocol (RFC 9110)      |
-| `405` | `ERR_METHOD_NOT_ALLOWED`           | Method Not Allowed     | Any route invoked with an unsupported HTTP method (preserves `Allow` header)   | Protocol (RFC 9110)      |
-| `409` | `ERR_ACCOUNT_STATE_INVALID`        | Conflict               | Financial mutations on non-`ACTIVE` accounts, invalid freeze/unfreeze          | SRS (SR-3 preamble)      |
-| `409` | `ERR_CONCURRENT_TX_CONFLICT`       | Conflict               | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                         | SRS (SR-3.4, ADR 0007)   |
-| `409` | `ERR_CONFLICT`                     | Conflict               | Generic non-ledger resource state conflict                                     | Protocol (RFC 9110)      |
-| `409` | `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` | Conflict               | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                         | Protocol (ADR 0004)      |
-| `412` | `ERR_PRECONDITION_FAILED`          | Precondition Failed    | `/accounts/{id}/freeze`, `/accounts/{id}/unfreeze`                             | Protocol (RFC 9110)      |
-| `413` | `ERR_PAYLOAD_TOO_LARGE`            | Payload Too Large      | Any route receiving a request body exceeding the size limit                    | Protocol (RFC 9110)      |
-| `415` | `ERR_UNSUPPORTED_MEDIA_TYPE`       | Unsupported Media Type | Any route receiving an unsupported `Content-Type`, encoding, or charset        | Protocol (RFC 9110)      |
-| `422` | `ERR_DAILY_LIMIT_EXCEEDED`         | Unprocessable Entity   | `/withdrawals` (`> $2,000/day`), `/transfers` (`> $5,000/day`)                 | SRS (SR-3.1/3.4)         |
-| `422` | `ERR_DEPOSIT_CEILING_EXCEEDED`     | Unprocessable Entity   | `/accounts/{id}/deposits` (`> $50,000.00`)                                     | Extension (SR-3.2)       |
-| `422` | `ERR_INSUFFICIENT_FUNDS`           | Unprocessable Entity   | `/withdrawals`, `/transfers`, `/payments`                                      | SRS (SR-2.2/2.3/3.1+)    |
-| `422` | `ERR_INVALID_AMOUNT`               | Unprocessable Entity   | `/withdrawals`, `/transfers`, `/payments`                                      | SRS (SR-3.1/3.4/3.5)     |
-| `422` | `ERR_INVALID_DATE_RANGE`           | Unprocessable Entity   | `/transactions/history`, `/admin/reports/financial-summary`, `/security-audit` | Protocol (SR-4.2)        |
-| `422` | `ERR_INVALID_DEPOSIT_AMOUNT`       | Unprocessable Entity   | `POST /api/v1/accounts`, `/accounts/{id}/deposits`                             | SRS (SR-3.2, UC-05)      |
-| `422` | `ERR_INVALID_DESTINATION_ACCOUNT`  | Unprocessable Entity   | `POST /api/v1/transfers`                                                       | SRS (SR-3.4, UC-06)      |
-| `422` | `ERR_INVALID_MERCHANT`             | Unprocessable Entity   | `POST /api/v1/payments`                                                        | SRS (SR-3.5, UC-07)      |
-| `422` | `ERR_KYC_MANUAL_REVIEW_REQUIRED`   | Unprocessable Entity   | `POST /api/v1/accounts` (`T < 30`)                                             | SRS (SR-2.1, DR-3)       |
-| `422` | `ERR_MIN_BALANCE_FLOOR`            | Unprocessable Entity   | `POST /api/v1/accounts` (Savings opening `< $100.00`)                          | SRS (SR-2.3, UC-02)      |
-| `422` | `ERR_PASSWORD_REUSE_NOT_ALLOWED`   | Unprocessable Entity   | `POST /api/v1/auth/recover/password/confirm`                                   | Extension (SR-1.3)       |
-| `422` | `ERR_PAYMENT_DECLINED`             | Unprocessable Entity   | `POST /api/v1/payments`                                                        | SRS (SR-3.5, UC-07)      |
-| `422` | `ERR_RECOVERY_COOLDOWN_LIMIT`      | Unprocessable Entity   | `POST /api/v1/transfers`, `POST /api/v1/payments` (`> $200/day` in 24h)        | SRS (SR-1.4, UC-08)      |
-| `422` | `ERR_RISK_THRESHOLD_EXCEEDED`      | Unprocessable Entity   | `POST /api/v1/accounts` (`30 <= T < 50` requesting Current)                    | SRS (SR-2.1, UC-02)      |
-| `422` | `ERR_SELF_TRANSFER_NOT_ALLOWED`    | Unprocessable Entity   | `POST /api/v1/transfers` (`fromAccountId === toAccountId`)                     | SRS (SR-3.4, UC-06)      |
-| `422` | `ERR_VALIDATION_FAILED`            | Unprocessable Entity   | All routes with body, query, or UUID path parameters                           | Protocol (ADR 0009)      |
-| `423` | `ERR_ACCOUNT_LOCKED`               | Locked                 | `/auth/login`, `/auth/mfa/verify`, `/auth/mfa/step-up`                         | SRS (SR-1.2, UC-01)      |
-| `428` | `ERR_PRECONDITION_REQUIRED`        | Precondition Required  | `/accounts/{id}/freeze`, `/accounts/{id}/unfreeze`                             | Protocol (RFC 6585)      |
-| `429` | `ERR_RATE_LIMITED`                 | Too Many Requests      | All `/api/v1/*` routes and `/health` (`Retry-After` header)                    | Protocol (RFC 6585)      |
-| `500` | `ERR_INTERNAL`                     | Internal Server Error  | All routes (catch-all; never leaks stack trace or SQL)                         | Protocol (ADR 0002)      |
-| `500` | `ERR_TX_ROLLBACK`                  | Internal Server Error  | Account creation and all atomic financial mutations                            | SRS (SR-3.2, ADR 0007)   |
-| `504` | `ERR_PAYMENT_GATEWAY_TIMEOUT`      | Gateway Timeout        | `POST /api/v1/payments` (5s timeout; hold released)                            | SRS (SR-3.5, UC-07)      |
+| HTTP  | Error Code                         | Title                  | Primary Applicable Endpoints                                                         | Source / Trace           |
+| :---- | :--------------------------------- | :--------------------- | :----------------------------------------------------------------------------------- | :----------------------- |
+| `400` | `ERR_BAD_REQUEST`                  | Bad Request            | Any route receiving malformed JSON or unreadable request framing                     | Protocol (RFC 9110)      |
+| `400` | `ERR_IDEMPOTENCY_KEY_INVALID`      | Bad Request            | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                               | Protocol (ADR 0004)      |
+| `400` | `ERR_RECOVERY_TOKEN_INVALID`       | Bad Request            | `/auth/recover/password/confirm`, `/auth/recover/mfa`                                | SRS (SR-1.3/1.4, UC-08)  |
+| `401` | `ERR_INVALID_CREDENTIALS`          | Unauthorized           | `/auth/login`, `/auth/mfa/verify`, `/mfa/step-up`, `/recover/password/confirm`       | SRS (SR-1.1, UC-01)      |
+| `401` | `ERR_UNAUTHORIZED_ACCESS`          | Unauthorized           | All authenticated `/api/v1/*` routes                                                 | SRS (SR-1.1/3.3, UC-04)  |
+| `403` | `ERR_ACCOUNT_FROZEN`               | Forbidden              | `/auth/login`, `/auth/mfa/verify`, recovery endpoints                                | SRS (SR-1.5, UC-01)      |
+| `403` | `ERR_CSRF_INVALID`                 | Forbidden              | All unsafe (`POST`) cookie-authenticated routes                                      | Protocol (Rule 02)       |
+| `403` | `ERR_FORBIDDEN_RESOURCE`           | Forbidden              | `/accounts/{id}`, `/transactions/history`, mutations, receipts                       | SRS (SR-3.3, UC-04)      |
+| `403` | `ERR_FORBIDDEN_ROLE`               | Forbidden              | Role-restricted customer and staff/admin routes                                      | SRS (SR-4.1, UC-09)      |
+| `403` | `ERR_STEP_UP_MFA_REQUIRED`         | Forbidden              | `POST /api/v1/transfers` (`amount > $2,500.00`), freeze, unlock, staff KYC reference | Extension (SR-3.4/ADR13) |
+| `404` | `ERR_NOT_FOUND`                    | Not Found              | Resource-by-ID routes, dev-only docs in production                                   | Protocol (RFC 9110)      |
+| `405` | `ERR_METHOD_NOT_ALLOWED`           | Method Not Allowed     | Any route invoked with an unsupported HTTP method (preserves `Allow` header)         | Protocol (RFC 9110)      |
+| `409` | `ERR_ACCOUNT_STATE_INVALID`        | Conflict               | Financial mutations on non-`ACTIVE` accounts, invalid freeze/unfreeze                | SRS (SR-3 preamble)      |
+| `409` | `ERR_CONCURRENT_TX_CONFLICT`       | Conflict               | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                               | SRS (SR-3.4, ADR 0007)   |
+| `409` | `ERR_CONFLICT`                     | Conflict               | Generic non-ledger resource state conflict                                           | Protocol (RFC 9110)      |
+| `409` | `ERR_IDEMPOTENCY_PAYLOAD_MISMATCH` | Conflict               | `/deposits`, `/withdrawals`, `/transfers`, `/payments`                               | Protocol (ADR 0004)      |
+| `412` | `ERR_PRECONDITION_FAILED`          | Precondition Failed    | `/accounts/{id}/freeze`, `/accounts/{id}/unfreeze`                                   | Protocol (RFC 9110)      |
+| `413` | `ERR_PAYLOAD_TOO_LARGE`            | Payload Too Large      | Any route receiving a request body exceeding the size limit                          | Protocol (RFC 9110)      |
+| `415` | `ERR_UNSUPPORTED_MEDIA_TYPE`       | Unsupported Media Type | Any route receiving an unsupported `Content-Type`, encoding, or charset              | Protocol (RFC 9110)      |
+| `422` | `ERR_DAILY_LIMIT_EXCEEDED`         | Unprocessable Entity   | `/withdrawals` (`> $2,000/day`), `/transfers` (`> $5,000/day`)                       | SRS (SR-3.1/3.4)         |
+| `422` | `ERR_DEPOSIT_CEILING_EXCEEDED`     | Unprocessable Entity   | `/accounts/{id}/deposits` (`> $50,000.00`)                                           | Extension (SR-3.2)       |
+| `422` | `ERR_INSUFFICIENT_FUNDS`           | Unprocessable Entity   | `/withdrawals`, `/transfers`, `/payments`                                            | SRS (SR-2.2/2.3/3.1+)    |
+| `422` | `ERR_INVALID_AMOUNT`               | Unprocessable Entity   | `/withdrawals`, `/transfers`, `/payments`                                            | SRS (SR-3.1/3.4/3.5)     |
+| `422` | `ERR_INVALID_DATE_RANGE`           | Unprocessable Entity   | `/transactions/history`, `/admin/reports/financial-summary`, `/security-audit`       | Protocol (SR-4.2)        |
+| `422` | `ERR_INVALID_DEPOSIT_AMOUNT`       | Unprocessable Entity   | `POST /api/v1/accounts`, `/accounts/{id}/deposits`                                   | SRS (SR-3.2, UC-05)      |
+| `422` | `ERR_INVALID_DESTINATION_ACCOUNT`  | Unprocessable Entity   | `POST /api/v1/transfers`                                                             | SRS (SR-3.4, UC-06)      |
+| `422` | `ERR_INVALID_MERCHANT`             | Unprocessable Entity   | `POST /api/v1/payments`                                                              | SRS (SR-3.5, UC-07)      |
+| `422` | `ERR_KYC_MANUAL_REVIEW_REQUIRED`   | Unprocessable Entity   | `POST /api/v1/accounts` (`T < 30`)                                                   | SRS (SR-2.1, DR-3)       |
+| `422` | `ERR_MIN_BALANCE_FLOOR`            | Unprocessable Entity   | `POST /api/v1/accounts` (Savings opening `< $100.00`)                                | SRS (SR-2.3, UC-02)      |
+| `422` | `ERR_PASSWORD_REUSE_NOT_ALLOWED`   | Unprocessable Entity   | `POST /api/v1/auth/recover/password/confirm`                                         | Extension (SR-1.3)       |
+| `422` | `ERR_PAYMENT_DECLINED`             | Unprocessable Entity   | `POST /api/v1/payments`                                                              | SRS (SR-3.5, UC-07)      |
+| `422` | `ERR_RECOVERY_COOLDOWN_LIMIT`      | Unprocessable Entity   | `POST /api/v1/transfers`, `POST /api/v1/payments` (`> $200/day` in 24h)              | SRS (SR-1.4, UC-08)      |
+| `422` | `ERR_RISK_THRESHOLD_EXCEEDED`      | Unprocessable Entity   | `POST /api/v1/accounts` (`30 <= T < 50` requesting Current)                          | SRS (SR-2.1, UC-02)      |
+| `422` | `ERR_SELF_TRANSFER_NOT_ALLOWED`    | Unprocessable Entity   | `POST /api/v1/transfers` (`fromAccountId === toAccountId`)                           | SRS (SR-3.4, UC-06)      |
+| `422` | `ERR_VALIDATION_FAILED`            | Unprocessable Entity   | All routes with body, query, or UUID path parameters                                 | Protocol (ADR 0009)      |
+| `423` | `ERR_ACCOUNT_LOCKED`               | Locked                 | `/auth/login`, `/auth/mfa/verify`, `/auth/mfa/step-up`                               | SRS (SR-1.2, UC-01)      |
+| `428` | `ERR_PRECONDITION_REQUIRED`        | Precondition Required  | `/accounts/{id}/freeze`, `/accounts/{id}/unfreeze`                                   | Protocol (RFC 6585)      |
+| `429` | `ERR_RATE_LIMITED`                 | Too Many Requests      | All `/api/v1/*` routes and `/health` (`Retry-After` header)                          | Protocol (RFC 6585)      |
+| `500` | `ERR_INTERNAL`                     | Internal Server Error  | All routes (catch-all; never leaks stack trace or SQL)                               | Protocol (ADR 0002)      |
+| `500` | `ERR_TX_ROLLBACK`                  | Internal Server Error  | Account creation and all atomic financial mutations                                  | SRS (SR-3.2, ADR 0007)   |
+| `504` | `ERR_PAYMENT_GATEWAY_TIMEOUT`      | Gateway Timeout        | `POST /api/v1/payments` (5s timeout; hold released)                                  | SRS (SR-3.5, UC-07)      |
 
 ---
 

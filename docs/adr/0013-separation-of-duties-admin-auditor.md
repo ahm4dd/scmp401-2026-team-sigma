@@ -32,6 +32,7 @@ Option 3.
 
 - Team SIGMA MUST retain the three SRS v2.1 roles (`CUSTOMER`, `BANK_STAFF`, `ADMIN_AUDITOR`) in `auth_schema.role_enum`, `@workspace/contracts`, and `docs/ui-ux/openapi.yaml` so `UR-9`, `SR-1.4`, `SR-1.5`, `SR-4.1`–`SR-4.4`, `UC-08`, `UC-09`, and `UC-10` remain unbroken.
 - `ADMIN_AUDITOR` retains operational authority for emergency containment (`POST /api/v1/accounts/:accountId/freeze`) and lockout recovery (`POST /api/v1/auth/recover/unlock`) alongside read-only reporting (`GET /api/v1/admin/reports/*`), while `POST /api/v1/accounts/:accountId/unfreeze` MUST remain restricted to `BANK_STAFF` only.
+- **Amendment (2026-12-12, #125):** `POST /api/v1/auth/recover/mfa/staff-reference` (`SR-1.4`, `UC-08` — staff KYC MFA recovery reference) is a third operational action open to `BANK_STAFF` and `ADMIN_AUDITOR`, under the same §2 controls: a step-up proof bound to `MFA_RECOVERY_REFERENCE`, a mandatory `reasonCode`, a hash-chained audit event (`auth.staff_kyc_reference_issued`), and no issuance for the actor's own login.
 
 ### 2. Mandatory Compensating Controls
 
