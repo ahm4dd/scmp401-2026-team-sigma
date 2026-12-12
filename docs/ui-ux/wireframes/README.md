@@ -56,7 +56,7 @@ These wireframes were generated in **Google Stitch** and refined as standalone, 
 
 ## 4. Contract Gaps These Screens Work Around
 
-These are limits of the frozen v1 contract, not design choices. Each needs a contract issue before the screen can do more (AGENTS.md §9).
+These are limits of the frozen v1 contract, not design choices. They are tracked in [#138](https://github.com/ahm4dd/scmp401-2026-team-sigma/issues/138), which needs a decision before any screen does more (AGENTS.md §9).
 
 | Gap                                                       | Affected screens | What the screen does today                                       |
 | :-------------------------------------------------------- | :--------------- | :--------------------------------------------------------------- |
