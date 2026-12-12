@@ -115,8 +115,8 @@ describe('audit hash chain & outbox pruning invariants (DR-4, ADR 0005, F14)', (
         `SELECT audit_id, chain_seq::text, event_id, actor_id, account_id, occurred_at,
                 role, action, resource_type, resource_id, amount::text, outcome,
                 reason_code, request_id, prev_hash, entry_hash
-           FROM audit_schema.audit_logs
-          ORDER BY chain_seq DESC
+           FROM audit_schema.audit_logs AS al
+          ORDER BY al.chain_seq DESC
           LIMIT 1`,
       )
       const head = headRows[0]!
@@ -215,9 +215,9 @@ describe('audit hash chain & outbox pruning invariants (DR-4, ADR 0005, F14)', (
         `SELECT audit_id, chain_seq::text, event_id, actor_id, account_id, occurred_at,
                 role, action, resource_type, resource_id, amount::text, outcome,
                 reason_code, request_id, prev_hash, entry_hash
-           FROM audit_schema.audit_logs
+           FROM audit_schema.audit_logs AS al
           WHERE event_id IN ($1, $2, $3)
-          ORDER BY chain_seq ASC`,
+          ORDER BY al.chain_seq ASC`,
         [head.event_id, firstInput.eventId, secondInput.eventId],
       )
       return {

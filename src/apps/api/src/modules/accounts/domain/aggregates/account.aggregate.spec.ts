@@ -571,5 +571,37 @@ describe('account aggregate (SR-2.2, SR-2.3, SR-3.1, SR-3.2, DR-1, DR-3)', () =>
       const savings = makeSavingsAccount()
       expect(savings.suspendOverdraft(NOW)).toBe(false)
     })
+
+    it('freezes an ACTIVE account and unfreezes a FROZEN account with monotonic version bump (SR-4.4)', () => {
+      const account = makeCurrentAccount()
+      account.freeze('FRAUD_SUSPECTED', NOW)
+
+      expect(account.status).toBe(AccountStatus.FROZEN)
+      expect(account.freezeReasonCode).toBe('FRAUD_SUSPECTED')
+      expect(account.version).toBe(2)
+
+      expect(() => account.freeze('AGAIN', NOW)).toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID }),
+      )
+
+      const unfreezeAt = new Date(NOW.getTime() + 60_000)
+      account.unfreeze(unfreezeAt)
+
+      expect(account.status).toBe(AccountStatus.ACTIVE)
+      expect(account.freezeReasonCode).toBeNull()
+      expect(account.version).toBe(3)
+
+      expect(() => account.unfreeze(unfreezeAt)).toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID }),
+      )
+
+      const closed = makeCurrentAccount({ status: AccountStatus.CLOSED })
+      expect(() => closed.freeze('FRAUD_SUSPECTED', NOW)).toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID }),
+      )
+      expect(() => closed.unfreeze(NOW)).toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_ACCOUNT_STATE_INVALID }),
+      )
+    })
   })
 })

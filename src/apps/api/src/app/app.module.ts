@@ -19,8 +19,10 @@ import { AppThrottlerGuard } from '@/app/throttler/app-throttler.guard.js'
 import { RedisThrottlerStorage } from '@/app/throttler/redis-throttler.storage.js'
 import { ThrottlerStorageModule } from '@/app/throttler/throttler-storage.module.js'
 import { AccountsModule } from '@/modules/accounts/accounts.module.js'
+import { AdminModule } from '@/modules/admin/admin.module.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
 import { OutboxModule } from '@/modules/outbox/outbox.module.js'
+import { PaymentsModule } from '@/modules/payments/payments.module.js'
 import { RiskModule } from '@/modules/risk/risk.module.js'
 import { TransfersModule } from '@/modules/transfers/transfers.module.js'
 import { CLOCK_PORT_TOKEN, systemClock } from '@/shared-kernel/application/ports/clock.port.js'
@@ -106,6 +108,8 @@ function resolveRateLimitSetting(
     RiskModule,
     AccountsModule,
     TransfersModule,
+    PaymentsModule,
+    AdminModule,
   ],
   providers: [
     {

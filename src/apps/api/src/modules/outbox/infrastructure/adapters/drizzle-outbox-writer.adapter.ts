@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common'
 import { outboxEvents } from '@workspace/database/audit'
 
 import { drizzleExecutorOf, toPersistenceError } from '@/app/database/drizzle-transaction.js'
+import {
+  OUTBOX_PAYLOAD_SCHEMA_VERSION,
+  assertProducerOutboxMessageValid,
+} from '@/modules/outbox/domain/outbox-envelope.js'
 
 import type {
   OutboxMessage,
@@ -9,8 +13,7 @@ import type {
 } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
-/** Version of the `{ audit, data }` payload envelope (ADR 0005 amendment). */
-export const OUTBOX_PAYLOAD_SCHEMA_VERSION = 1
+export { OUTBOX_PAYLOAD_SCHEMA_VERSION }
 
 /**
  * Drizzle `OutboxWriterPort` (ADR 0003, ADR 0005). The only module code allowed to import
@@ -23,6 +26,9 @@ export class DrizzleOutboxWriter implements OutboxWriterPort {
     const executor = drizzleExecutorOf(tx)
     if (messages.length === 0) {
       return
+    }
+    for (const message of messages) {
+      assertProducerOutboxMessageValid(message)
     }
     try {
       await executor.insert(outboxEvents).values(

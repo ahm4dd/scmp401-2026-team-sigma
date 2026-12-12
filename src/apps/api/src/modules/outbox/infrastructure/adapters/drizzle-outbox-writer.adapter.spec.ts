@@ -119,4 +119,22 @@ describe('drizzle outbox writer adapter (ADR 0003, ADR 0005)', () => {
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
   })
+
+  it('rejects oversized producer fields before inserting into outbox_events (ADR 0005)', async () => {
+    const writer = new DrizzleOutboxWriter()
+    const { db, insert } = createFakeDb()
+
+    await expect(
+      runInDrizzleTransaction(db, { lockTimeoutMs: 2000 }, async (tx) => {
+        await writer.append(tx, [
+          {
+            ...SAMPLE_MESSAGE,
+            audit: { ...SAMPLE_MESSAGE.audit, requestId: 'x'.repeat(65) },
+          },
+        ])
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
+
+    expect(insert).not.toHaveBeenCalled()
+  })
 })

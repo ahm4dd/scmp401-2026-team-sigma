@@ -38,6 +38,11 @@ const CHECK_VIOLATION_CONSTRAINT_CODES: Readonly<Record<string, ErrorCodeValue>>
 
 const openTransactions = new WeakMap<TransactionContext, TransactionState>()
 
+export interface PgErrorDetails {
+  readonly sqlState?: string
+  readonly constraint?: string
+}
+
 function extractPgProperty(error: unknown, key: 'code' | 'constraint'): string | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined
@@ -51,6 +56,16 @@ function extractPgProperty(error: unknown, key: 'code' | 'constraint'): string |
     return extractPgProperty(record['cause'], key)
   }
   return undefined
+}
+
+/** Extracts SQLSTATE and constraint name from a PostgreSQL / Drizzle error chain. */
+export function getPgErrorDetails(error: unknown): PgErrorDetails {
+  const sqlState = extractPgProperty(error, 'code')
+  const constraint = extractPgProperty(error, 'constraint')
+  return {
+    ...(sqlState === undefined ? {} : { sqlState }),
+    ...(constraint === undefined ? {} : { constraint }),
+  }
 }
 
 /**

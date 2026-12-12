@@ -505,6 +505,30 @@ export class AccountAggregate extends BaseAggregateRoot {
     return true
   }
 
+  freeze(reasonCode: string, occurredAt: Date): void {
+    if (this.#status !== AccountStatus.ACTIVE) {
+      throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
+    }
+    const trimmed = reasonCode.trim()
+    if (trimmed.length === 0 || trimmed.length > 64) {
+      throw new RangeError('freeze reasonCode must be 1..64 characters.')
+    }
+    this.#status = AccountStatus.FROZEN
+    this.#freezeReasonCode = trimmed
+    this.#version += 1
+    this.#updatedAt = occurredAt
+  }
+
+  unfreeze(occurredAt: Date): void {
+    if (this.#status !== AccountStatus.FROZEN) {
+      throw new DomainError(ErrorCode.ERR_ACCOUNT_STATE_INVALID)
+    }
+    this.#status = AccountStatus.ACTIVE
+    this.#freezeReasonCode = null
+    this.#version += 1
+    this.#updatedAt = occurredAt
+  }
+
   #assertDebitAllowed(amount: Money, pendingHolds: Money, riskCurrentOverdraftLimit?: Money): void {
     assertNonNegativeMoney(pendingHolds, 'pendingHolds')
     const projectedBalance = this.#balance.minus(amount).minus(pendingHolds)

@@ -9,6 +9,11 @@ const optionalNonEmptyString = z.preprocess(
   z.string().min(1).optional(),
 )
 
+const optionalHttpUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.url({ protocol: /^https?$/u }).optional(),
+)
+
 const optionalPostgresUrl = z.preprocess(
   (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
   z.url({ protocol: /^postgres(?:ql)?$/u }).optional(),
@@ -182,12 +187,19 @@ export const envSchema = z
     API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
     SKIP_INFRA: envBoolean,
     OPENAPI_EXPORT: envBoolean,
-    // The API's only database connection: the sigma_app login role (ADR 0003).
+    // The API's primary transactional connection: the sigma_app login role (ADR 0003).
     DATABASE_URL: optionalPostgresUrl,
-    // Never used by the API; validated only so DATABASE_URL cannot reuse it.
+    // Read-only reporting connection: the sigma_reporting login role (ADR 0003, ADR 0013).
+    REPORTING_DATABASE_URL: optionalPostgresUrl,
+    // Never used by the API; validated only so runtime roles cannot reuse it.
     MIGRATOR_DATABASE_URL: optionalPostgresUrl,
     REDIS_URL: optionalRedisUrl,
     DB_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(2000),
+    PAYMENT_GATEWAY_URL: optionalHttpUrl,
+    PAYMENT_GATEWAY_API_KEY: optionalNonEmptyString,
+    PAYMENT_GATEWAY_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(5000),
+    OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+    OUTBOX_MAX_RETRIES: z.coerce.number().int().min(1).max(20).default(5),
     CORS_ORIGINS: z.string().default('http://localhost:8080'),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
@@ -221,6 +233,30 @@ export const envSchema = z
       })
     }
 
+    if (
+      env.REPORTING_DATABASE_URL !== undefined &&
+      env.MIGRATOR_DATABASE_URL !== undefined &&
+      roleOf(env.REPORTING_DATABASE_URL) === roleOf(env.MIGRATOR_DATABASE_URL)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REPORTING_DATABASE_URL'],
+        message: 'REPORTING_DATABASE_URL must not use the MIGRATOR_DATABASE_URL role (ADR 0003).',
+      })
+    }
+
+    if (
+      env.REPORTING_DATABASE_URL !== undefined &&
+      env.DATABASE_URL !== undefined &&
+      roleOf(env.REPORTING_DATABASE_URL) === roleOf(env.DATABASE_URL)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REPORTING_DATABASE_URL'],
+        message: 'REPORTING_DATABASE_URL must not use the DATABASE_URL runtime role (ADR 0003).',
+      })
+    }
+
     if (env.OPENAPI_EXPORT && isProduction) {
       ctx.addIssue({
         code: 'custom',
@@ -242,6 +278,14 @@ export const envSchema = z
         code: 'custom',
         path: ['DATABASE_URL'],
         message: 'DATABASE_URL is required outside test and OpenAPI export modes.',
+      })
+    }
+
+    if (requireRuntimeConfig && env.REPORTING_DATABASE_URL === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REPORTING_DATABASE_URL'],
+        message: 'REPORTING_DATABASE_URL is required outside test and OpenAPI export modes.',
       })
     }
 
@@ -281,6 +325,51 @@ export const envSchema = z
           code: 'custom',
           path: ['RATE_LIMIT_AUTH_MAX'],
           message: 'RATE_LIMIT_AUTH_MAX must not exceed 5 req/window in production.',
+        })
+      }
+      if (env.PAYMENT_GATEWAY_URL === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_URL'],
+          message: 'PAYMENT_GATEWAY_URL is required in production.',
+        })
+      } else {
+        const parsedGatewayUrl = new URL(env.PAYMENT_GATEWAY_URL)
+        const host = parsedGatewayUrl.hostname.toLowerCase()
+        if (parsedGatewayUrl.protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['PAYMENT_GATEWAY_URL'],
+            message: 'PAYMENT_GATEWAY_URL must use https:// in production (SRS §6).',
+          })
+        }
+        if (isLoopbackHost(host) || host === 'sandbox.local' || host.endsWith('.local')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['PAYMENT_GATEWAY_URL'],
+            message:
+              'PAYMENT_GATEWAY_URL must not target a loopback or .local sandbox host in production.',
+          })
+        }
+      }
+      if (env.PAYMENT_GATEWAY_API_KEY === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_API_KEY'],
+          message: 'PAYMENT_GATEWAY_API_KEY is required in production.',
+        })
+      } else if (isPlaceholderSecret(env.PAYMENT_GATEWAY_API_KEY)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_API_KEY'],
+          message: 'PAYMENT_GATEWAY_API_KEY must not use a placeholder value in production.',
+        })
+      }
+      if (env.PAYMENT_GATEWAY_TIMEOUT_MS > 5000) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_GATEWAY_TIMEOUT_MS'],
+          message: 'PAYMENT_GATEWAY_TIMEOUT_MS must not exceed 5000 ms in production (SRS §6).',
         })
       }
     }
