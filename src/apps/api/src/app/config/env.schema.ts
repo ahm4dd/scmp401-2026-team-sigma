@@ -19,21 +19,29 @@ const optionalRedisUrl = z.preprocess(
   z.url({ protocol: /^rediss?$/u }).optional(),
 )
 
-const envBoolean = z.preprocess((value) => {
-  if (value === undefined || typeof value === 'boolean') {
+function createEnvBoolean(defaultValue: boolean) {
+  return z.preprocess((value) => {
+    if (value === undefined || typeof value === 'boolean') {
+      return value
+    }
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase()
+      if (normalized === '') {
+        return defaultValue
+      }
+      if (normalized === 'false' || normalized === '0') {
+        return false
+      }
+      if (normalized === 'true' || normalized === '1') {
+        return true
+      }
+    }
     return value
-  }
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase()
-    if (normalized === '' || normalized === 'false' || normalized === '0') {
-      return false
-    }
-    if (normalized === 'true' || normalized === '1') {
-      return true
-    }
-  }
-  return value
-}, z.boolean().default(false))
+  }, z.boolean().default(defaultValue))
+}
+
+const envBoolean = createEnvBoolean(false)
+const envBooleanDefaultTrue = createEnvBoolean(true)
 
 function roleOf(connectionString: string): string {
   return decodeURIComponent(new URL(connectionString).username)
@@ -188,6 +196,7 @@ export const envSchema = z
     COOKIE_SECRET: optionalNonEmptyString,
     MFA_ENCRYPTION_KEY: optionalNonEmptyString,
     BACKUP_CODE_PEPPER: optionalNonEmptyString,
+    AUTH_COOKIE_SECURE: envBooleanDefaultTrue,
   })
   .superRefine((env, ctx) => {
     const isProduction = env.NODE_ENV === 'production'
@@ -241,6 +250,13 @@ export const envSchema = z
 
     if (isProduction) {
       validateProductionCorsOrigins(ctx, env.CORS_ORIGINS)
+      if (!env.AUTH_COOKIE_SECURE) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AUTH_COOKIE_SECURE'],
+          message: 'AUTH_COOKIE_SECURE must be true when NODE_ENV is production.',
+        })
+      }
     }
 
     validateSecretField(ctx, 'JWT_SECRET', env.JWT_SECRET, requireRuntimeConfig, isProduction)

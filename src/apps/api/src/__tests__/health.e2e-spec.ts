@@ -9,6 +9,7 @@ import { AppModule } from '@/app/app.module.js'
 import { DB_POOL_TOKEN } from '@/app/database/database.tokens.js'
 import { REDIS_TOKEN } from '@/app/redis/redis.tokens.js'
 import { configureApp } from '@/create-app.js'
+import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Redis } from 'ioredis'
@@ -18,6 +19,7 @@ const probeBodySchema = z.strictObject({
   amount: moneyAmountInputSchema,
 })
 
+@Public()
 @Controller('scaffold-probe')
 class ValidationProbeController {
   @Post()

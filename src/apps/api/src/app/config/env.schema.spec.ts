@@ -355,4 +355,22 @@ describe('env schema production CORS_ORIGINS guard (M8)', () => {
     expect(envSchema.safeParse(VALID_DEV_ENV).success).toBe(true)
     expect(envSchema.safeParse({ NODE_ENV: 'test' }).success).toBe(true)
   })
+
+  it('defaults AUTH_COOKIE_SECURE to true and rejects false in production', () => {
+    const defaultResult = envSchema.safeParse({ NODE_ENV: 'test' })
+    expect(defaultResult.success).toBe(true)
+    expect(defaultResult.data?.AUTH_COOKIE_SECURE).toBe(true)
+
+    const devInsecure = envSchema.safeParse({ ...VALID_DEV_ENV, AUTH_COOKIE_SECURE: 'false' })
+    expect(devInsecure.success).toBe(true)
+    expect(devInsecure.data?.AUTH_COOKIE_SECURE).toBe(false)
+
+    const prodInsecure = envSchema.safeParse({ ...VALID_PROD_ENV, AUTH_COOKIE_SECURE: 'false' })
+    expect(prodInsecure.success).toBe(false)
+    expect(prodInsecure.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['AUTH_COOKIE_SECURE'],
+      }),
+    )
+  })
 })
