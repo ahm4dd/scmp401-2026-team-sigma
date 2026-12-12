@@ -155,6 +155,19 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
     }
   }
 
+  async countFrozenByUserId(tx: TransactionContext, userId: string): Promise<number> {
+    const db = this.#executor(tx)
+    try {
+      const [row] = await db
+        .select({ frozen: sql<number>`count(*)::int` })
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), eq(accounts.status, 'FROZEN')))
+      return row?.frozen ?? 0
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
   async findAccountIdsByUserId(
     userId: string,
     tx?: TransactionContext,

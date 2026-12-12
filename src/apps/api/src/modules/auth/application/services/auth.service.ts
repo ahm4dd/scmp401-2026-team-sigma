@@ -48,7 +48,10 @@ import type {
   RecoveryCooldownPort,
   RecoveryCooldownStatus,
 } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
-import type { SessionRevocationPort } from '@/modules/auth/application/ports/session-revocation.port.js'
+import type {
+  SessionRevocationPort,
+  UserLoginStatus,
+} from '@/modules/auth/application/ports/session-revocation.port.js'
 import type { TotpPort } from '@/modules/auth/application/ports/totp.port.js'
 import type {
   UserKycStatusPort,
@@ -431,6 +434,44 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
 
   async revokeSessionsInTx(tx: TransactionContext, userId: string): Promise<readonly string[]> {
     return this.repository.revokeAllSessionsForUser(tx, userId, this.clock.now())
+  }
+
+  async freezeUserInTx(tx: TransactionContext, userId: string, occurredAt: Date): Promise<void> {
+    const user = await this.repository.findUserByIdForUpdate(tx, userId)
+    if (user === null) {
+      throw new RangeError('Account owner has no user record.')
+    }
+    if (user.authStatus === UserAuthStatus.FROZEN) {
+      return
+    }
+    await this.repository.updateUserAuthState(tx, {
+      userId,
+      expectedVersion: user.version,
+      authStatus: UserAuthStatus.FROZEN,
+      updatedAt: occurredAt,
+    })
+  }
+
+  async releaseUserFreezeInTx(
+    tx: TransactionContext,
+    userId: string,
+    occurredAt: Date,
+    canRelease: () => Promise<boolean>,
+  ): Promise<UserLoginStatus> {
+    const user = await this.repository.findUserByIdForUpdate(tx, userId)
+    if (user === null) {
+      throw new RangeError('Account owner has no user record.')
+    }
+    if (user.authStatus !== UserAuthStatus.FROZEN || !(await canRelease())) {
+      return user.authStatus
+    }
+    await this.repository.updateUserAuthState(tx, {
+      userId,
+      expectedVersion: user.version,
+      authStatus: UserAuthStatus.ACTIVE,
+      updatedAt: occurredAt,
+    })
+    return UserAuthStatus.ACTIVE
   }
 
   async evictRevokedSessionsFromCache(

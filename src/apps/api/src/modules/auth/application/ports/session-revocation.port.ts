@@ -6,6 +6,9 @@ import type { TransactionContext } from '@/shared-kernel/application/ports/trans
  */
 export const AUTH_SESSION_REVOCATION_PORT_TOKEN = Symbol('AUTH_SESSION_REVOCATION_PORT_TOKEN')
 
+/** `users.auth_status` as seen by callers outside `auth` (Rule 06 decision #3). */
+export type UserLoginStatus = 'ACTIVE' | 'LOCKED' | 'FROZEN'
+
 export interface SessionRevocationPort {
   /**
    * Self-contained revocation: revokes all active sessions for `userId` in a single
@@ -23,4 +26,23 @@ export interface SessionRevocationPort {
    * Post-commit Redis cache eviction for JTIs revoked by `revokeSessionsInTx`.
    */
   evictRevokedSessionsFromCache(userId: string, revokedJtis: readonly string[]): Promise<number>
+
+  /**
+   * Account freeze (SR-4.4, ADR 0015): locks the owner's user row and sets `auth_status = FROZEN`
+   * in the caller's transaction, so login returns `403 ERR_ACCOUNT_FROZEN` (UC-01 1a).
+   * Database-only; no network I/O.
+   */
+  freezeUserInTx(tx: TransactionContext, userId: string, occurredAt: Date): Promise<void>
+
+  /**
+   * Account unfreeze (SR-1.5, ADR 0015): locks the owner's user row, then, only if the user is
+   * `FROZEN` and `canRelease()` (evaluated after the lock, so it sees every committed freeze)
+   * returns true, sets `auth_status = ACTIVE`. Returns the resulting status.
+   */
+  releaseUserFreezeInTx(
+    tx: TransactionContext,
+    userId: string,
+    occurredAt: Date,
+    canRelease: () => Promise<boolean>,
+  ): Promise<UserLoginStatus>
 }
