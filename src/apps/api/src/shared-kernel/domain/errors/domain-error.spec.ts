@@ -21,4 +21,20 @@ describe('domain error (ADR 0002)', () => {
     expect(error.detail).toBe('Savings floor is $100.00.')
     expect(error.message).toBe('Savings floor is $100.00.')
   })
+
+  it('stores positive integer retryAfterSeconds when provided and ignores invalid values', () => {
+    const locked = new DomainError(ErrorCode.ERR_ACCOUNT_LOCKED, undefined, {
+      retryAfterSeconds: 900,
+    })
+    const invalidZero = new DomainError(ErrorCode.ERR_ACCOUNT_LOCKED, undefined, {
+      retryAfterSeconds: 0,
+    })
+    const invalidFloat = new DomainError(ErrorCode.ERR_ACCOUNT_LOCKED, undefined, {
+      retryAfterSeconds: 1.5,
+    })
+
+    expect(locked.retryAfterSeconds).toBe(900)
+    expect(invalidZero.retryAfterSeconds).toBeUndefined()
+    expect(invalidFloat.retryAfterSeconds).toBeUndefined()
+  })
 })

@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AppModule } from '@/app/app.module.js'
 import { configureApp } from '@/create-app.js'
+import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type {
@@ -32,6 +33,7 @@ const MERCHANT_ID = '990e8400-e29b-41d4-a716-446655440004'
  * Test-only routes that bind the real request contracts. No /api/v1 money controllers exist
  * yet (S3-21), so these prove the global pipe mapping over HTTP without touching a database.
  */
+@Public()
 @Controller('amount-probe')
 class AmountProbeController {
   @Post('accounts')

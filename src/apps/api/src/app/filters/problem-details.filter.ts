@@ -205,6 +205,13 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       }
     }
 
+    if (entry.status === 423 || entry.status === 429) {
+      const retryAfterSeconds = this.#resolveRetryAfterSeconds(exception)
+      if (retryAfterSeconds !== undefined) {
+        response.setHeader('Retry-After', String(retryAfterSeconds))
+      }
+    }
+
     response.setHeader('X-Request-Id', requestId)
     response.setHeader('Content-Type', 'application/problem+json')
     response.setHeader('Cache-Control', 'no-store')
@@ -255,6 +262,16 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       errorCode: ErrorCode.ERR_INTERNAL,
       detail: ERROR_CATALOG[ErrorCode.ERR_INTERNAL].defaultDetail,
     }
+  }
+
+  #resolveRetryAfterSeconds(exception: unknown): number | undefined {
+    if (exception instanceof DomainError || exception instanceof ProblemException) {
+      const value = exception.retryAfterSeconds
+      if (value !== undefined && Number.isInteger(value) && value > 0) {
+        return value
+      }
+    }
+    return undefined
   }
 
   #resolveAllowHeader(exception: unknown, response: Response): string | undefined {

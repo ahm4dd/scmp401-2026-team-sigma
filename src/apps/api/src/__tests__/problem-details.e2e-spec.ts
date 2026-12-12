@@ -26,6 +26,7 @@ import { createLoggerParams } from '@/app/logger/logger.config.js'
 import { configureApp } from '@/create-app.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
+import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Response } from 'express'
@@ -64,6 +65,7 @@ const echoSchema = z.strictObject({
   label: z.string().min(1),
 })
 
+@Public()
 @Controller('problem-probe')
 class ProblemProbeController {
   @Post('json')

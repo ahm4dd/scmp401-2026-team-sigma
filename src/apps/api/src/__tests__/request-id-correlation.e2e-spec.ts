@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { AppModule } from '@/app/app.module.js'
 import { createLoggerParams } from '@/app/logger/logger.config.js'
 import { configureApp } from '@/create-app.js'
+import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 
 import type { CanActivate } from '@nestjs/common'
 import type { NestExpressApplication } from '@nestjs/platform-express'
@@ -96,6 +97,7 @@ class DenyGuard implements CanActivate {
   }
 }
 
+@Public()
 @Controller('correlation-probe')
 class CorrelationProbeController {
   readonly #logger = new Logger(CorrelationProbeController.name)

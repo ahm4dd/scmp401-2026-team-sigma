@@ -516,4 +516,36 @@ describe('problem details filter (ADR 0002, Rule 02, F11, H3, M6)', () => {
     expect(getResult().body?.['requestId']).toBe('edge-trace-01')
     expect(getResult().headers['X-Request-Id']).toBe('edge-trace-01')
   })
+
+  it('emits Retry-After header on 423 ERR_ACCOUNT_LOCKED and 429 ERR_RATE_LIMITED only', () => {
+    const cls = createMock<ClsService>({ getId: () => 'req_retry_1' })
+    const filter = new ProblemDetailsFilter(cls)
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    const locked = createHostMocks('/api/v1/auth/login')
+    filter.catch(
+      new DomainError(ErrorCode.ERR_ACCOUNT_LOCKED, undefined, { retryAfterSeconds: 900 }),
+      locked.host,
+    )
+    expect(locked.getResult().statusCode).toBe(423)
+    expect(locked.getResult().headers['Retry-After']).toBe('900')
+
+    const rateLimited = createHostMocks('/api/v1/auth/login')
+    filter.catch(
+      new ProblemException(ErrorCode.ERR_RATE_LIMITED, undefined, undefined, {
+        retryAfterSeconds: 60,
+      }),
+      rateLimited.host,
+    )
+    expect(rateLimited.getResult().statusCode).toBe(429)
+    expect(rateLimited.getResult().headers['Retry-After']).toBe('60')
+
+    const other = createHostMocks('/api/v1/auth/login')
+    filter.catch(
+      new DomainError(ErrorCode.ERR_INVALID_CREDENTIALS, undefined, { retryAfterSeconds: 60 }),
+      other.host,
+    )
+    expect(other.getResult().statusCode).toBe(401)
+    expect(other.getResult().headers['Retry-After']).toBeUndefined()
+  })
 })
