@@ -529,4 +529,55 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
       )
     })
   })
+
+  describe('opening ceiling and staff history lookup fixes', () => {
+    it('rejects createAccount openingDeposit > $50,000.00, emits null-accountId aml.flagged outbox, and never creates account', async () => {
+      idGenerator.nextId.mockReturnValueOnce('99999999-9999-4999-8999-999999999999')
+
+      await expect(
+        service.createAccount({
+          actorId: USER_ID,
+          actorRole: Role.CUSTOMER,
+          requestId: 'req-open-ceiling',
+          accountType: AccountType.CURRENT,
+          openingDeposit: '50000.01',
+        }),
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED }),
+      )
+
+      expect(accountRepository.create).not.toHaveBeenCalled()
+      expect(riskEvaluationPort.getRiskProfileByUserId).not.toHaveBeenCalled()
+      expect(outboxWriter.append).toHaveBeenCalledWith(
+        TX,
+        expect.arrayContaining([
+          expect.objectContaining({
+            eventType: 'aml.flagged',
+            aggregateId: USER_ID,
+            audit: expect.objectContaining({
+              accountId: null,
+              resourceId: null,
+              reasonCode: ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED,
+            }),
+          }),
+        ]),
+      )
+    })
+
+    it('throws ERR_NOT_FOUND when BANK_STAFF queries transaction history for non-existent accountId', async () => {
+      accountRepository.findById.mockResolvedValueOnce(null)
+
+      await expect(
+        service.getTransactionHistory({
+          actorId: OTHER_USER_ID,
+          actorRole: Role.BANK_STAFF,
+          requestId: 'req-staff-missing',
+          pageSize: 20,
+          accountId: ACCOUNT_ID,
+        }),
+      ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }))
+
+      expect(ledgerRepository.findTransactionHistory).not.toHaveBeenCalled()
+    })
+  })
 })

@@ -362,6 +362,85 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
     expect(finalAcct.body.balance).toBe('-200.0000')
   })
 
+  it('rejects CURRENT account openingDeposit > $50,000.00 with 422 ERR_DEPOSIT_CEILING_EXCEEDED and standalone aml.flagged outbox event', async () => {
+    const accountsBefore = await db.select().from(accounts).where(eq(accounts.userId, lowRiskUserA))
+
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserA))
+      .send({ accountType: 'CURRENT', openingDeposit: '50000.01' })
+      .expect(422)
+
+    expect(res.body.errorCode).toBe(ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED)
+
+    const accountsAfter = await db.select().from(accounts).where(eq(accounts.userId, lowRiskUserA))
+    expect(accountsAfter).toHaveLength(accountsBefore.length)
+
+    const amlOutbox = await db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, lowRiskUserA))
+    const ceilingOutbox = amlOutbox.find((row) => row.eventType === 'aml.flagged')
+    expect(ceilingOutbox).toBeDefined()
+    expect(ceilingOutbox?.payload).toMatchObject({
+      audit: {
+        accountId: null,
+        resourceId: null,
+        reasonCode: ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED,
+      },
+    })
+  })
+
+  it('prevents multi-account SR-1.4 24h recovery cooldown write-skew race under concurrent transfers', async () => {
+    const acc1Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserA))
+      .send({ accountType: 'CURRENT', openingDeposit: '500.00' })
+      .expect(201)
+    const acc2Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserA))
+      .send({ accountType: 'CURRENT', openingDeposit: '500.00' })
+      .expect(201)
+    const dest1Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserB))
+      .send({ accountType: 'CURRENT', openingDeposit: '10.00' })
+      .expect(201)
+    const dest2Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(asUser(lowRiskUserB))
+      .send({ accountType: 'CURRENT', openingDeposit: '10.00' })
+      .expect(201)
+
+    cooldownUsers.add(lowRiskUserA)
+    const [r1, r2] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/transfers')
+        .set(asUser(lowRiskUserA))
+        .set('x-idempotency-key', randomUUID())
+        .send({
+          fromAccountId: acc1Res.body.accountId as string,
+          toAccountId: dest1Res.body.accountId as string,
+          amount: '150.00',
+        }),
+      request(app.getHttpServer())
+        .post('/api/v1/transfers')
+        .set(asUser(lowRiskUserA))
+        .set('x-idempotency-key', randomUUID())
+        .send({
+          fromAccountId: acc2Res.body.accountId as string,
+          toAccountId: dest2Res.body.accountId as string,
+          amount: '150.00',
+        }),
+    ])
+    cooldownUsers.delete(lowRiskUserA)
+
+    expect([r1.status, r2.status].toSorted()).toEqual([201, 422])
+    const failedResponse = [r1, r2].find((res) => res.status === 422)
+    expect(failedResponse?.body.errorCode).toBe(ErrorCode.ERR_RECOVERY_COOLDOWN_LIMIT)
+  })
+
   it('executes deadlock-free ACID transfers, enforces step-up MFA > $2,500 and 24h recovery cooldown, and conserves double-entry sums', async () => {
     const accARes = await request(app.getHttpServer())
       .post('/api/v1/accounts')

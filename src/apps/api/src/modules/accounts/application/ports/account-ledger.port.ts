@@ -83,6 +83,7 @@ export interface AccountLedgerPort {
     tx: TransactionContext,
     sourceAccountId: string,
     destinationAccountId: string,
+    cooldownOwnerUserId?: string,
   ): Promise<LockedTransferAccounts>
   getPendingHoldTotal(tx: TransactionContext, accountId: string): Promise<Money>
   getEffectiveOverdraftLimit(userId: string): Promise<Money | undefined>

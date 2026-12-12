@@ -141,37 +141,71 @@ function depositCompletedMessages(
   return messages
 }
 
-function withdrawalCompletedMessage(
+function withdrawalCompletedMessages(
   event: WithdrawalCompletedEvent,
   ctx: AccountsOutboxContext,
-): OutboxMessage {
-  return {
-    eventId: event.eventId,
-    eventType: ACCOUNTS_OUTBOX_EVENT_TYPE.WITHDRAWAL_COMPLETED,
-    aggregateType: LEDGER_TX_RESOURCE,
-    aggregateId: event.transactionId,
-    audit: {
-      actorId: ctx.actorId,
-      role: ctx.role,
-      accountId: event.accountId,
-      action: ACCOUNTS_OUTBOX_EVENT_TYPE.WITHDRAWAL_COMPLETED,
-      resourceType: LEDGER_TX_RESOURCE,
-      resourceId: event.transactionId,
-      amount: event.amount.toDb(),
-      outcome: 'SUCCESS',
-      reasonCode: null,
-      requestId: clampRequestId(ctx.requestId),
-      occurredAt: event.occurredAt.toISOString(),
+  amlEventId?: string,
+): OutboxMessage[] {
+  const messages: OutboxMessage[] = [
+    {
+      eventId: event.eventId,
+      eventType: ACCOUNTS_OUTBOX_EVENT_TYPE.WITHDRAWAL_COMPLETED,
+      aggregateType: LEDGER_TX_RESOURCE,
+      aggregateId: event.transactionId,
+      audit: {
+        actorId: ctx.actorId,
+        role: ctx.role,
+        accountId: event.accountId,
+        action: ACCOUNTS_OUTBOX_EVENT_TYPE.WITHDRAWAL_COMPLETED,
+        resourceType: LEDGER_TX_RESOURCE,
+        resourceId: event.transactionId,
+        amount: event.amount.toDb(),
+        outcome: 'SUCCESS',
+        reasonCode: null,
+        requestId: clampRequestId(ctx.requestId),
+        occurredAt: event.occurredAt.toISOString(),
+      },
+      data: {
+        transactionId: event.transactionId,
+        accountId: event.accountId,
+        userId: event.userId,
+        amount: event.amount.toDb(),
+        balanceAfter: event.balanceAfter.toDb(),
+        amlFlagged: event.amlFlagged,
+      },
     },
-    data: {
-      transactionId: event.transactionId,
-      accountId: event.accountId,
-      userId: event.userId,
-      amount: event.amount.toDb(),
-      balanceAfter: event.balanceAfter.toDb(),
-      amlFlagged: event.amlFlagged,
-    },
+  ]
+
+  if (event.amlFlagged && amlEventId !== undefined) {
+    messages.push({
+      eventId: amlEventId,
+      eventType: ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
+      aggregateType: LEDGER_TX_RESOURCE,
+      aggregateId: event.transactionId,
+      audit: {
+        actorId: ctx.actorId,
+        role: ctx.role,
+        accountId: event.accountId,
+        action: ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
+        resourceType: LEDGER_TX_RESOURCE,
+        resourceId: event.transactionId,
+        amount: event.amount.toDb(),
+        outcome: 'SUCCESS',
+        reasonCode: 'AML_SINGLE_TX_THRESHOLD',
+        requestId: clampRequestId(ctx.requestId),
+        occurredAt: event.occurredAt.toISOString(),
+      },
+      data: {
+        transactionId: event.transactionId,
+        accountId: event.accountId,
+        userId: event.userId,
+        amount: event.amount.toDb(),
+        threshold: '10000.0000',
+      },
+    })
   }
+
+  return messages
 }
 
 function interestCreditedMessage(
@@ -220,7 +254,8 @@ export function toAccountsOutboxMessages(
       const amlId = event.amlFlagged ? nextEventId() : undefined
       messages.push(...depositCompletedMessages(event, ctx, amlId))
     } else if (event instanceof WithdrawalCompletedEvent) {
-      messages.push(withdrawalCompletedMessage(event, ctx))
+      const amlId = event.amlFlagged ? nextEventId() : undefined
+      messages.push(...withdrawalCompletedMessages(event, ctx, amlId))
     } else if (event instanceof InterestCreditedEvent) {
       messages.push(interestCreditedMessage(event, ctx))
     } else {
@@ -268,22 +303,24 @@ export function toDepositCeilingAmlAuditMessage(input: {
   readonly eventId: string
   readonly actorId: string
   readonly role: RoleValue
-  readonly accountId: string
+  readonly accountId: string | null
+  readonly aggregateId?: string
   readonly amount: Money
   readonly requestId: string
   readonly occurredAt: Date
 }): OutboxMessage {
+  const aggregateId = input.accountId ?? input.aggregateId ?? input.actorId
   return {
     eventId: input.eventId,
     eventType: ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
-    aggregateType: ACCOUNT_RESOURCE,
-    aggregateId: input.accountId,
+    aggregateType: input.accountId === null ? 'user' : ACCOUNT_RESOURCE,
+    aggregateId,
     audit: {
       actorId: input.actorId,
       role: input.role,
       accountId: input.accountId,
       action: ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
-      resourceType: ACCOUNT_RESOURCE,
+      resourceType: input.accountId === null ? null : ACCOUNT_RESOURCE,
       resourceId: input.accountId,
       amount: input.amount.toDb(),
       outcome: 'FAILURE',
@@ -292,6 +329,9 @@ export function toDepositCeilingAmlAuditMessage(input: {
       occurredAt: input.occurredAt.toISOString(),
     },
     data: {
+      ...(input.accountId === null && input.aggregateId !== undefined
+        ? { userId: input.aggregateId }
+        : {}),
       accountId: input.accountId,
       amount: input.amount.toDb(),
       ceiling: '50000.0000',

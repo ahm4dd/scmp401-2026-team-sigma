@@ -130,6 +130,27 @@ describe('account ledger adapter', () => {
 
     const missing = await adapter.lockAccountsForTransfer(TX, SRC_ID, DST_ID)
     expect(missing).toEqual({ source: null, destination: null })
+
+    const extraOwnerAccId = '770e8400-e29b-41d4-a716-446655440002'
+    accountRepository.findAccountIdsByUserId.mockResolvedValueOnce([SRC_ID, extraOwnerAccId])
+    accountRepository.findByIdsForUpdate.mockResolvedValueOnce(
+      new Map([
+        [SRC_ID, makeAccount(SRC_ID, '1000.0000')],
+        [DST_ID, makeAccount(DST_ID, '500.0000')],
+        [extraOwnerAccId, makeAccount(extraOwnerAccId, '250.0000')],
+      ]),
+    )
+
+    const cooldownLocked = await adapter.lockAccountsForTransfer(TX, SRC_ID, DST_ID, USER_ID)
+    expect(accountRepository.findAccountIdsByUserId).toHaveBeenCalledWith(USER_ID, TX)
+    expect(accountRepository.findByIdsForUpdate).toHaveBeenLastCalledWith(TX, [
+      SRC_ID,
+      DST_ID,
+      SRC_ID,
+      extraOwnerAccId,
+    ])
+    expect(cooldownLocked.source?.accountId).toBe(SRC_ID)
+    expect(cooldownLocked.destination?.accountId).toBe(DST_ID)
   })
 
   it('replays matching idempotency record and rejects payload mismatch in tx and outside tx', async () => {

@@ -27,6 +27,48 @@ const CTX = {
 class UnknownTestEvent extends DomainEvent {}
 
 describe('accounts outbox mapper', () => {
+  it('emits both account.withdrawal_completed and aml.flagged when WithdrawalCompletedEvent has amlFlagged', () => {
+    let seq = 0
+    const messages = toAccountsOutboxMessages(
+      [
+        new WithdrawalCompletedEvent({
+          eventId: 'ev-wd-aml',
+          occurredAt: NOW,
+          accountId: 'acc-1',
+          userId: CTX.actorId,
+          transactionId: 'tx-wd-aml',
+          amount: Money.fromDb('10000.0000'),
+          balanceAfter: Money.fromDb('5000.0000'),
+          amlFlagged: true,
+          referenceNote: null,
+        }),
+      ],
+      CTX,
+      () => `generated-${++seq}`,
+    )
+
+    expect(messages).toHaveLength(2)
+    expect(messages.map((message) => message.eventType)).toEqual([
+      ACCOUNTS_OUTBOX_EVENT_TYPE.WITHDRAWAL_COMPLETED,
+      ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
+    ])
+    expect(messages[1]).toMatchObject({
+      eventId: 'generated-1',
+      aggregateType: 'ledger_transaction',
+      aggregateId: 'tx-wd-aml',
+      audit: {
+        accountId: 'acc-1',
+        action: ACCOUNTS_OUTBOX_EVENT_TYPE.AML_FLAGGED,
+        outcome: 'SUCCESS',
+        amount: '10000.0000',
+        reasonCode: 'AML_SINGLE_TX_THRESHOLD',
+      },
+      data: {
+        threshold: '10000.0000',
+      },
+    })
+  })
+
   it('maps AccountCreated, DepositCompleted (with AML flag), WithdrawalCompleted, and InterestCredited', () => {
     let seq = 0
     const messages = toAccountsOutboxMessages(

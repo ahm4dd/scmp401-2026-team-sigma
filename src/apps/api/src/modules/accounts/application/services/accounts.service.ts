@@ -15,6 +15,7 @@ import {
 import { getUtcDayBounds } from '@/modules/accounts/application/services/utc-date.helper.js'
 import {
   AML_TRANSACTION_THRESHOLD,
+  DEPOSIT_CEILING_AMOUNT,
   GlAccountCode,
   SAVINGS_MIN_BALANCE_FLOOR,
 } from '@/modules/accounts/domain/accounts.constants.js'
@@ -367,6 +368,22 @@ export class AccountsService {
       throw new DomainError(ErrorCode.ERR_MIN_BALANCE_FLOOR)
     }
 
+    if (openingDeposit !== undefined && openingDeposit.gt(Money.fromDb(DEPOSIT_CEILING_AMOUNT))) {
+      await this.#recordStandaloneAuditSafely([
+        toDepositCeilingAmlAuditMessage({
+          eventId: this.idGenerator.nextId(),
+          actorId: command.actorId,
+          role: command.actorRole,
+          accountId: null,
+          aggregateId: targetUserId,
+          amount: openingDeposit,
+          requestId: command.requestId,
+          occurredAt: this.clock.now(),
+        }),
+      ])
+      throw new DomainError(ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED)
+    }
+
     const kycStatus = await this.accountKycStatusPort.getOwnerKycStatus(targetUserId)
     if (kycStatus === null) {
       throw new DomainError(ErrorCode.ERR_NOT_FOUND)
@@ -552,37 +569,37 @@ export class AccountsService {
 
     let scopedAccountIds: readonly string[] | undefined
     let participantAccountIds: readonly string[] | undefined
-    if (query.actorRole === Role.CUSTOMER) {
-      if (query.accountId === undefined) {
-        scopedAccountIds = await this.accountRepository.findAccountIdsByUserId(query.actorId)
-        if (scopedAccountIds.length === 0) {
-          return {
-            object: 'list',
-            data: [],
-            nextCursor: null,
-            hasMore: false,
-          }
-        }
-      } else {
-        const account = await this.accountRepository.findById(query.accountId)
-        if (!account) {
-          throw new DomainError(ErrorCode.ERR_NOT_FOUND)
-        }
-        if (account.userId !== query.actorId) {
-          await this.#recordStandaloneAuditSafely([
-            toForbiddenResourceAuditMessage({
-              eventId: this.idGenerator.nextId(),
-              actorId: query.actorId,
-              role: query.actorRole,
-              accountId: account.id,
-              requestId: query.requestId,
-              occurredAt: this.clock.now(),
-            }),
-          ])
-          throw new DomainError(ErrorCode.ERR_FORBIDDEN_RESOURCE)
+    if (query.accountId !== undefined) {
+      const account = await this.accountRepository.findById(query.accountId)
+      if (!account) {
+        throw new DomainError(ErrorCode.ERR_NOT_FOUND)
+      }
+      if (query.actorRole === Role.CUSTOMER && account.userId !== query.actorId) {
+        await this.#recordStandaloneAuditSafely([
+          toForbiddenResourceAuditMessage({
+            eventId: this.idGenerator.nextId(),
+            actorId: query.actorId,
+            role: query.actorRole,
+            accountId: account.id,
+            requestId: query.requestId,
+            occurredAt: this.clock.now(),
+          }),
+        ])
+        throw new DomainError(ErrorCode.ERR_FORBIDDEN_RESOURCE)
+      }
+    }
+
+    if (query.actorRole === Role.CUSTOMER && query.accountId === undefined) {
+      scopedAccountIds = await this.accountRepository.findAccountIdsByUserId(query.actorId)
+      if (scopedAccountIds.length === 0) {
+        return {
+          object: 'list',
+          data: [],
+          nextCursor: null,
+          hasMore: false,
         }
       }
-    } else {
+    } else if (query.actorRole !== Role.CUSTOMER) {
       participantAccountIds = await this.accountRepository.findAccountIdsByUserId(query.actorId)
     }
 
@@ -788,15 +805,13 @@ export class AccountsService {
           await this.idempotencyStore.deleteExpiredRecord(tx, scope, now)
 
           const { utcDayStart, utcDayEnd, utcDateString } = getUtcDayBounds(now)
-          const [dailyWithdrawnSoFar, pendingHolds] = await Promise.all([
-            this.ledgerRepository.getDailyWithdrawalTotalUtc(
-              tx,
-              account.id,
-              utcDayStart,
-              utcDayEnd,
-            ),
-            this.ledgerRepository.getPendingHoldTotal(account.id, tx),
-          ])
+          const dailyWithdrawnSoFar = await this.ledgerRepository.getDailyWithdrawalTotalUtc(
+            tx,
+            account.id,
+            utcDayStart,
+            utcDayEnd,
+          )
+          const pendingHolds = await this.ledgerRepository.getPendingHoldTotal(account.id, tx)
 
           const expectedVersion = account.version
           const transactionId = this.idGenerator.nextId()

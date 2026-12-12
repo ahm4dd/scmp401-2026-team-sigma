@@ -363,4 +363,23 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
     })
     expect(pendingView.balanceAfter).toBeNull()
   })
+
+  it('passes actorId as cooldownOwnerUserId to lockAccountsForTransfer during recovery cooldown', async () => {
+    recoveryCooldownPort.isInRecoveryCooldown.mockResolvedValueOnce(true)
+    accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
+      source: null,
+      destination: null,
+    })
+
+    await expect(service.createTransfer(createBaseCommand())).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }),
+    )
+
+    expect(accountLedgerPort.lockAccountsForTransfer).toHaveBeenCalledWith(
+      TX,
+      SRC_ID,
+      DST_ID,
+      USER_A,
+    )
+  })
 })

@@ -74,11 +74,18 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
     tx: TransactionContext,
     sourceAccountId: string,
     destinationAccountId: string,
+    cooldownOwnerUserId?: string,
   ): Promise<LockedTransferAccounts> {
+    const ownerAccountIds =
+      cooldownOwnerUserId === undefined
+        ? []
+        : await this.accountRepository.findAccountIdsByUserId(cooldownOwnerUserId, tx)
+
     // Deterministic ascending UUID order prevents AB-BA deadlocks (SR-3.4, ADR 0007).
     const locked = await this.accountRepository.findByIdsForUpdate(tx, [
       sourceAccountId,
       destinationAccountId,
+      ...ownerAccountIds,
     ])
     const source = locked.get(sourceAccountId) ?? null
     const destination = locked.get(destinationAccountId) ?? null

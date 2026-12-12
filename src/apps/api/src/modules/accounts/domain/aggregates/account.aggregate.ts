@@ -187,6 +187,13 @@ export class AccountAggregate extends BaseAggregateRoot {
     }
 
     if (
+      props.openingDeposit !== undefined &&
+      props.openingDeposit.gt(Money.fromDb(DEPOSIT_CEILING_AMOUNT))
+    ) {
+      throw new DomainError(ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED)
+    }
+
+    if (
       isSavings &&
       (props.openingDeposit === undefined || props.openingDeposit.lt(savingsFloor))
     ) {

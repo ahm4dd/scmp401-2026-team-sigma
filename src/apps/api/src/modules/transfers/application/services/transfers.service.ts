@@ -159,6 +159,7 @@ export class TransfersService {
             tx,
             command.fromAccountId,
             command.toAccountId,
+            inRecoveryCooldown ? command.actorId : undefined,
           )
 
           if (!source) {
@@ -183,22 +184,23 @@ export class TransfersService {
           }
 
           const { utcDayStart, utcDayEnd } = getUtcDayRange(now)
-          const [sourcePendingHolds, dailyTransferTotalUtc, dailyOutboundTotalUtc] =
-            await Promise.all([
-              this.accountLedgerPort.getPendingHoldTotal(tx, source.accountId),
-              this.accountLedgerPort.getDailyTransferTotalUtc(
-                tx,
-                source.accountId,
-                utcDayStart,
-                utcDayEnd,
-              ),
-              this.accountLedgerPort.getDailyOutboundTotalForUserUtc(
-                tx,
-                command.actorId,
-                utcDayStart,
-                utcDayEnd,
-              ),
-            ])
+          const sourcePendingHolds = await this.accountLedgerPort.getPendingHoldTotal(
+            tx,
+            source.accountId,
+          )
+          const dailyTransferTotalUtc = await this.accountLedgerPort.getDailyTransferTotalUtc(
+            tx,
+            source.accountId,
+            utcDayStart,
+            utcDayEnd,
+          )
+          const dailyOutboundTotalUtc =
+            await this.accountLedgerPort.getDailyOutboundTotalForUserUtc(
+              tx,
+              command.actorId,
+              utcDayStart,
+              utcDayEnd,
+            )
 
           const transferId = this.idGenerator.nextId()
           const transfer = TransferAggregate.execute({

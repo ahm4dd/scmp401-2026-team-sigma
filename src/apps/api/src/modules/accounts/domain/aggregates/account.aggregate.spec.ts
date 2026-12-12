@@ -186,6 +186,41 @@ describe('account aggregate (SR-2.2, SR-2.3, SR-3.1, SR-3.2, DR-1, DR-3)', () =>
       ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_MIN_BALANCE_FLOOR }))
     })
 
+    it('rejects openingDeposit > $50,000.00 with ERR_DEPOSIT_CEILING_EXCEEDED and flags exact $50,000.00 for AML', () => {
+      expect(() =>
+        AccountAggregate.open({
+          id: ACCOUNT_ID,
+          accountNumber: 'SIGMA-000003',
+          userId: USER_ID,
+          accountType: AccountType.CURRENT,
+          overdraftLimit: Money.fromDb('500.0000'),
+          openingDeposit: Money.fromDb('50000.0100'),
+          openingTransactionId: '770e8400-e29b-41d4-a716-446655440001',
+          accountCreatedEventId: '880e8400-e29b-41d4-a716-446655440001',
+          openingDepositEventId: '880e8400-e29b-41d4-a716-446655440002',
+          occurredAt: NOW,
+        }),
+      ).toThrowError(expect.objectContaining({ code: ErrorCode.ERR_DEPOSIT_CEILING_EXCEEDED }))
+
+      const account = AccountAggregate.open({
+        id: ACCOUNT_ID,
+        accountNumber: 'SIGMA-000004',
+        userId: USER_ID,
+        accountType: AccountType.CURRENT,
+        overdraftLimit: Money.fromDb('500.0000'),
+        openingDeposit: Money.fromDb('50000.0000'),
+        openingTransactionId: '770e8400-e29b-41d4-a716-446655440003',
+        accountCreatedEventId: '880e8400-e29b-41d4-a716-446655440004',
+        openingDepositEventId: '880e8400-e29b-41d4-a716-446655440005',
+        occurredAt: NOW,
+      })
+
+      expect(account.balance.toDb()).toBe('50000.0000')
+      const events = account.getDomainEvents()
+      expect(events[1]).toBeInstanceOf(DepositCompletedEvent)
+      expect((events[1] as DepositCompletedEvent).amlFlagged).toBe(true)
+    })
+
     it('rejects malformed aggregate reconstitution props', () => {
       const valid = {
         id: ACCOUNT_ID,
