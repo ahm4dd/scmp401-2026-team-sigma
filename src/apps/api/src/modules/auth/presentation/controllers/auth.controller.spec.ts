@@ -198,6 +198,8 @@ describe('auth controller', () => {
       dailyOutboundCap: '200.0000',
       currency: 'USD',
       completedAt: '2026-12-12T00:00:00.000Z',
+      totpProvisioningUri:
+        'otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXP&issuer=Team%20SIGMA',
     })
     await controller.recoverMfa(
       { email: 'alice@sigma.local', recoveryMethod: 'BACKUP_CODE', backupCode: 'ALICE2026A' },

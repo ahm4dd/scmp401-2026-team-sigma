@@ -287,17 +287,17 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.2 Auth & Credential Recovery (`UR-1`, `UR-8`, `SR-1.1`–`SR-1.5`, `UC-01`, `UC-08`)
 
-| Method | Path                                    | Auth / Role                   | Guards / Controls                  | Success | SRS Trace                        |
-| :----- | :-------------------------------------- | :---------------------------- | :--------------------------------- | :------ | :------------------------------- |
-| `POST` | `/api/v1/auth/login`                    | `@Public`                     | Throttle `5/min`                   | `200`   | SR-1.1, UC-01                    |
-| `POST` | `/api/v1/auth/mfa/verify`               | `@Public` (MFA challenge)     | Throttle `5/min`                   | `200`   | SR-1.1, UC-01                    |
-| `POST` | `/api/v1/auth/mfa/step-up`              | Authenticated                 | CSRF, Throttle `5/min`             | `200`   | SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
-| `GET`  | `/api/v1/auth/me`                       | Authenticated                 | Session/JTI check                  | `200`   | SR-1.1                           |
-| `POST` | `/api/v1/auth/logout`                   | Authenticated                 | CSRF, revokes JTI                  | `204`   | SR-1.1                           |
-| `POST` | `/api/v1/auth/recover/password/request` | `@Public`                     | Throttle `5/min`                   | `202`   | SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `@Public` (reset token)       | Throttle `5/min`                   | `200`   | SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/mfa`              | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap          | `200`   | SR-1.4, UC-08                    |
-| `POST` | `/api/v1/auth/recover/unlock`           | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log | `200`   | SR-1.5, UC-08, ADR 0013          |
+| Method | Path                                    | Auth / Role                   | Guards / Controls                                         | Success | SRS Trace                        |
+| :----- | :-------------------------------------- | :---------------------------- | :-------------------------------------------------------- | :------ | :------------------------------- |
+| `POST` | `/api/v1/auth/login`                    | `@Public`                     | Throttle `5/min`                                          | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/verify`               | `@Public` (MFA challenge)     | Throttle `5/min`                                          | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/step-up`              | Authenticated                 | CSRF, Throttle `5/min`                                    | `200`   | SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                       | Authenticated                 | Session/JTI check                                         | `200`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                   | Authenticated                 | CSRF, revokes JTI                                         | `204`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request` | `@Public`                     | Throttle `5/min`                                          | `202`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm` | `@Public` (reset token)       | Throttle `5/min`                                          | `200`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`              | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap, one-time `totpProvisioningUri` | `200`   | SR-1.4, UC-08, ADR 0014          |
+| `POST` | `/api/v1/auth/recover/unlock`           | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                        | `200`   | SR-1.5, UC-08, ADR 0013          |
 
 > **Login flow note:** `POST /api/v1/auth/login` validates User ID/email + BCrypt-12 password. If `totpCode` is submitted inline (single-step client or automated test), it verifies TOTP immediately and sets `sigma_session` + `sigma_csrf`; if omitted, it returns `{ mfaRequired: true, challengeToken }` for `POST /api/v1/auth/mfa/verify`. Both paths share the 3-failure / 5-minute lockout counter (`SR-1.2`).
 

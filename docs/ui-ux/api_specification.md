@@ -67,17 +67,17 @@
 
 ### 2.2 Auth & Credential Recovery (9 Routes)
 
-| Method | Path                                    | Operation ID              | Auth / Roles                  | Controls                           | Success | SRS / UC Trace                         |
-| :----- | :-------------------------------------- | :------------------------ | :---------------------------- | :--------------------------------- | :------ | :------------------------------------- |
-| `POST` | `/api/v1/auth/login`                    | `login`                   | `@Public`                     | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
-| `POST` | `/api/v1/auth/mfa/verify`               | `verifyMfa`               | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m     | `200`   | UR-1, SR-1.1/1.2, UC-01                |
-| `POST` | `/api/v1/auth/mfa/step-up`              | `requestStepUpMfa`        | All authenticated roles       | CSRF, throttle `5/min`             | `200`   | UR-6, SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
-| `GET`  | `/api/v1/auth/me`                       | `getCurrentUser`          | All authenticated roles       | Refreshes 15m idle Redis TTL       | `200`   | UR-1, SR-1.1                           |
-| `POST` | `/api/v1/auth/logout`                   | `logout`                  | All authenticated roles       | CSRF, revokes JTI, clears cookies  | `204`   | UR-1, SR-1.1                           |
-| `POST` | `/api/v1/auth/recover/password/request` | `requestPasswordRecovery` | `@Public`                     | Throttle `5/min`, uniform 202      | `202`   | UR-8, SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `confirmPasswordRecovery` | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all      | `200`   | UR-8, SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/mfa`              | `recoverMfa`              | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap     | `200`   | UR-8, SR-1.4, UC-08                    |
-| `POST` | `/api/v1/auth/recover/unlock`           | `unlockUserAccount`       | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log | `200`   | UR-8, SR-1.5, UC-08, ADR 0013          |
+| Method | Path                                    | Operation ID              | Auth / Roles                  | Controls                                                                  | Success | SRS / UC Trace                         |
+| :----- | :-------------------------------------- | :------------------------ | :---------------------------- | :------------------------------------------------------------------------ | :------ | :------------------------------------- |
+| `POST` | `/api/v1/auth/login`                    | `login`                   | `@Public`                     | Throttle `5/min`, lockout 3/5m                                            | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/verify`               | `verifyMfa`               | `@Public` (challenge token)   | Throttle `5/min`, lockout 3/5m                                            | `200`   | UR-1, SR-1.1/1.2, UC-01                |
+| `POST` | `/api/v1/auth/mfa/step-up`              | `requestStepUpMfa`        | All authenticated roles       | CSRF, throttle `5/min`                                                    | `200`   | UR-6, SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                       | `getCurrentUser`          | All authenticated roles       | Refreshes 15m idle Redis TTL                                              | `200`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                   | `logout`                  | All authenticated roles       | CSRF, revokes JTI, clears cookies                                         | `204`   | UR-1, SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request` | `requestPasswordRecovery` | `@Public`                     | Throttle `5/min`, uniform 202                                             | `202`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm` | `confirmPasswordRecovery` | `@Public` (SHA-256 token)     | Throttle `5/min`, revokes all                                             | `200`   | UR-8, SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`              | `recoverMfa`              | `@Public` (backup / KYC ref)  | Throttle `5/min`, 24h $200 cap, one-time `totpProvisioningUri` (ADR 0014) | `200`   | UR-8, SR-1.4, UC-08                    |
+| `POST` | `/api/v1/auth/recover/unlock`           | `unlockUserAccount`       | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                                        | `200`   | UR-8, SR-1.5, UC-08, ADR 0013          |
 
 ### 2.3 Accounts & Ledger Inquiry (4 Routes)
 
