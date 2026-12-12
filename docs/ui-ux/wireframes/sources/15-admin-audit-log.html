@@ -324,7 +324,7 @@
                 >
                   <option value="ALL">All actions (dot-separated)</option>
                   <option value="transfer.completed">transfer.completed</option>
-                  <option value="payment.settled">payment.settled</option>
+                  <option value="payment.completed">payment.completed</option>
                   <option value="payment.failed">payment.failed</option>
                   <option value="auth.account_locked">auth.account_locked</option>
                   <option value="auth.password_reset_completed">
@@ -386,13 +386,13 @@
                       scope="col"
                       class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
                     >
-                      Actor &amp; Role
+                      actorId &amp; Role
                     </th>
                     <th
                       scope="col"
                       class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
                     >
-                      Resource / Amount
+                      accountId / Amount / Reason
                     </th>
                     <th
                       scope="col"
@@ -429,14 +429,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>alice@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">1111…1111</span
                         ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      SIGMA-000001 · $250.00
+                      550e…0000 · $250.00
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -479,14 +479,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>alice@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">1111…1111</span
                         ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      SIGMA-000001 · $12,500
+                      550e…0000 · $12,500.00
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -529,14 +529,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>staff@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">4444…4444</span
                         ><span class="text-label-sm text-on-surface-muted">BANK_STAFF</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      SIGMA-000001 · COMP-99142
+                      550e…0000 · FRAUD_ALERT_CLEARED
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -579,14 +579,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>auditor@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">3333…3333</span
                         ><span class="text-label-sm text-on-surface-muted">ADMIN_AUDITOR</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      SIGMA-000001 · FRAUD
+                      550e…0000 · FRAUD_SUSPECTED
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -629,14 +629,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>bob@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">2222…2222</span
                         ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      SIGMA-000002 · $101.50
+                      660e…0001 · $101.50
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -679,14 +679,14 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>bob@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">2222…2222</span
                         ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
                       </div>
                     </td>
                     <td
                       class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
                     >
-                      22222222-.. · 3 strikes
+                      user 2222…2222 · 3 strikes
                     </td>
                     <td class="py-3 px-1.5 whitespace-nowrap">
                       <span
@@ -729,7 +729,7 @@
                     </td>
                     <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
                       <div class="flex flex-col">
-                        <span>auditor@sigma.local</span
+                        <span class="font-mono font-mono-tabular text-mono-sm">3333…3333</span
                         ><span class="text-label-sm text-on-surface-muted">ADMIN_AUDITOR</span>
                       </div>
                     </td>

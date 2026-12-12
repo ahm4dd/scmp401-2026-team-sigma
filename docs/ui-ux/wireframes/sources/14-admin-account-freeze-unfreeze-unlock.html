@@ -277,6 +277,15 @@
               </span>
             </div>
 
+            <p class="text-body-sm text-on-surface-muted text-pretty">
+              Lookup is by account UUID only. Copy it from an
+              <a href="./15-admin-audit-log.html" class="text-primary hover:underline"
+                >audit report</a
+              >
+              row (<code class="font-mono text-mono-sm">accountId</code>); there is no search by
+              account number, name or email in the v1 API.
+            </p>
+
             <div class="grid grid-cols-12 gap-3 items-center">
               <div class="col-span-12 lg:col-span-6 flex items-center gap-2">
                 <input
@@ -296,7 +305,7 @@
                 class="col-span-12 lg:col-span-6 px-3.5 py-2 rounded-md bg-surface-recessed border border-outline flex flex-wrap items-center justify-between gap-2 text-body-sm"
               >
                 <span class="font-mono font-mono-tabular text-on-surface"
-                  ><strong>SIGMA-000001</strong> · Alice Carter (CURRENT)</span
+                  ><strong>SIGMA-000001</strong> · CURRENT · owner 11111111…1111</span
                 >
                 <div class="flex items-center gap-2">
                   <span class="font-mono font-mono-tabular text-on-surface">$1,250.00</span>

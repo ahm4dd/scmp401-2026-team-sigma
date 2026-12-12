@@ -215,7 +215,7 @@
                 <span
                   data-design-text-token="label-sm"
                   class="font-label text-label-sm text-on-surface-muted"
-                  >1. Pre-Verified KYC Profile</span
+                  >1. Identity verified by staff</span
                 >
               </div>
               <span class="flex-1 h-px bg-outline" aria-hidden="true"></span>
@@ -227,221 +227,118 @@
                 <span
                   data-design-text-token="label-sm"
                   class="font-label text-label-sm text-on-surface"
-                  >2. TOTP Enrollment &amp; Backup Codes</span
+                  >2. Sign in &amp; open accounts</span
                 >
               </div>
             </nav>
           </header>
 
-          <!-- Pre-Provisioned KYC Summary Row -->
-          <section
-            aria-label="Pre-provisioned KYC profile"
-            class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-surface-recessed border border-outline"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span
-                class="material-symbols-outlined text-title-md text-primary shrink-0"
-                aria-hidden="true"
-                >person</span
-              >
-              <div class="flex flex-col min-w-0">
-                <span
-                  data-design-text-token="label-sm"
-                  class="font-label text-label-sm text-on-surface-muted"
-                  >Pre-Provisioned Identity · /onboarding</span
-                >
-                <span
-                  data-design-text-token="body-sm"
-                  class="text-body-sm text-on-surface truncate font-mono-tabular"
-                  >Alice Carter · alice@sigma.local</span
-                >
-              </div>
-            </div>
-            <span
-              class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm shrink-0"
-              >KYC Verified</span
-            >
-          </section>
-
-          <!-- Step 2: Pre-Provisioned KYC & TOTP Enrollment -->
+          <!-- Public guide: no identity, secret, QR or backup code is ever shown here -->
           <section class="flex flex-col gap-gutter-md">
             <div class="flex flex-col gap-1">
               <h1
                 data-design-text-token="headline-lg"
                 class="font-headline text-headline-lg text-on-surface"
               >
-                Pre-Provisioned KYC &amp; TOTP Enrollment
+                How access to SIGMA Bank works
               </h1>
               <p
                 data-design-text-token="body-md"
                 class="text-body-md text-on-surface-muted text-pretty"
               >
-                Pair your authenticator app with your pre-provisioned profile before signing in, and
-                store your 10 single-use backup codes safely.
+                Accounts are pre-provisioned by the bank. This public page explains the steps; it
+                never shows personal data or credentials.
               </p>
             </div>
 
-            <!-- Matte Square QR Code Card on Warm Oat #F2EEE8 -->
-            <div
-              data-component-id="card-action"
-              data-component-type="card"
-              data-component-variant="action"
-              class="bg-surface-recessed border border-outline rounded-md p-gutter-md flex flex-col sm:flex-row items-center gap-gutter-md"
+            <ol
+              class="flex flex-col gap-gutter-md p-gutter-md rounded-md bg-surface-recessed border border-outline"
             >
-              <div
-                class="w-28 h-28 rounded-md bg-surface-card border border-outline p-2 flex items-center justify-center shrink-0"
-                aria-label="TOTP QR Code for SIGMA Bank"
-              >
-                <svg
-                  viewBox="0 0 21 21"
-                  class="w-full h-full"
-                  shape-rendering="crispEdges"
-                  role="img"
-                  aria-label="QR Code"
-                >
-                  <rect width="21" height="21" fill="#FFFFFF"></rect>
-                  <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2z" fill="#1C1917"></path>
-                  <path d="M14 0h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2z" fill="#1C1917"></path>
-                  <path d="M0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z" fill="#1C1917"></path>
-                  <path
-                    d="M8 1h1v1H8V1zm2 0h2v1h-2V1zm-1 2h1v2H9V3zm2 1h2v1h-2V4zM8 6h1v1H8V6zm2 0h1v1h-1V6zm2 0h1v1h-1V6z"
-                    fill="#1C1917"
-                  ></path>
-                  <path
-                    d="M1 8h1v1H1V8zm2 0h2v1H3V8zm3 0h1v2H6V8zm2 1h3v1H8V9zm4-1h2v2h-2V8zm3 0h2v1h-2V8zm3 1h2v1h-2V9z"
-                    fill="#1C1917"
-                  ></path>
-                  <path
-                    d="M0 10h2v1H0v-1zm3 1h2v1H3v-1zm4-1h1v2H7v-2zm2 1h2v1H9v-1zm3 0h1v2h-1v-2zm2-1h2v1h-2v-1zm4 1h2v1h-2v-1z"
-                    fill="#1C1917"
-                  ></path>
-                  <path
-                    d="M1 12h1v1H1v-1zm4 0h1v1H5v-1zm3 0h2v1H8v-1zm3 1h2v1h-2v-1zm4-1h2v2h-2v-2zm3 0h2v1h-2v-1z"
-                    fill="#1C1917"
-                  ></path>
-                  <path
-                    d="M8 14h1v2H8v-2zm2 1h2v1h-2v-1zm3-1h2v2h-2v-2zm3 0h1v1h-1v-1zm2 1h2v2h-2v-2z"
-                    fill="#1C1917"
-                  ></path>
-                  <path
-                    d="M9 17h1v2H9v-2zm2 0h1v1h-1v-1zm2 1h2v2h-2v-2zm3-1h1v3h-1v-3zm2 2h2v1h-2v-1z"
-                    fill="#1C1917"
-                  ></path>
-                  <path d="M8 19h1v2H8v-2zm2 1h2v1h-2v-1z" fill="#1C1917"></path>
-                </svg>
-              </div>
-
-              <div class="flex flex-col gap-2.5 flex-1 min-w-0 w-full">
-                <div class="flex flex-col gap-1">
-                  <span
-                    data-design-text-token="label-sm"
-                    class="font-label text-label-sm text-on-surface-muted"
-                    >Manual Base32 setup key (30s step · 6 digits)</span
-                  >
-                  <code
-                    id="setup-key"
-                    data-design-text-token="mono-sm"
-                    class="font-mono font-mono-tabular text-mono-sm text-on-surface bg-surface-card border border-outline rounded-sm px-2.5 py-1.5 select-all break-all"
-                  >
-                    SIGMADEVALICETOTPSECRET234567234
-                  </code>
-                </div>
-                <div>
-                  <button
-                    id="copy-key-btn"
-                    type="button"
-                    class="inline-flex items-center justify-center gap-1.5 min-h-[32px] px-3 py-1 rounded-sm bg-surface-card border border-outline text-on-surface font-label text-label-sm transition-colors duration-tactile ease-tactile hover:bg-primary-tint hover:text-primary"
-                  >
-                    <span class="material-symbols-outlined text-body-md" aria-hidden="true"
-                      >content_copy</span
-                    >
-                    <span data-design-text-token="label-sm">Copy Base32 key</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Inline security reassurance note -->
-            <div class="flex items-center gap-2 text-on-surface-muted">
-              <span
-                class="material-symbols-outlined text-body-lg text-primary shrink-0"
-                aria-hidden="true"
-                >verified_user</span
-              >
-              <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-muted">
-                BCrypt cost-12 credentials, AES-256-GCM MFA secrets &amp; RFC 6238 TOTP.
-              </span>
-            </div>
-
-            <!-- 10 Uppercase Alphanumeric Backup Codes (^[A-Z0-9]{10}$) -->
-            <div
-              class="flex flex-col gap-2 p-3.5 rounded-md bg-surface-recessed border border-outline"
-            >
-              <div class="flex items-center justify-between gap-2">
+              <li class="flex items-start gap-3">
                 <span
-                  data-design-text-token="label-sm"
-                  class="font-label text-label-sm text-on-surface"
-                  >Single-Use Recovery Backup Codes (10 chars)</span
+                  class="w-6 h-6 rounded-full bg-primary-tint text-on-primary-tint inline-flex items-center justify-center font-mono font-mono-tabular text-mono-sm shrink-0"
+                  aria-hidden="true"
+                  >1</span
                 >
-                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
-                  >^[A-Z0-9]{10}$</span
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span
+                    data-design-text-token="label-md"
+                    class="font-label text-label-md text-on-surface"
+                    >Bank staff verify your identity (KYC)</span
+                  >
+                  <span
+                    data-design-text-token="body-sm"
+                    class="text-body-sm text-on-surface-muted text-pretty"
+                    >Profiles are created by the bank after identity checks. There is no
+                    self-registration (<code class="font-mono text-mono-sm"
+                      >POST /auth/register</code
+                    >
+                    does not exist).</span
+                  >
+                </div>
+              </li>
+              <li class="flex items-start gap-3">
+                <span
+                  class="w-6 h-6 rounded-full bg-primary-tint text-on-primary-tint inline-flex items-center justify-center font-mono font-mono-tabular text-mono-sm shrink-0"
+                  aria-hidden="true"
+                  >2</span
                 >
-              </div>
-              <div
-                class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 font-mono font-mono-tabular text-mono-sm text-on-surface"
-              >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026A</code
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span
+                    data-design-text-token="label-md"
+                    class="font-label text-label-md text-on-surface"
+                    >Receive your authenticator and backup codes from the bank</span
+                  >
+                  <span
+                    data-design-text-token="body-sm"
+                    class="text-body-sm text-on-surface-muted text-pretty"
+                    >Your TOTP authenticator and 10 single-use backup codes are issued during
+                    staff-assisted provisioning. The v1 API has no self-service enrolment, so this
+                    app never displays a secret, QR code or backup code.</span
+                  >
+                </div>
+              </li>
+              <li class="flex items-start gap-3">
+                <span
+                  class="w-6 h-6 rounded-full bg-primary-tint text-on-primary-tint inline-flex items-center justify-center font-mono font-mono-tabular text-mono-sm shrink-0"
+                  aria-hidden="true"
+                  >3</span
                 >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026B</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026C</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026D</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026E</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026F</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026G</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026H</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026J</code
-                >
-                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
-                  >ALICE2026K</code
-                >
-              </div>
-            </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span
+                    data-design-text-token="label-md"
+                    class="font-label text-label-md text-on-surface"
+                    >Sign in, then open your accounts</span
+                  >
+                  <span
+                    data-design-text-token="body-sm"
+                    class="text-body-sm text-on-surface-muted text-pretty"
+                    >Sign in at <code class="font-mono text-mono-sm">/login</code> with your
+                    password and 6-digit code, then open a Current or Savings account (<code
+                      class="font-mono text-mono-sm"
+                      >POST /api/v1/accounts</code
+                    >, UC-02).</span
+                  >
+                </div>
+              </li>
+            </ol>
 
-            <!-- Contract Clarification Callout -->
+            <!-- Security note -->
             <div
-              class="flex items-start gap-2.5 p-3 rounded-md bg-primary-tint border border-success-border text-on-primary-tint"
+              class="flex items-start gap-2.5 p-3 rounded-md bg-caution-bg border border-caution-border text-caution"
             >
               <span
                 class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
                 aria-hidden="true"
-                >info</span
+                >lock</span
               >
-              <p
-                data-design-text-token="body-sm"
-                class="text-body-sm text-on-primary-tint text-pretty"
-              >
-                User identities &amp; KYC are pre-verified prior to sign-in; live bank accounts are
-                opened post-login via
-                <code class="font-mono font-mono-tabular text-mono-sm font-semibold"
-                  >POST /api/v1/accounts</code
-                >
-                (<span class="font-mono font-mono-tabular">UC-02</span>).
+              <p data-design-text-token="body-sm" class="text-body-sm text-pretty">
+                <strong>Public route:</strong>
+                <code class="font-mono text-mono-sm">/onboarding</code> is unauthenticated, so it
+                MUST NOT render names, emails, TOTP secrets, QR codes or backup codes (Rule 00, Rule
+                04: the SPA bundle is public). Local demo credentials come only from the
+                <code class="font-mono text-mono-sm">pnpm db:seed</code>
+                output (Rule 03).
               </p>
             </div>
 

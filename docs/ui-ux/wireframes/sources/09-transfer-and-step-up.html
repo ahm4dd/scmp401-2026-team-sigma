@@ -336,10 +336,10 @@
                 <label for="to-account-input" class="flex flex-col gap-1.5 w-full">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-label text-label-lg text-on-surface"
-                      >Destination Account</span
+                      >Destination account ID (toAccountId)</span
                     >
                     <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
-                      >SIGMA-000002 (Bob Mercer)</span
+                      >UUID</span
                     >
                   </div>
                   <input
@@ -347,8 +347,14 @@
                     type="text"
                     value="660e8400-e29b-41d4-a716-446655440001"
                     placeholder="Destination account UUID"
+                    aria-describedby="to-account-help"
                     class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
                   />
+                  <span id="to-account-help" class="text-body-sm text-on-surface-muted text-pretty">
+                    Ask the recipient for their account ID. The v1 API cannot look up an account by
+                    number or show who owns it, so the app shows neither (contract gap, see
+                    wireframes README §4).
+                  </span>
                 </label>
 
                 <!-- Amount (USD) -->
@@ -449,7 +455,7 @@
                 <div class="py-3 flex items-center justify-between gap-3">
                   <dt class="text-body-sm text-on-surface-muted">To</dt>
                   <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">
-                    SIGMA-000002
+                    660e8400…0001
                   </dd>
                 </div>
                 <div class="py-3 flex items-center justify-between gap-3">
@@ -465,9 +471,15 @@
                   <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">$0.00</dd>
                 </div>
                 <div class="py-3 flex items-center justify-between gap-3">
-                  <dt class="text-body-sm text-on-surface-muted">Overdraft Impact</dt>
-                  <dd class="text-body-sm text-success font-medium tabular-nums text-right">
-                    None ($1,000.00 balance left)
+                  <dt class="text-body-sm text-on-surface-muted">Available now</dt>
+                  <dd class="text-body-sm text-on-surface font-medium tabular-nums text-right">
+                    $1,750.00 (from the server)
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Balance after</dt>
+                  <dd class="text-body-sm text-on-surface-muted tabular-nums text-right">
+                    Shown once the server confirms
                   </dd>
                 </div>
               </dl>
@@ -533,7 +545,7 @@
                   >
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <span class="font-mono font-mono-tabular text-mono-sm text-on-surface"
-                        >SIGMA-000001 &rarr; SIGMA-000002</span
+                        >SIGMA-000001 &rarr; 660e8400…0001</span
                       >
                       <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
                         >Expires in <strong class="text-on-surface">04:58</strong></span
@@ -624,9 +636,9 @@
                         Insufficient funds
                       </h3>
                       <p class="text-body-sm text-on-surface-muted text-pretty tabular-nums">
-                        This $2,100.00 transfer exceeds your available balance ($1,250.00) plus your
-                        $500.00 overdraft limit ($1,750.00 total available on SIGMA-000001). Zero
-                        ledger changes were committed.
+                        This $2,100.00 transfer would take SIGMA-000001 past its $500.00 overdraft
+                        limit. Available: $1,750.00 (as reported by the server). No money moved and
+                        no ledger changes were committed.
                       </p>
                     </div>
                   </div>

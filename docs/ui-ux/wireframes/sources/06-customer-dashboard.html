@@ -365,7 +365,7 @@
                   data-design-text-token="label-lg"
                   class="font-label text-label-lg text-on-surface-muted"
                 >
-                  Alice Carter · Total Balance (Seeded Current)
+                  Alice Carter · Current account balance
                 </span>
                 <div class="flex flex-wrap items-center gap-2.5 lg:gap-3.5">
                   <h1
@@ -381,7 +381,7 @@
                     <span class="material-symbols-outlined text-body-md" aria-hidden="true"
                       >verified</span
                     >
-                    Low Risk (T=88) · $500.00 Overdraft Available
+                    Low risk tier · $500.00 Overdraft Available
                   </span>
                 </div>
               </div>
@@ -473,7 +473,7 @@
                 </div>
               </article>
 
-              <!-- Card 2: High-Risk Persona Comparison Variant — Bob Mercer Savings Account -->
+              <!-- Card 2: comparison frame only. A Savings customer's card as it appears on THEIR OWN dashboard; a customer never sees another customer's account. -->
               <article
                 data-component-id="card-elevated"
                 data-component-type="card"
@@ -486,7 +486,7 @@
                       <span
                         class="inline-flex items-center gap-1 w-fit px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm mb-1"
                       >
-                        High-Risk Variant — Bob Mercer (T=42 HIGH)
+                        Comparison frame · Savings customer's own view (high risk tier)
                       </span>
                       <h2
                         data-design-text-token="title-md"
@@ -497,7 +497,7 @@
                       <span
                         data-design-text-token="mono-md"
                         class="font-mono font-mono-tabular text-mono-md text-on-surface-muted"
-                        >SIGMA-000002 · bob@sigma.local</span
+                        >SIGMA-000002</span
                       >
                     </div>
                     <span
@@ -518,7 +518,7 @@
                       data-design-text-token="body-sm"
                       class="text-body-sm text-on-surface-muted tabular-nums"
                     >
-                      2.50% APY · Floor: $100.00 · Available:
+                      2.50% nominal p.a. · Floor: $100.00 · Available:
                       <strong class="text-on-surface font-medium">$400.00</strong> · No overdraft
                     </span>
                   </div>
@@ -611,7 +611,6 @@
                 >
                   <option value="all">All accounts</option>
                   <option value="SIGMA-000001">Current · SIGMA-000001</option>
-                  <option value="SIGMA-000002">Savings · SIGMA-000002</option>
                 </select>
               </div>
             </div>
@@ -622,9 +621,7 @@
             >
               <div class="py-3 flex flex-col gap-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-body-md text-on-surface font-medium"
-                    >Internal Transfer · Bob Mercer</span
-                  >
+                  <span class="text-body-md text-on-surface font-medium">Transfer out</span>
                   <span
                     class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
                     >-$250.00</span
@@ -634,7 +631,7 @@
                   class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
                 >
                   <span class="font-mono font-mono-tabular text-mono-sm"
-                    >SIGMA-000001 &rarr; SIGMA-000002</span
+                    >SIGMA-000001 &rarr; 660e8400…0001</span
                   >
                   <span
                     class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
@@ -690,7 +687,7 @@
                   class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
                 >
                   <span class="font-mono font-mono-tabular text-mono-sm"
-                    >UTIL-POWER-01 · Cooldown cap</span
+                    >UTIL-POWER-01 · Declined by gateway</span
                   >
                   <span
                     class="px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm"
@@ -701,7 +698,7 @@
                   class="flex items-center justify-between text-mono-sm font-mono font-mono-tabular text-on-surface-muted"
                 >
                   <span>Dec 11, 09:41 UTC</span>
-                  <span>Zero debit</span>
+                  <span>Hold released</span>
                 </div>
               </div>
 
@@ -771,11 +768,9 @@
                     </td>
                     <td class="py-3.5 px-4">
                       <div class="flex flex-col">
-                        <span class="text-body-md text-on-surface font-medium"
-                          >Internal Transfer · To Bob Mercer</span
-                        >
+                        <span class="text-body-md text-on-surface font-medium">Transfer out</span>
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >SIGMA-000001 → SIGMA-000002</span
+                          >SIGMA-000001 → 660e8400…0001</span
                         >
                       </div>
                     </td>
@@ -843,7 +838,7 @@
                           >Merchant Payment · Metro Electric Utility</span
                         >
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >UTIL-POWER-01 · $0.00 fee · Cooldown cap exceeded</span
+                          >UTIL-POWER-01 · $0.00 fee · Declined by gateway</span
                         >
                       </div>
                     </td>
@@ -877,7 +872,7 @@
                           >Opening Balance Deposit · CASH_CLEARING</span
                         >
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >Current · SIGMA-000001 · OPENING_BALANCE</span
+                          >Current · SIGMA-000001 · DEPOSIT (opening)</span
                         >
                       </div>
                     </td>

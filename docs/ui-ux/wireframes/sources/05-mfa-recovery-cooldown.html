@@ -159,7 +159,9 @@
     <main
       class="min-h-screen w-full max-w-screen-2xl mx-auto px-page-margin py-section grid grid-cols-12 gap-x-gutter-lg items-center"
     >
-      <div class="col-span-12 flex flex-col items-center justify-center">
+      <div
+        class="col-span-12 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-gutter-lg"
+      >
         <!-- COMPONENT: card-elevated -->
         <article
           data-component-id="card-elevated"
@@ -293,7 +295,7 @@
               />
             </label>
 
-            <!-- Backup Code (^[A-Z0-9]{10}$) vs Staff KYC Reference (KYC-CLR-2026-00419) -->
+            <!-- Backup Code (^[A-Z0-9]{10}$) vs Staff KYC Reference (KYC-CLR-7F3A9C0E51B24D86A0C3E9F1B7D2468A) -->
             <label for="recovery-factor-input" class="flex flex-col gap-1.5 w-full">
               <div class="flex items-center justify-between gap-2">
                 <span
@@ -318,9 +320,10 @@
                 class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md uppercase text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
               />
               <span class="text-body-sm text-on-surface-muted">
-                Alternative: switch tab to enter Staff KYC Reference (e.g.,
+                Alternative: switch tab to enter the single-use Staff KYC Reference that bank staff
+                issue after re-verifying your identity (e.g.,
                 <code class="font-mono font-mono-tabular text-mono-sm text-on-surface"
-                  >KYC-CLR-2026-00419</code
+                  >KYC-CLR-7F3A9C0E51B24D86A0C3E9F1B7D2468A</code
                 >).
               </span>
             </label>
@@ -338,11 +341,142 @@
                 <span data-design-text-token="label-lg">Complete MFA Recovery</span>
               </button>
               <p class="text-body-sm text-on-surface-muted text-center">
-                All prior sessions are revoked immediately; sign in again at
+                All prior sessions are revoked immediately. Next, scan your new authenticator (step
+                2) before signing in at
                 <code class="font-mono font-mono-tabular text-mono-sm">/login</code>.
               </p>
             </div>
           </form>
+        </article>
+
+        <!-- STATE: 200 OK — one-time re-enrolment (ADR 0014). The URI is held in memory only and dropped when leaving this screen. -->
+        <article
+          data-component-id="card-elevated"
+          data-component-type="card"
+          data-component-variant="elevated"
+          style="max-width: 460px"
+          aria-labelledby="reenrol-title"
+          class="w-full bg-surface-card border border-outline rounded-lg p-gutter-xl whisper-shadow flex flex-col gap-gutter-lg"
+        >
+          <div class="flex flex-col gap-1">
+            <span
+              data-design-text-token="label-sm"
+              class="font-label text-label-sm text-success inline-flex items-center gap-1"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >check_circle</span
+              >
+              Step 2 · Recovery complete (200 OK)
+            </span>
+            <h2
+              id="reenrol-title"
+              data-design-text-token="headline-md"
+              class="font-headline text-headline-md text-on-surface"
+            >
+              Scan your new authenticator
+            </h2>
+            <p
+              data-design-text-token="body-sm"
+              class="text-body-sm text-on-surface-muted text-pretty"
+            >
+              Recovery replaced your authenticator secret. Codes from your old device no longer
+              work. Add this one now: it is shown <strong>once</strong> and cannot be retrieved
+              later.
+            </p>
+          </div>
+
+          <div
+            class="bg-surface-recessed border border-outline rounded-md p-gutter-md flex items-center gap-gutter-md"
+          >
+            <div
+              class="w-28 h-28 rounded-md bg-surface-card border border-outline p-2 flex items-center justify-center shrink-0"
+            >
+              <svg
+                viewBox="0 0 21 21"
+                class="w-full h-full"
+                shape-rendering="crispEdges"
+                role="img"
+                aria-label="QR Code"
+              >
+                <rect width="21" height="21" fill="#FFFFFF"></rect>
+                <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2z" fill="#1C1917"></path>
+                <path d="M14 0h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2z" fill="#1C1917"></path>
+                <path d="M0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z" fill="#1C1917"></path>
+                <path
+                  d="M8 1h1v1H8V1zm2 0h2v1h-2V1zm-1 2h1v2H9V3zm2 1h2v1h-2V4zM8 6h1v1H8V6zm2 0h1v1h-1V6zm2 0h1v1h-1V6z"
+                  fill="#1C1917"
+                ></path>
+                <path
+                  d="M1 8h1v1H1V8zm2 0h2v1H3V8zm3 0h1v2H6V8zm2 1h3v1H8V9zm4-1h2v2h-2V8zm3 0h2v1h-2V8zm3 1h2v1h-2V9z"
+                  fill="#1C1917"
+                ></path>
+                <path
+                  d="M0 10h2v1H0v-1zm3 1h2v1H3v-1zm4-1h1v2H7v-2zm2 1h2v1H9v-1zm3 0h1v2h-1v-2zm2-1h2v1h-2v-1zm4 1h2v1h-2v-1z"
+                  fill="#1C1917"
+                ></path>
+                <path
+                  d="M1 12h1v1H1v-1zm4 0h1v1H5v-1zm3 0h2v1H8v-1zm3 1h2v1h-2v-1zm4-1h2v2h-2v-2zm3 0h2v1h-2v-1z"
+                  fill="#1C1917"
+                ></path>
+                <path
+                  d="M8 14h1v2H8v-2zm2 1h2v1h-2v-1zm3-1h2v2h-2v-2zm3 0h1v1h-1v-1zm2 1h2v2h-2v-2z"
+                  fill="#1C1917"
+                ></path>
+                <path
+                  d="M9 17h1v2H9v-2zm2 0h1v1h-1v-1zm2 1h2v2h-2v-2zm3-1h1v3h-1v-3zm2 2h2v1h-2v-1z"
+                  fill="#1C1917"
+                ></path>
+                <path d="M8 19h1v2H8v-2zm2 1h2v1h-2v-1z" fill="#1C1917"></path>
+              </svg>
+            </div>
+            <div class="flex flex-col gap-1.5 min-w-0">
+              <span
+                data-design-text-token="label-sm"
+                class="font-label text-label-sm text-on-surface-muted"
+                >QR from <code class="font-mono text-mono-sm">totpProvisioningUri</code></span
+              >
+              <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-muted"
+                >Can't scan? Enter the key manually:</span
+              >
+              <code
+                data-design-text-token="mono-sm"
+                class="font-mono font-mono-tabular text-mono-sm text-on-surface bg-surface-card border border-outline rounded-sm px-2.5 py-1.5 break-all"
+                >JBSW Y3DP EHPK 3PXP</code
+              >
+              <span class="text-body-sm text-on-surface-muted">SHA-1 · 6 digits · 30 s</span>
+            </div>
+          </div>
+
+          <ul class="flex flex-col gap-1.5 text-body-sm text-on-surface-muted">
+            <li class="flex items-start gap-1.5">
+              <span
+                class="material-symbols-outlined text-body-md text-primary shrink-0 mt-0.5"
+                aria-hidden="true"
+                >memory</span
+              ><span
+                >Held in memory only; never stored in the browser, and the response is
+                <code class="font-mono text-mono-sm">Cache-Control: no-store</code>.</span
+              >
+            </li>
+            <li class="flex items-start gap-1.5">
+              <span
+                class="material-symbols-outlined text-body-md text-caution shrink-0 mt-0.5"
+                aria-hidden="true"
+                >schedule</span
+              ><span
+                >Outbound transfers and payments are capped at $200.00/day until
+                <code class="font-mono text-mono-sm">recoveryCooldownUntil</code> (Dec 13, 14:20
+                UTC).</span
+              >
+            </li>
+          </ul>
+
+          <a
+            href="./01-login-and-lockout.html"
+            class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2 hover:bg-primary-hover"
+          >
+            <span data-design-text-token="label-lg">I've added it. Sign in (/login)</span>
+          </a>
         </article>
       </div>
     </main>
@@ -377,8 +511,8 @@
             factorLabel.textContent = 'Staff KYC Reference'
             factorHint.textContent = 'STAFF_KYC_VERIFICATION'
             factorInput.maxLength = 128
-            factorInput.placeholder = 'KYC-CLR-2026-00419'
-            factorInput.value = 'KYC-CLR-2026-00419'
+            factorInput.placeholder = 'KYC-CLR-7F3A9C0E51B24D86A0C3E9F1B7D2468A'
+            factorInput.value = 'KYC-CLR-7F3A9C0E51B24D86A0C3E9F1B7D2468A'
           }
         }
 

@@ -300,21 +300,14 @@
                 <!-- Conditional Status Pills -->
                 <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <span
-                    class="px-2.5 py-0.5 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted"
-                  >
-                    Idempotent Replay (<code class="font-mono text-mono-sm"
-                      >Idempotent-Replayed: true</code
-                    >)
-                  </span>
-                  <span
                     class="px-2.5 py-0.5 rounded-full bg-caution-bg border border-caution-border font-label text-label-sm text-caution"
                   >
                     AML Review Flagged (&ge; $10,000.00)
                   </span>
                 </div>
                 <span class="text-label-sm text-on-surface-muted"
-                  >Conditional badges shown above for wireframe state coverage (DR-3 &amp; ADR
-                  0004).</span
+                  >Conditional badge, shown only when the response has
+                  <code class="font-mono text-mono-sm">amlFlagged: true</code> (DR-3).</span
                 >
               </header>
 
@@ -344,7 +337,7 @@
                 <div class="py-3 flex items-center justify-between gap-4">
                   <dt class="text-body-sm text-on-surface-muted">Destination Account</dt>
                   <dd class="font-mono font-mono-tabular text-mono-md text-on-surface text-right">
-                    Savings · SIGMA-000002
+                    External account
                     <span class="block text-mono-sm text-on-surface-muted"
                       >660e8400-e29b-41d4-a716-446655440001</span
                     >

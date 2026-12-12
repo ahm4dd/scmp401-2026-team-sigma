@@ -610,7 +610,7 @@
                 <thead>
                   <tr class="border-b border-surface-recessed text-on-surface-muted">
                     <th scope="col" class="pb-2.5 pr-3 font-label text-label-sm font-medium">
-                      Customer &amp; Account
+                      Customer (userId)
                     </th>
                     <th scope="col" class="pb-2.5 px-3 font-label text-label-sm font-medium">
                       Trust Score &amp; Tier
@@ -634,7 +634,7 @@
                       scope="col"
                       class="pb-2.5 pl-3 font-label text-label-sm font-medium text-right"
                     >
-                      Governance Lookup
+                      Action
                     </th>
                   </tr>
                 </thead>
@@ -643,10 +643,10 @@
                     <td class="py-3 pr-3 whitespace-nowrap">
                       <div class="flex flex-col">
                         <span class="text-body-md text-on-surface font-medium"
-                          >Alice Carter (Seeded)</span
+                          >Low-tier Current customer</span
                         >
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >alice@sigma.local · SIGMA-000001</span
+                          >11111111-1111-4111-8111-111111111111</span
                         >
                       </div>
                     </td>
@@ -675,7 +675,7 @@
                       <a
                         href="./14-admin-account-freeze-unfreeze-unlock.html"
                         class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
-                        >Inspect (v2)</a
+                        >Copy userId</a
                       >
                     </td>
                   </tr>
@@ -684,10 +684,10 @@
                     <td class="py-3 pr-3 whitespace-nowrap">
                       <div class="flex flex-col">
                         <span class="text-body-md text-on-surface font-medium"
-                          >Bob Mercer (Seeded)</span
+                          >High-tier Savings customer</span
                         >
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >bob@sigma.local · SIGMA-000002 (Savings)</span
+                          >22222222-2222-4222-8222-222222222222</span
                         >
                       </div>
                     </td>
@@ -716,7 +716,7 @@
                       <a
                         href="./14-admin-account-freeze-unfreeze-unlock.html"
                         class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
-                        >Inspect (v2)</a
+                        >Copy userId</a
                       >
                     </td>
                   </tr>
@@ -725,10 +725,10 @@
                     <td class="py-3 pr-3 whitespace-nowrap">
                       <div class="flex flex-col">
                         <span class="text-body-md text-on-surface font-medium"
-                          >Flagged Negative-NRP Fixture (S14)</span
+                          >Medium-tier, negative NRP</span
                         >
                         <span class="text-body-sm text-on-surface-muted font-mono-tabular"
-                          >medium.flagged@sigma.local · SIGMA-000003</span
+                          >55555555-5555-4555-8555-555555555555</span
                         >
                       </div>
                     </td>
@@ -757,14 +757,20 @@
                     <td class="py-3 pl-2.5 text-right whitespace-nowrap">
                       <a
                         href="./14-admin-account-freeze-unfreeze-unlock.html"
-                        class="px-3 py-1 rounded-sm border border-error-border bg-error-bg text-error font-label text-label-sm"
-                        >Freeze</a
+                        class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
+                        >Copy userId</a
                       >
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
+            <p class="text-body-sm text-on-surface-muted text-pretty pt-3">
+              Risk rows carry <code class="font-mono text-mono-sm">userId</code> only (no name,
+              email, account or version). Use the userId for Early Unlock; finding that user's
+              accounts for a Freeze needs an account-by-user lookup the v1 API does not have
+              (contract gap, wireframes README §4).
+            </p>
           </section>
         </main>
       </div>

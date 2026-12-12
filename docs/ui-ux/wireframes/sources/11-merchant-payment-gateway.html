@@ -407,13 +407,13 @@
                     href="./12-transaction-receipt.html"
                     class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center hover:bg-primary-hover"
                   >
-                    Submit Merchant Payment ($101.50 Total Debit)
+                    Submit Merchant Payment
                   </a>
                 </div>
               </form>
             </section>
 
-            <!-- Right Summary Card (Amount + Fee = Total Debit) -->
+            <!-- Right Summary Card: P and the registry fee side by side; the browser never adds money (Rule 04) -->
             <aside
               aria-label="Payment breakdown summary"
               class="col-span-12 lg:col-span-5 bg-surface-recessed border border-outline rounded-lg p-7 flex flex-col gap-5"
@@ -448,14 +448,19 @@
                   <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">$1.50</dd>
                 </div>
                 <div class="py-3 flex items-center justify-between gap-3">
-                  <dt class="text-body-sm text-on-surface font-medium">Total Debit (P + Fee)</dt>
-                  <dd class="font-mono font-mono-tabular text-title-md text-primary font-semibold">
-                    $101.50 USD
+                  <dt class="text-body-sm text-on-surface font-medium">Total debit (P + Fee)</dt>
+                  <dd class="text-body-sm text-on-surface-muted text-right">
+                    Calculated by the server<br />(<code class="font-mono text-mono-sm"
+                      >totalAmount</code
+                    >
+                    in the response)
                   </dd>
                 </div>
                 <div class="py-3 flex items-center justify-between gap-3">
-                  <dt class="text-body-sm text-on-surface-muted">Projected Balance After</dt>
-                  <dd class="font-mono font-mono-tabular text-mono-md text-success">$1,148.50</dd>
+                  <dt class="text-body-sm text-on-surface-muted">Balance after</dt>
+                  <dd class="text-body-sm text-on-surface-muted text-right">
+                    Shown once the server confirms
+                  </dd>
                 </div>
               </dl>
 
@@ -555,7 +560,8 @@
                     External payment gateway did not respond within 5 seconds (or circuit breaker
                     open after 5 failures). The
                     <code class="font-mono text-mono-sm">PENDING_SETTLEMENT</code> hold was
-                    atomically released with zero debit.
+                    released, but the gateway outcome is uncertain: the bank will reconcile this
+                    payment. Do not pay the same invoice again until it is resolved.
                   </p>
                   <span class="font-mono font-mono-tabular text-mono-sm text-caution/85"
                     >Compensating release committed · req_6e11a809</span
