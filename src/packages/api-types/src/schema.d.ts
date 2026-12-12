@@ -1091,6 +1091,11 @@ export interface components {
        * @example 2026-12-10T18:32:00.000Z
        */
       completedAt: string
+      /**
+       * @description One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this response (ADR 0014). Never store, log, or cache it.
+       * @example otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30
+       */
+      totpProvisioningUri: string
     }
     UnlockAccountRequest: {
       userId: components['schemas']['UuidV4']
@@ -5013,6 +5018,11 @@ export interface operations {
              * @example 2026-12-10T18:32:00.000Z
              */
             completedAt: string
+            /**
+             * @description One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this response (ADR 0014). Show it as a QR code for the user to scan; never store, log, or cache it.
+             * @example otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30
+             */
+            totpProvisioningUri: string
           }
         }
       }

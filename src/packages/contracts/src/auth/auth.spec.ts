@@ -373,8 +373,25 @@ describe('auth contract schemas', () => {
           dailyOutboundCap: '200.0000',
           currency: 'USD',
           completedAt: '2026-12-10T18:32:00.000Z',
+          totpProvisioningUri:
+            'otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXP&issuer=Team%20SIGMA',
         }).success,
       ).toBe(true)
+
+      // ADR 0014: the provisioning URI is required and must be an otpauth TOTP URI.
+      const base = {
+        status: 'MFA_RECOVERY_COMPLETED',
+        sessionsRevoked: true,
+        recoveryCooldownUntil: '2026-12-11T18:32:00.000Z',
+        dailyOutboundCap: '200.0000',
+        currency: 'USD',
+        completedAt: '2026-12-10T18:32:00.000Z',
+      }
+      expect(mfaRecoveryResponseSchema.safeParse(base).success).toBe(false)
+      expect(
+        mfaRecoveryResponseSchema.safeParse({ ...base, totpProvisioningUri: 'https://x.test' })
+          .success,
+      ).toBe(false)
     })
 
     it('validates staff unlock request and rejects unknown keys', () => {

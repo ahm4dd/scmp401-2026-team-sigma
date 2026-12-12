@@ -573,9 +573,20 @@ export const mfaRecoveryResponseSchema = z
       description: 'UTC ISO 8601 timestamp when MFA recovery completed.',
       examples: ['2026-12-10T18:32:00.000Z'],
     }),
+    totpProvisioningUri: z
+      .string()
+      .regex(/^otpauth:\/\/totp\/\S+$/u)
+      .meta({
+        description:
+          'One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this response (ADR 0014). Show it as a QR code for the user to scan; never store, log, or cache it.',
+        examples: [
+          'otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30',
+        ],
+      }),
   })
   .meta({
-    description: 'MFA recovery completion response with enforced 24-hour cooldown terms.',
+    description:
+      'MFA recovery completion response with enforced 24-hour cooldown terms and the one-time provisioning URI for the new factor.',
   })
 
 export const unlockAccountRequestSchema = z

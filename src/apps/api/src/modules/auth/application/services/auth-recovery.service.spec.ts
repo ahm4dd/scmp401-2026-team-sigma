@@ -163,6 +163,9 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     totp = createMock<TotpPort>()
     totp.generateSecret.mockReturnValue('NEWBASE32SECRET23456723456723456')
     totp.verifyCode.mockReturnValue({ valid: true, matchedStep: 77 })
+    totp.buildProvisioningUri.mockImplementation(
+      (secret, account) => `otpauth://totp/Team%20SIGMA:${account}?secret=${secret}`,
+    )
 
     fieldCrypto = createMock<FieldCryptoPort>()
     fieldCrypto.generateRandomHex.mockReturnValue('f'.repeat(64))
@@ -306,7 +309,15 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
       dailyOutboundCap: MFA_RECOVERY_DAILY_OUTBOUND_CAP,
       currency: 'USD',
       completedAt: NOW.toISOString(),
+      totpProvisioningUri:
+        'otpauth://totp/Team%20SIGMA:alice@sigma.local?secret=NEWBASE32SECRET23456723456723456',
     })
+    // The URI carries the same secret that is encrypted and stored (#124).
+    expect(totp.buildProvisioningUri).toHaveBeenCalledWith(
+      'NEWBASE32SECRET23456723456723456',
+      'alice@sigma.local',
+    )
+    expect(fieldCrypto.encrypt).toHaveBeenCalledWith('NEWBASE32SECRET23456723456723456')
     expect(repository.replaceActiveTotpFactor).toHaveBeenCalledWith(
       TX,
       USER_ID,

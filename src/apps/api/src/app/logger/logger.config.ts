@@ -51,6 +51,7 @@ const REDACTED_KEYS = [
   'phoneNumber',
   'kycId',
   'kycIdEncrypted',
+  'totpProvisioningUri',
   'staffVerificationReference',
 ] as const
 
@@ -85,6 +86,7 @@ const NORMALIZED_SENSITIVE_SUBSTRINGS = [
   'csrf',
   'kycid',
   'phonenumber',
+  'provisioninguri',
   'verificationreference',
 ] as const
 

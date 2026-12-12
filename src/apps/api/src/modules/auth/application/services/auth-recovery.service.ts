@@ -92,6 +92,8 @@ export interface MfaRecoveryCompletedView {
   readonly dailyOutboundCap: string
   readonly currency: 'USD'
   readonly completedAt: string
+  /** One-time `otpauth://` URI for the new factor (#124). Never logged or persisted. */
+  readonly totpProvisioningUri: string
 }
 
 export interface StaffKycReferenceCommand {
@@ -618,6 +620,7 @@ export class AuthRecoveryService {
       dailyOutboundCap: MFA_RECOVERY_DAILY_OUTBOUND_CAP,
       currency: DEFAULT_CURRENCY,
       completedAt: now.toISOString(),
+      totpProvisioningUri: this.totp.buildProvisioningUri(newSecret, user.email),
     }
   }
 

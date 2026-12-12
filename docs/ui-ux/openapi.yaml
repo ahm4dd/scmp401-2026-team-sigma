@@ -3668,6 +3668,14 @@ paths:
                     pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
                     description: UTC ISO 8601 timestamp when MFA recovery completed.
                     example: 2026-12-10T18:32:00.000Z
+                  totpProvisioningUri:
+                    type: string
+                    pattern: ^otpauth:\/\/totp\/\S+$
+                    description:
+                      One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this
+                      response (ADR 0014). Show it as a QR code for the user to scan; never store,
+                      log, or cache it.
+                    example: otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30
                 required:
                   - status
                   - sessionsRevoked
@@ -3675,8 +3683,11 @@ paths:
                   - dailyOutboundCap
                   - currency
                   - completedAt
+                  - totpProvisioningUri
                 additionalProperties: false
-                description: MFA recovery completion response with enforced 24-hour cooldown terms.
+                description:
+                  MFA recovery completion response with enforced 24-hour cooldown terms and the one-time
+                  provisioning URI for the new factor.
         '400':
           description: Backup code or staff KYC reference invalid, expired, or exceeded retry limit
           content:
@@ -13733,6 +13744,7 @@ components:
         - dailyOutboundCap
         - currency
         - completedAt
+        - totpProvisioningUri
       properties:
         status:
           type: string
@@ -13756,6 +13768,13 @@ components:
           type: string
           format: date-time
           example: 2026-12-10T18:32:00.000Z
+        totpProvisioningUri:
+          type: string
+          pattern: ^otpauth:\/\/totp\/\S+$
+          description:
+            One-time otpauth:// URI for the new TOTP factor (Key Uri Format), returned only in this
+            response (ADR 0014). Never store, log, or cache it.
+          example: otpauth://totp/Team%20SIGMA:alice%40sigma.local?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Team%20SIGMA&algorithm=SHA1&digits=6&period=30
     UnlockAccountRequest:
       type: object
       additionalProperties: false

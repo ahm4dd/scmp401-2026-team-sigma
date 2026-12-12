@@ -296,7 +296,7 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 | `POST` | `/api/v1/auth/logout`                      | Authenticated                 | CSRF, revokes JTI                                                  | `204`   | SR-1.1                           |
 | `POST` | `/api/v1/auth/recover/password/request`    | `@Public`                     | Throttle `5/min`                                                   | `202`   | SR-1.3, UC-08                    |
 | `POST` | `/api/v1/auth/recover/password/confirm`    | `@Public` (reset token)       | Throttle `5/min`                                                   | `200`   | SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/mfa`                 | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap                                          | `200`   | SR-1.4, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`                 | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap, one-time `totpProvisioningUri`          | `200`   | SR-1.4, UC-08, ADR 0014          |
 | `POST` | `/api/v1/auth/recover/mfa/staff-reference` | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, reason code, audit log; not for own login | `201`   | SR-1.4, UC-08, ADR 0013          |
 | `POST` | `/api/v1/auth/recover/unlock`              | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                                 | `200`   | SR-1.5, UC-08, ADR 0013          |
 
