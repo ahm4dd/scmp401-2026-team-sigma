@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Risk &amp; EL/NRP Exposure Console — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      .pill-shadow {
+        box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-6">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <!-- Operations & Compliance RBAC-gated Nav -->
+          <div class="flex flex-col gap-2">
+            <span class="px-3 font-label text-label-sm text-on-surface-muted"
+              >Operations &amp; Compliance</span
+            >
+            <nav aria-label="Operations and compliance navigation" class="flex flex-col gap-1">
+              <a
+                href="./13-admin-risk-exposure-console.html"
+                aria-current="page"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+              >
+                <span
+                  class="material-symbols-outlined text-title-md text-primary"
+                  aria-hidden="true"
+                  >shield_person</span
+                >
+                <span>Risk &amp; Finance</span>
+              </a>
+              <a
+                href="./14-admin-account-freeze-unfreeze-unlock.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">tune</span>
+                <span>Account Controls</span>
+              </a>
+              <a
+                href="./15-admin-audit-log.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                  >history</span
+                >
+                <span>Audit Trail</span>
+              </a>
+            </nav>
+          </div>
+        </div>
+
+        <!-- Seeded Persona Identity Card -->
+        <div class="pt-4 border-t border-outline flex flex-col gap-2.5 px-1">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-lg text-on-surface">Elena Vance</span>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >auditor@sigma.local</span
+            >
+            <span
+              class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-surface-recessed border border-outline text-on-surface font-mono font-mono-tabular text-mono-sm"
+            >
+              ADMIN_AUDITOR
+            </span>
+          </div>
+          <div
+            class="pt-2 border-t border-outline/60 flex flex-col gap-0.5 text-label-sm text-on-surface-muted"
+          >
+            <span>Companion Staff Role:</span>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface"
+              >Marcus Holloway · staff@sigma.local</span
+            >
+            <span class="font-mono font-mono-tabular text-mono-sm text-primary"
+              >BANK_STAFF (Unfreeze sole authority)</span
+            >
+          </div>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <!-- 64px Top Bar -->
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between gap-4 shrink-0"
+        >
+          <div class="flex items-center gap-3">
+            <h1 class="font-title text-title-md text-on-surface">
+              Risk Exposure (EL/NRP) &amp; Financial Reports
+            </h1>
+            <span
+              class="px-2.5 py-0.5 rounded-full bg-primary-tint border border-success-border text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+            >
+              Billing Cycle: 2026-12 · sigma_reporting_login
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-surface-card border border-outline font-label text-label-sm text-on-surface hover:bg-surface-recessed"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >download</span
+              >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >picture_as_pdf</span
+              >
+              Export PDF
+            </button>
+          </div>
+        </header>
+
+        <!-- Main Content -->
+        <main
+          class="flex-1 px-8 py-6 max-w-screen-xl w-full mx-auto grid grid-cols-12 gap-5 content-start"
+        >
+          <!-- ADR 0013 Governance + Export Checksum Verification Strip -->
+          <div class="col-span-12 grid grid-cols-12 gap-4">
+            <div
+              class="col-span-12 lg:col-span-7 px-4 py-2.5 rounded-md bg-primary-tint border border-success-border text-on-primary-tint flex items-center gap-2.5 text-body-sm"
+            >
+              <span class="material-symbols-outlined text-title-md shrink-0" aria-hidden="true"
+                >verified_user</span
+              >
+              <span>
+                <strong>ADR 0013 Separation of Duties:</strong>
+                <code class="font-mono text-mono-sm">ADMIN_AUDITOR</code> runs reports, account
+                lookup, Freeze &amp; Unlock (step-up MFA);
+                <strong>ONLY <code class="font-mono text-mono-sm">BANK_STAFF</code></strong> may
+                Unfreeze with <code class="font-mono text-mono-sm">complianceReference</code>.
+              </span>
+            </div>
+            <div
+              role="status"
+              class="col-span-12 lg:col-span-5 px-4 py-2.5 rounded-md bg-success-bg border border-success-border text-success flex items-center justify-between gap-2 text-body-sm"
+            >
+              <span class="inline-flex items-center gap-1.5 font-medium">
+                <span class="material-symbols-outlined text-body-lg shrink-0" aria-hidden="true"
+                  >check_circle</span
+                >
+                CSV Export Verified
+              </span>
+              <span class="font-mono font-mono-tabular text-mono-sm truncate"
+                >X-Content-SHA256: 7a3f9c...e21b04</span
+              >
+            </div>
+          </div>
+
+          <!-- Report Switcher Tabs -->
+          <div class="col-span-12 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Admin report views"
+              class="inline-grid grid-cols-2 p-1 rounded-md bg-surface-recessed border border-outline"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="px-4 py-1.5 rounded-sm bg-surface-card text-on-surface font-label text-label-sm pill-shadow"
+              >
+                Risk Exposure (GET /admin/reports/risk-exposure)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="px-4 py-1.5 rounded-sm text-on-surface-muted font-label text-label-sm"
+              >
+                Financial Summary (GET /admin/reports/financial-summary)
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                >EL = PD(T) &times; EAD &times; 0.75 · NRP = GP &minus; EL</span
+              >
+            </div>
+          </div>
+
+          <!-- Top 3 Portfolio KPI Summary Cards -->
+          <section
+            aria-label="Portfolio exposure metrics"
+            class="col-span-12 grid grid-cols-12 gap-5"
+          >
+            <article
+              class="col-span-12 md:col-span-4 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-1"
+            >
+              <span class="font-label text-label-sm text-on-surface-muted"
+                >Total Exposure at Default (EAD)</span
+              >
+              <span class="font-headline text-headline-lg text-on-surface font-mono-tabular"
+                >$200.0000</span
+              >
+              <span class="text-body-sm text-on-surface-muted"
+                >3 evaluated customer profiles · LGD fixed at 75%</span
+              >
+            </article>
+
+            <article
+              class="col-span-12 md:col-span-4 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-1"
+            >
+              <span class="font-label text-label-sm text-on-surface-muted"
+                >Total Expected Loss (EL) / Portfolio NRP</span
+              >
+              <span class="font-headline text-headline-lg text-on-surface font-mono-tabular"
+                >$15.0000 EL · +$18.7500 NRP</span
+              >
+              <span class="text-body-sm text-on-surface-muted"
+                >Gross Profit GP: $33.7500 across cycle 2026-12</span
+              >
+            </article>
+
+            <article
+              class="col-span-12 md:col-span-4 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-1"
+            >
+              <span class="font-label text-label-sm text-on-surface-muted"
+                >Overdraft Suspended Customers</span
+              >
+              <span class="font-headline text-headline-lg text-caution font-mono-tabular"
+                >1 Suspended (2+ Neg. Cycles)</span
+              >
+              <span class="text-body-sm text-on-surface-muted"
+                >Auto L_max &rarr; $0.00 when NRP &lt; 0 for 2 cycles (SR-2.4)</span
+              >
+            </article>
+          </section>
+
+          <!-- Tier Cohort Summary Table (LOW 2%, MEDIUM 10%, HIGH 25%, CRITICAL 50%, LGD 75%) -->
+          <section
+            aria-label="Trust tier cohort summary"
+            class="col-span-12 lg:col-span-7 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-title text-title-md text-on-surface">
+                Trust Tier Cohorts (SR-2.1 &amp; SR-2.4)
+              </h2>
+              <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                >LGD = 0.7500</span
+              >
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-surface-recessed text-on-surface-muted">
+                    <th scope="col" class="pb-2 pr-3 font-label text-label-sm font-medium">Tier</th>
+                    <th
+                      scope="col"
+                      class="pb-2 px-2 font-label text-label-sm font-medium text-right"
+                    >
+                      PD(T)
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2 px-2 font-label text-label-sm font-medium text-right"
+                    >
+                      Count
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2 px-2 font-label text-label-sm font-medium text-right"
+                    >
+                      Total EAD
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2 px-2 font-label text-label-sm font-medium text-right"
+                    >
+                      Total EL
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2 pl-2 font-label text-label-sm font-medium text-right"
+                    >
+                      Total NRP
+                    </th>
+                  </tr>
+                </thead>
+                <tbody
+                  class="divide-y divide-surface-recessed font-mono font-mono-tabular text-mono-sm"
+                >
+                  <tr>
+                    <td class="py-2.5 pr-3">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                        >LOW (T&ge;75)</span
+                      >
+                    </td>
+                    <td class="py-2.5 px-2 text-right">2.00%</td>
+                    <td class="py-2.5 px-2 text-right">1</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 pl-2 text-right text-success">+$18.5000</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-surface-recessed border border-outline text-on-surface font-label text-label-sm"
+                        >MEDIUM (50–74)</span
+                      >
+                    </td>
+                    <td class="py-2.5 px-2 text-right">10.00%</td>
+                    <td class="py-2.5 px-2 text-right">1</td>
+                    <td class="py-2.5 px-2 text-right">$200.0000</td>
+                    <td class="py-2.5 px-2 text-right">$15.0000</td>
+                    <td class="py-2.5 pl-2 text-right text-error">-$6.0000</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm"
+                        >HIGH (30–49)</span
+                      >
+                    </td>
+                    <td class="py-2.5 px-2 text-right">25.00%</td>
+                    <td class="py-2.5 px-2 text-right">1</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 pl-2 text-right text-success">+$6.2500</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm"
+                        >CRITICAL (&lt;30)</span
+                      >
+                    </td>
+                    <td class="py-2.5 px-2 text-right">50.00%</td>
+                    <td class="py-2.5 px-2 text-right">0</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 px-2 text-right">$0.0000</td>
+                    <td class="py-2.5 pl-2 text-right">$0.0000</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Companion Financial Summary Date-Range Card (GET /api/v1/admin/reports/financial-summary) -->
+          <section
+            aria-label="Financial summary date-range preview"
+            class="col-span-12 lg:col-span-5 bg-surface-recessed border border-outline rounded-lg p-5 flex flex-col gap-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-title text-title-md text-on-surface">Financial Summary Snapshot</h2>
+              <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                >Dec 01 – Dec 12 UTC</span
+              >
+            </div>
+            <dl class="divide-y divide-outline border-y border-outline text-body-sm">
+              <div class="py-2 flex items-center justify-between">
+                <dt class="text-on-surface-muted">Deposits (2 tx)</dt>
+                <dd class="font-mono font-mono-tabular text-on-surface">$1,750.0000</dd>
+              </div>
+              <div class="py-2 flex items-center justify-between">
+                <dt class="text-on-surface-muted">Withdrawals (1 tx)</dt>
+                <dd class="font-mono font-mono-tabular text-on-surface">$200.0000</dd>
+              </div>
+              <div class="py-2 flex items-center justify-between">
+                <dt class="text-on-surface-muted">Transfers (3 tx)</dt>
+                <dd class="font-mono font-mono-tabular text-on-surface">$750.0000</dd>
+              </div>
+              <div class="py-2 flex items-center justify-between">
+                <dt class="text-on-surface-muted">Payments + Fees (2 tx)</dt>
+                <dd class="font-mono font-mono-tabular text-on-surface">
+                  $245.7500 (+$1.5000 fee)
+                </dd>
+              </div>
+              <div class="py-2 flex items-center justify-between">
+                <dt class="text-on-surface-muted">Failed Transactions / AML Flagged</dt>
+                <dd class="font-mono font-mono-tabular text-caution">
+                  1 failed · 0 AML (&ge;$10k)
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Evaluated & Flagged Negative-NRP Profiles Table -->
+          <section
+            aria-label="Customer risk profiles and flagged negative NRP"
+            class="col-span-12 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <h2 class="font-title text-title-md text-on-surface">
+                  Seeded &amp; Flagged Risk Profiles
+                </h2>
+                <div role="group" aria-label="Filter by risk tier" class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="px-2.5 py-0.5 rounded-full bg-primary text-on-primary font-label text-label-sm"
+                  >
+                    ALL
+                  </button>
+                  <button
+                    type="button"
+                    class="px-2.5 py-0.5 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    LOW
+                  </button>
+                  <button
+                    type="button"
+                    class="px-2.5 py-0.5 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    MEDIUM
+                  </button>
+                  <button
+                    type="button"
+                    class="px-2.5 py-0.5 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    HIGH
+                  </button>
+                  <button
+                    type="button"
+                    class="px-2.5 py-0.5 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    CRITICAL
+                  </button>
+                </div>
+              </div>
+              <label class="inline-flex items-center gap-2 text-body-sm text-on-surface-muted">
+                <input type="checkbox" class="rounded border-outline text-primary" />
+                <span
+                  >Negative NRP Only (<code class="font-mono text-mono-sm"
+                    >negativeNrpOnly=true</code
+                  >)</span
+                >
+              </label>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-surface-recessed text-on-surface-muted">
+                    <th scope="col" class="pb-2.5 pr-3 font-label text-label-sm font-medium">
+                      Customer (userId)
+                    </th>
+                    <th scope="col" class="pb-2.5 px-3 font-label text-label-sm font-medium">
+                      Trust Score &amp; Tier
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-3 font-label text-label-sm font-medium text-right"
+                    >
+                      EAD / EL
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-3 font-label text-label-sm font-medium text-right"
+                    >
+                      GP / NRP
+                    </th>
+                    <th scope="col" class="pb-2.5 px-3 font-label text-label-sm font-medium">
+                      Overdraft Status
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 pl-3 font-label text-label-sm font-medium text-right"
+                    >
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-surface-recessed">
+                  <tr>
+                    <td class="py-3 pr-3 whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Low-tier Current customer</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >11111111-1111-4111-8111-111111111111</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3 px-2.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm whitespace-nowrap"
+                        >LOW · T=88</span
+                      >
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      $0.00 / $0.00
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm text-success whitespace-nowrap"
+                    >
+                      $18.50 / +$18.50
+                    </td>
+                    <td
+                      class="py-3 px-2.5 font-mono font-mono-tabular text-mono-sm text-on-surface whitespace-nowrap"
+                    >
+                      L_max $500.00 · 0 neg. cycles
+                    </td>
+                    <td class="py-3 pl-2.5 text-right whitespace-nowrap">
+                      <a
+                        href="./14-admin-account-freeze-unfreeze-unlock.html"
+                        class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
+                        >Copy userId</a
+                      >
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td class="py-3 pr-3 whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >High-tier Savings customer</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >22222222-2222-4222-8222-222222222222</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3 px-2.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm whitespace-nowrap"
+                        >HIGH · T=42</span
+                      >
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      $0.00 / $0.00
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm text-success whitespace-nowrap"
+                    >
+                      $6.25 / +$6.25
+                    </td>
+                    <td
+                      class="py-3 px-2.5 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      L_max $0.00 · Savings Only
+                    </td>
+                    <td class="py-3 pl-2.5 text-right whitespace-nowrap">
+                      <a
+                        href="./14-admin-account-freeze-unfreeze-unlock.html"
+                        class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
+                        >Copy userId</a
+                      >
+                    </td>
+                  </tr>
+
+                  <tr class="bg-error-bg/30">
+                    <td class="py-3 pr-3 whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Medium-tier, negative NRP</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >55555555-5555-4555-8555-555555555555</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3 px-2.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex px-2 py-0.5 rounded-full bg-surface-recessed border border-outline text-on-surface font-label text-label-sm whitespace-nowrap"
+                        >MEDIUM · T=58</span
+                      >
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      $200.00 / $15.00
+                    </td>
+                    <td
+                      class="py-3 px-2.5 text-right font-mono font-mono-tabular text-mono-sm text-error font-semibold whitespace-nowrap"
+                    >
+                      $9.00 / -$6.00
+                    </td>
+                    <td class="py-3 px-2.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm whitespace-nowrap"
+                        >L_max &rarr; $0 Suspended (2 cycles)</span
+                      >
+                    </td>
+                    <td class="py-3 pl-2.5 text-right whitespace-nowrap">
+                      <a
+                        href="./14-admin-account-freeze-unfreeze-unlock.html"
+                        class="px-3 py-1 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed font-label text-label-sm text-on-surface"
+                        >Copy userId</a
+                      >
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-body-sm text-on-surface-muted text-pretty pt-3">
+              Risk rows carry <code class="font-mono text-mono-sm">userId</code> only (no name,
+              email, account or version). Use the userId for Early Unlock; finding that user's
+              accounts for a Freeze needs an account-by-user lookup the v1 API does not have
+              (contract gap, wireframes README §4).
+            </p>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

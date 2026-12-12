@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign In &amp; Lockout — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+            transitionDuration: {
+              'tactile': '150ms',
+              'reveal': '200ms',
+              'surface-enter': '220ms',
+              'confirm-wash': '300ms',
+            },
+            transitionTimingFunction: {
+              'tactile': 'cubic-bezier(0.22, 1, 0.36, 1)',
+              'reveal': 'cubic-bezier(0.22, 1, 0.36, 1)',
+              'surface-enter': 'cubic-bezier(0.22, 1, 0.36, 1)',
+              'confirm-wash': 'cubic-bezier(0.22, 1, 0.36, 1)',
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      .disclosure-panel {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+        transition:
+          grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .disclosure-panel[data-open='true'] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+      }
+      .disclosure-inner {
+        overflow: hidden;
+      }
+      @keyframes spin-subtle {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .spinner-ring {
+        animation: spin-subtle 750ms linear infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <main
+      class="min-h-screen w-full max-w-screen-2xl mx-auto px-page-margin py-section grid grid-cols-12 gap-x-gutter-lg items-center"
+    >
+      <div class="col-span-12 flex flex-col items-center justify-center">
+        <!-- COMPONENT: card-elevated -->
+        <article
+          data-component-id="card-elevated"
+          data-component-type="card"
+          data-component-variant="elevated"
+          style="max-width: 440px"
+          class="w-full bg-surface-card border border-outline rounded-lg p-gutter-xl whisper-shadow flex flex-col gap-gutter-lg"
+        >
+          <!-- Minimal Header -->
+          <header class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <div
+                  class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                      stroke="#FFFFFF"
+                      stroke-width="1.65"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    ></path>
+                  </svg>
+                </div>
+                <span
+                  data-design-text-token="title-md"
+                  class="font-title text-title-md text-on-surface tracking-tight"
+                  >SIGMA Bank</span
+                >
+              </div>
+              <span
+                class="px-2.5 py-0.5 rounded-full bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >
+                POST /api/v1/auth/login
+              </span>
+            </div>
+            <div class="flex flex-col gap-1">
+              <h1
+                data-design-text-token="headline-lg"
+                class="font-headline text-headline-lg text-on-surface"
+              >
+                Sign in to your account
+              </h1>
+              <p data-design-text-token="body-md" class="text-body-md text-on-surface-muted">
+                Private client &amp; operations portal · HttpOnly cookie session
+              </p>
+            </div>
+          </header>
+
+          <!-- Contextual RFC 9457 Lockout Error Banner (423 ERR_ACCOUNT_LOCKED) -->
+          <div
+            id="lockout-banner"
+            role="alert"
+            data-component-id="alert-error"
+            data-component-type="alert"
+            data-component-variant="error"
+            class="flex items-start gap-3 p-3.5 rounded-md bg-error-bg border border-error-border text-error transition-opacity duration-reveal ease-reveal"
+          >
+            <span class="material-symbols-outlined text-title-md mt-0.5 shrink-0" aria-hidden="true"
+              >error</span
+            >
+            <div class="flex flex-col gap-1 min-w-0">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-error"
+                >Account temporarily locked</span
+              >
+              <p data-design-text-token="body-sm" class="text-body-sm text-error text-pretty">
+                Account is temporarily locked for 15 minutes after repeated failed attempts. Try
+                again in
+                <span id="lockout-countdown" class="font-mono font-mono-tabular font-medium"
+                  >14:32</span
+                >.
+              </p>
+              <span
+                data-design-text-token="mono-sm"
+                class="font-mono font-mono-tabular text-mono-sm text-error/85 mt-0.5"
+              >
+                423 ERR_ACCOUNT_LOCKED · req_8f3a2c19
+              </span>
+            </div>
+          </div>
+
+          <!-- Sign In Form -->
+          <form id="signin-form" class="flex flex-col gap-gutter-md" novalidate>
+            <!-- Email address -->
+            <label
+              data-component-id="input-field-text"
+              data-component-type="input-field"
+              data-component-variant="text"
+              class="flex flex-col gap-1.5 w-full"
+            >
+              <span
+                data-design-text-token="label-lg"
+                class="font-label text-label-lg text-on-surface"
+                >Email address</span
+              >
+              <input
+                id="email-input"
+                name="email"
+                type="email"
+                autocomplete="email"
+                inputmode="email"
+                value="alice@sigma.local"
+                placeholder="alice@sigma.local"
+                class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline text-body-md text-on-surface placeholder:text-on-surface-muted/60 transition-colors duration-tactile ease-tactile focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              />
+            </label>
+
+            <!-- Password with inline Show button -->
+            <div
+              data-component-id="input-field-password"
+              data-component-type="input-field"
+              data-component-variant="password"
+              class="flex flex-col gap-1.5 w-full"
+            >
+              <label for="password-input" class="font-label text-label-lg text-on-surface">
+                <span data-design-text-token="label-lg">Password</span>
+              </label>
+              <div class="relative flex items-center">
+                <input
+                  id="password-input"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  value="••••••••••••••"
+                  placeholder="Enter your password"
+                  class="w-full h-11 pl-3.5 pr-16 rounded-md bg-surface-card border border-outline text-body-md text-on-surface placeholder:text-on-surface-muted/60 transition-colors duration-tactile ease-tactile focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                />
+                <button
+                  id="toggle-password-btn"
+                  type="button"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                  class="absolute right-2 px-2 py-1 rounded-sm font-label text-label-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-recessed transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span id="toggle-password-label" data-design-text-token="label-sm">Show</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible subtle disclosure row (optional inline totpCode) -->
+            <div class="flex flex-col">
+              <button
+                id="totp-disclosure-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="totp-disclosure-panel"
+                class="flex items-center justify-between w-full py-1.5 text-left rounded-sm text-on-surface-muted hover:text-on-surface transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span data-design-text-token="body-sm" class="text-body-sm"
+                  >Enter 6-digit authenticator code now (optional)</span
+                >
+                <span
+                  id="totp-chevron"
+                  class="material-symbols-outlined text-title-md transition-transform duration-reveal ease-reveal"
+                  aria-hidden="true"
+                >
+                  expand_more
+                </span>
+              </button>
+
+              <div id="totp-disclosure-panel" class="disclosure-panel" data-open="false">
+                <div class="disclosure-inner">
+                  <div class="pt-2 pb-1">
+                    <label for="optional-totp-input" class="flex flex-col gap-1.5 w-full">
+                      <span
+                        data-design-text-token="label-sm"
+                        class="font-label text-label-sm text-on-surface-muted"
+                        >Authenticator code (optional inline TOTP)</span
+                      >
+                      <input
+                        id="optional-totp-input"
+                        name="totpCode"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        maxlength="6"
+                        placeholder="000000"
+                        class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md text-on-surface placeholder:text-on-surface-muted/50 tracking-widest transition-colors duration-tactile ease-tactile focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Full-width Deep Pine primary button -->
+            <div class="pt-1">
+              <button
+                id="continue-btn"
+                data-component-id="button-primary"
+                data-component-type="button"
+                data-component-variant="primary"
+                type="submit"
+                class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2 transition-transform transition-colors duration-tactile ease-tactile hover:bg-primary-hover hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card"
+              >
+                <span id="continue-btn-label" data-design-text-token="label-lg">Continue</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Quiet footer links -->
+          <footer
+            class="pt-3 border-t border-outline flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-on-surface-muted"
+          >
+            <a
+              href="./04-password-recovery.html"
+              class="font-body text-body-sm text-on-surface-muted hover:text-on-surface transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+            >
+              <span data-design-text-token="body-sm">Forgot password?</span>
+            </a>
+            <span aria-hidden="true" class="text-body-sm text-on-surface-muted/50">·</span>
+            <a
+              href="./05-mfa-recovery-cooldown.html"
+              class="font-body text-body-sm text-on-surface-muted hover:text-on-surface transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+            >
+              <span data-design-text-token="body-sm">Recover MFA device</span>
+            </a>
+            <span aria-hidden="true" class="text-body-sm text-on-surface-muted/50">·</span>
+            <a
+              href="./02-onboarding-kyc-activation.html"
+              class="font-label text-label-sm text-primary hover:underline transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+            >
+              <span data-design-text-token="label-sm">Onboarding &amp; KYC Guide</span>
+            </a>
+          </footer>
+        </article>
+      </div>
+    </main>
+
+    <script>
+      ;(function () {
+        var passwordInput = document.getElementById('password-input')
+        var togglePasswordBtn = document.getElementById('toggle-password-btn')
+        var togglePasswordLabel = document.getElementById('toggle-password-label')
+
+        if (togglePasswordBtn && passwordInput) {
+          togglePasswordBtn.addEventListener('click', function () {
+            var isHidden = passwordInput.type === 'password'
+            passwordInput.type = isHidden ? 'text' : 'password'
+            togglePasswordLabel.textContent = isHidden ? 'Hide' : 'Show'
+            togglePasswordBtn.setAttribute('aria-pressed', String(isHidden))
+            togglePasswordBtn.setAttribute(
+              'aria-label',
+              isHidden ? 'Hide password' : 'Show password',
+            )
+          })
+        }
+
+        var disclosureBtn = document.getElementById('totp-disclosure-btn')
+        var disclosurePanel = document.getElementById('totp-disclosure-panel')
+        var chevron = document.getElementById('totp-chevron')
+
+        if (disclosureBtn && disclosurePanel) {
+          disclosureBtn.addEventListener('click', function () {
+            var isOpen = disclosurePanel.getAttribute('data-open') === 'true'
+            var nextState = !isOpen
+            disclosurePanel.setAttribute('data-open', String(nextState))
+            disclosureBtn.setAttribute('aria-expanded', String(nextState))
+            if (chevron) {
+              chevron.style.transform = nextState ? 'rotate(180deg)' : 'rotate(0deg)'
+            }
+          })
+        }
+      })()
+    </script>
+  </body>
+</html>
