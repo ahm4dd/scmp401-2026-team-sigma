@@ -1,7 +1,12 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { apiClient } from '@/lib/api-client.js'
+import {
+  apiClient,
+  extractRetryAfterSeconds,
+  normalizeApiBaseUrl,
+  toApiProblem,
+} from '@/lib/api-client.js'
 import { server } from '@/testing/msw/server.js'
 
 import type { components } from '@workspace/api-types'
@@ -109,5 +114,48 @@ describe('apiClient CSRF middleware (M9)', () => {
     expect(response.status).toBe(200)
     expect(data?.user.email).toBe('alice@sigma.local')
     expect(capturedCsrfHeader).toBeNull()
+  })
+})
+
+describe('apiClient base URL normalization and problem parsing', () => {
+  it('strips trailing /api/v1 prefixes and slashes to prevent double /api/v1 URLs', () => {
+    expect(normalizeApiBaseUrl('/api/v1')).toBe('')
+    expect(normalizeApiBaseUrl('/api/v1/')).toBe('')
+    expect(normalizeApiBaseUrl('http://localhost:3000/api/v1')).toBe('http://localhost:3000')
+    expect(normalizeApiBaseUrl('http://localhost:3000/api/v1/')).toBe('http://localhost:3000')
+    expect(normalizeApiBaseUrl('https://api.sigma.local///')).toBe('https://api.sigma.local')
+  })
+
+  it('extracts Retry-After delta-seconds and HTTP-date headers into ApiProblem', () => {
+    const deltaResponse = new Response(null, {
+      status: 423,
+      headers: { 'Retry-After': '900' },
+    })
+    expect(extractRetryAfterSeconds(deltaResponse)).toBe(900)
+
+    const futureDate = new Date(Date.now() + 60_000).toUTCString()
+    const dateResponse = new Response(null, {
+      status: 429,
+      headers: { 'Retry-After': futureDate },
+    })
+    const parsedFromDate = extractRetryAfterSeconds(dateResponse)
+    expect(parsedFromDate).toBeGreaterThanOrEqual(55)
+    expect(parsedFromDate).toBeLessThanOrEqual(65)
+
+    const problemPayload: components['schemas']['ProblemDetails'] = {
+      type: 'https://bank.sigma.local/problems/ERR_ACCOUNT_LOCKED',
+      title: 'Locked',
+      status: 423,
+      detail: 'Account is temporarily locked for 15 minutes after repeated failed attempts.',
+      instance: '/api/v1/auth/login',
+      errorCode: 'ERR_ACCOUNT_LOCKED',
+      requestId: 'req_lock_001',
+      timestamp: '2026-12-10T18:30:00.000Z',
+    }
+
+    const problem = toApiProblem(problemPayload, deltaResponse)
+    expect(problem.errorCode).toBe('ERR_ACCOUNT_LOCKED')
+    expect(problem.requestId).toBe('req_lock_001')
+    expect(problem.retryAfterSeconds).toBe(900)
   })
 })
