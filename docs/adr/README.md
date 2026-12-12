@@ -36,6 +36,7 @@ An ADR never changes a requirement. If a decision would require an SRS change, s
 | [0012](./0012-double-entry-ledger-and-gl-accounts.md)   | Double-entry ledger enforcement and internal GL accounts | Accepted |
 | [0013](./0013-separation-of-duties-admin-auditor.md)    | Separation of duties for `ADMIN_AUDITOR`                 | Accepted |
 | [0014](./0014-mfa-re-enrolment-after-recovery.md)       | MFA re-enrolment after recovery                          | Proposed |
+| [0015](./0015-account-freeze-blocks-owner-login.md)     | Account freeze blocks the owner's login                  | Proposed |
 
 ## Statuses
 

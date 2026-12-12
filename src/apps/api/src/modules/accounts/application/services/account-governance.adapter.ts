@@ -85,6 +85,8 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
         input.expectedVersion,
       )
 
+      // A freeze also blocks the owner's login, in the same commit (SR-4.4, UC-01 1a, ADR 0015).
+      await this.sessionRevocationPort.freezeUserInTx(tx, account.userId, input.occurredAt)
       const revokedJtis = await this.sessionRevocationPort.revokeSessionsInTx(tx, account.userId)
 
       await this.outboxWriter.append(tx, [
@@ -111,6 +113,7 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
             accountStatus: account.status,
             ownerUserId: account.userId,
             notes: input.notes ?? null,
+            ownerAuthStatus: 'FROZEN',
             revokedSessionCount: revokedJtis.length,
           },
         },
@@ -162,6 +165,14 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
         input.expectedVersion,
       )
 
+      // The owner signs in again only when none of their accounts is still frozen. The count runs
+      // after auth locks the user row, so it sees any concurrent freeze that committed (ADR 0015).
+      const ownerAuthStatus = await this.sessionRevocationPort.releaseUserFreezeInTx(
+        tx,
+        account.userId,
+        input.occurredAt,
+        async () => (await this.accountRepository.countFrozenByUserId(tx, account.userId)) === 0,
+      )
       const revokedJtis = await this.sessionRevocationPort.revokeSessionsInTx(tx, account.userId)
 
       await this.outboxWriter.append(tx, [
@@ -190,6 +201,7 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
             complianceReference: input.complianceReference,
             approverNote: input.approverNote ?? null,
             dualLogged: true,
+            ownerAuthStatus,
             revokedSessionCount: revokedJtis.length,
           },
         },

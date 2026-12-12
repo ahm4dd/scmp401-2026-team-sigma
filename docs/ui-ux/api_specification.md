@@ -103,13 +103,13 @@
 
 ### 2.5 Admin Governance & Reporting (5 Routes)
 
-| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                              | Success        | SRS / UC Trace                |
-| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :------------------------------------------------------------ | :------------- | :---------------------------- |
-| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013 |
-| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance                        | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10       |
-| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                   | `200`          | UR-9, SR-4.2, UC-09           |
-| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`                              | `200`          | UR-9, SR-4.2, DR-4, UC-09     |
-| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`                           | `200`          | UR-9, SR-2.4/4.3, UC-09       |
+| Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                                                        | Success        | SRS / UC Trace                          |
+| :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :-------------------------------------------------------------------------------------- | :------------- | :-------------------------------------- |
+| `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions, owner login `FROZEN`     | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013, ADR 0015 |
+| `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance, owner login `ACTIVE` if no other frozen account | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10, ADR 0015       |
+| `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                                             | `200`          | UR-9, SR-4.2, UC-09                     |
+| `GET`  | `/api/v1/admin/reports/security-audit`    | `getSecurityAuditReport`    | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `cursor`, `format`                                                        | `200`          | UR-9, SR-4.2, DR-4, UC-09               |
+| `GET`  | `/api/v1/admin/reports/risk-exposure`     | `getRiskExposureReport`     | `BANK_STAFF`, `ADMIN_AUDITOR` | `tier`, `negativeNrpOnly`, `format`                                                     | `200`          | UR-9, SR-2.4/4.3, UC-09                 |
 
 > **Traceability & RBAC note:** `UC-10` refers to **UC-10: Freeze / Unfreeze Account** as modeled in SRS Figure 7.1 (`docs/secure_banking_usecase_diagram.png`), reconciled in SRS §7, and traced under `UR-9` in SRS §8 RTM alongside `UC-09`. Retention of `ADMIN_AUDITOR` on freeze and unlock with compensating controls is governed by accepted [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md).
 
