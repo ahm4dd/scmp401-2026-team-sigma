@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Account Governance — Freeze, Unfreeze &amp; Early Unlock — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-6">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <span class="px-3 font-label text-label-sm text-on-surface-muted"
+              >Operations &amp; Compliance</span
+            >
+            <nav aria-label="Operations and compliance navigation" class="flex flex-col gap-1">
+              <a
+                href="./13-admin-risk-exposure-console.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                  >shield_person</span
+                >
+                <span>Risk &amp; Finance</span>
+              </a>
+              <a
+                href="./14-admin-account-freeze-unfreeze-unlock.html"
+                aria-current="page"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+              >
+                <span
+                  class="material-symbols-outlined text-title-md text-primary"
+                  aria-hidden="true"
+                  >tune</span
+                >
+                <span>Account Controls</span>
+              </a>
+              <a
+                href="./15-admin-audit-log.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                  >history</span
+                >
+                <span>Audit Trail</span>
+              </a>
+            </nav>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-outline flex flex-col gap-2 px-1">
+          <span class="font-label text-label-lg text-on-surface">Marcus Holloway</span>
+          <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+            >staff@sigma.local</span
+          >
+          <span
+            class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-mono text-mono-sm"
+            >BANK_STAFF</span
+          >
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit mt-1"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between gap-4 shrink-0"
+        >
+          <div class="flex items-center gap-3">
+            <h1 class="font-title text-title-md text-on-surface">
+              Account Governance: Lookup, Freeze, Unfreeze &amp; Early Unlock
+            </h1>
+            <span
+              class="px-2.5 py-0.5 rounded-full bg-primary-tint border border-success-border text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+            >
+              ADR 0013 · Strong ETag / If-Match
+            </span>
+          </div>
+          <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+            >/admin/accounts</span
+          >
+        </header>
+
+        <main
+          class="flex-1 px-8 py-6 max-w-screen-xl w-full mx-auto grid grid-cols-12 gap-5 content-start"
+        >
+          <!-- 1. Direct UUID Account Lookup Bar (GET /api/v1/accounts/:accountId — zero fictional list endpoint) -->
+          <section
+            aria-label="Direct UUID Account Lookup"
+            class="col-span-12 bg-surface-card border border-outline rounded-lg p-5 whisper-shadow flex flex-col gap-3"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span
+                  class="material-symbols-outlined text-title-md text-primary"
+                  aria-hidden="true"
+                  >search</span
+                >
+                <h2 class="font-title text-title-md text-on-surface">Direct Account Lookup</h2>
+                <code
+                  class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                >
+                  GET /api/v1/accounts/:accountId
+                </code>
+              </div>
+              <span
+                class="px-2.5 py-0.5 rounded-full bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+              >
+                ETag: &quot;v2&quot;
+              </span>
+            </div>
+
+            <div class="grid grid-cols-12 gap-3 items-center">
+              <div class="col-span-12 lg:col-span-6 flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="Account UUID lookup"
+                  value="550e8400-e29b-41d4-a716-446655440000"
+                  class="flex-1 h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+                <button
+                  type="button"
+                  class="h-10 px-4 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover shrink-0"
+                >
+                  Fetch Account
+                </button>
+              </div>
+              <div
+                class="col-span-12 lg:col-span-6 px-3.5 py-2 rounded-md bg-surface-recessed border border-outline flex flex-wrap items-center justify-between gap-2 text-body-sm"
+              >
+                <span class="font-mono font-mono-tabular text-on-surface"
+                  ><strong>SIGMA-000001</strong> · Alice Carter (CURRENT)</span
+                >
+                <div class="flex items-center gap-2">
+                  <span class="font-mono font-mono-tabular text-on-surface">$1,250.00</span>
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                    >ACTIVE</span
+                  >
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Freeze Account Panel (BANK_STAFF & ADMIN_AUDITOR per ADR 0013) -->
+          <section
+            aria-label="Freeze Account Confirmation"
+            class="col-span-12 lg:col-span-6 bg-surface-card border border-outline rounded-lg p-6 whisper-shadow flex flex-col gap-4"
+          >
+            <header class="flex items-start justify-between gap-3">
+              <div class="flex flex-col gap-1.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="font-headline text-headline-md text-on-surface">
+                    Freeze Account · SIGMA-000001
+                  </h2>
+                  <span
+                    class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                  >
+                    If-Match: &quot;v2&quot;
+                  </span>
+                </div>
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted">
+                  POST /api/v1/accounts/:accountId/freeze · BANK_STAFF &amp; ADMIN_AUDITOR
+                </span>
+              </div>
+            </header>
+
+            <!-- Inline 412 ERR_PRECONDITION_FAILED Optimistic-Lock Conflict Banner -->
+            <div
+              role="alert"
+              class="flex items-start justify-between gap-3 p-3 rounded-md bg-error-bg border border-error-border text-error"
+            >
+              <div class="flex items-start gap-2.5 min-w-0">
+                <span
+                  class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
+                  aria-hidden="true"
+                  >error</span
+                >
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-body-sm font-medium"
+                    >Resource version changed concurrently — reload to fetch latest ETag.</span
+                  >
+                  <span class="font-mono font-mono-tabular text-mono-sm text-error/85"
+                    >412 ERR_PRECONDITION_FAILED · req_7c41d110</span
+                  >
+                </div>
+              </div>
+              <button
+                type="button"
+                class="px-2.5 py-1 rounded-sm bg-surface-card border border-error-border font-mono font-mono-tabular text-mono-sm text-error shrink-0"
+              >
+                Reload v3
+              </button>
+            </div>
+
+            <form class="flex flex-col gap-3.5" novalidate>
+              <label class="flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Reason Code (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >reasonCode</code
+                  >)</span
+                >
+                <select
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                >
+                  <option value="FRAUD_SUSPECTED">FRAUD_SUSPECTED</option>
+                  <option value="AML_COMPLIANCE_HOLD">AML_COMPLIANCE_HOLD</option>
+                  <option value="CUSTOMER_REQUEST">CUSTOMER_REQUEST</option>
+                </select>
+              </label>
+
+              <label class="flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Investigation Notes (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >notes</code
+                  >)</span
+                >
+                <textarea
+                  rows="2"
+                  class="w-full px-3 py-2 rounded-md bg-surface-card border border-outline text-body-sm text-on-surface"
+                >
+Multiple high-velocity transfer attempts flagged by risk desk (#ALT-9021).</textarea>
+              </label>
+
+              <label class="flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-label text-label-sm text-on-surface"
+                    >Step-Up TOTP (<code class="font-mono text-mono-sm text-on-surface-muted"
+                      >X-Step-Up-Token</code
+                    >)</span
+                  >
+                  <span class="font-mono font-mono-tabular text-mono-sm text-primary"
+                    >action: ACCOUNT_FREEZE</span
+                  >
+                </div>
+                <input
+                  type="text"
+                  maxlength="6"
+                  value="482910"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md tracking-widest text-on-surface"
+                />
+              </label>
+
+              <footer class="pt-2 border-t border-outline flex items-center justify-between gap-2">
+                <span class="text-label-sm text-on-surface-muted"
+                  >Revokes all owner sessions immediately.</span
+                >
+                <button
+                  type="submit"
+                  class="h-10 px-4 rounded-md bg-error text-on-primary font-label text-label-sm"
+                >
+                  Confirm Freeze
+                </button>
+              </footer>
+            </form>
+          </section>
+
+          <!-- 3. Unfreeze Account Panel (BANK_STAFF ONLY per ADR 0013 — NO Step-Up TOTP) -->
+          <section
+            aria-label="Unfreeze Account BANK_STAFF Only"
+            class="col-span-12 lg:col-span-6 bg-surface-card border border-outline rounded-lg p-6 whisper-shadow flex flex-col gap-4"
+          >
+            <header class="flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="font-headline text-headline-md text-on-surface">
+                  Unfreeze Account · SIGMA-000001
+                </h2>
+                <span
+                  class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                >
+                  If-Match: &quot;v3&quot;
+                </span>
+                <span
+                  class="px-2 py-0.5 rounded-full bg-primary-tint border border-success-border text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                >
+                  BANK_STAFF ONLY
+                </span>
+              </div>
+              <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted">
+                POST /api/v1/accounts/:accountId/unfreeze · Dual-logged clearance · No step-up TOTP
+              </span>
+            </header>
+
+            <!-- Explicit ADR 0013 ADMIN_AUDITOR Boundary Notice -->
+            <div
+              class="p-3 rounded-md bg-caution-bg border border-caution-border text-caution flex items-start gap-2.5 text-body-sm"
+            >
+              <span
+                class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
+                aria-hidden="true"
+                >policy</span
+              >
+              <span>
+                <strong>ADMIN_AUDITOR Boundary (ADR 0013):</strong> This Unfreeze panel is hidden
+                from <code class="font-mono text-mono-sm">Elena Vance (ADMIN_AUDITOR)</code> via
+                <code class="font-mono text-mono-sm">&lt;RoleGate allowed={[BANK_STAFF]}&gt;</code>;
+                direct API calls return
+                <code class="font-mono text-mono-sm">403 ERR_FORBIDDEN_ROLE</code>.
+              </span>
+            </div>
+
+            <form class="flex flex-col gap-3.5" novalidate>
+              <label class="flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Reason Code (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >reasonCode</code
+                  >)</span
+                >
+                <input
+                  type="text"
+                  value="COMPLIANCE_CLEARED"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Mandatory Compliance Reference (<code
+                    class="font-mono text-mono-sm text-on-surface-muted"
+                    >complianceReference</code
+                  >)</span
+                >
+                <input
+                  type="text"
+                  value="COMP-2026-99142"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+              </label>
+
+              <label class="flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Approver Note (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >approverNote</code
+                  >
+                  · optional)</span
+                >
+                <textarea
+                  rows="2"
+                  class="w-full px-3 py-2 rounded-md bg-surface-card border border-outline text-body-sm text-on-surface"
+                >
+Secondary reviewer confirmed customer identity and cleared fraud alert.</textarea>
+              </label>
+
+              <footer class="pt-2 border-t border-outline flex items-center justify-between gap-2">
+                <span class="text-label-sm text-on-surface-muted"
+                  >Transitions FROZEN &rarr; ACTIVE (dual-logged).</span
+                >
+                <button
+                  type="submit"
+                  class="h-10 px-4 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover"
+                >
+                  Confirm Unfreeze
+                </button>
+              </footer>
+            </form>
+          </section>
+
+          <!-- 4. Early User Unlock Panel (BANK_STAFF & ADMIN_AUDITOR per ADR 0013) -->
+          <section
+            aria-label="Early User Unlock Panel"
+            class="col-span-12 bg-surface-card border border-outline rounded-lg p-6 whisper-shadow flex flex-col gap-4"
+          >
+            <header class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-col gap-0.5">
+                <h2 class="font-title text-title-md text-on-surface">
+                  Early User Unlock (LOCKED &rarr; ACTIVE)
+                </h2>
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted">
+                  POST /api/v1/auth/recover/unlock · BANK_STAFF &amp; ADMIN_AUDITOR · Requires
+                  ACCOUNT_UNLOCK Step-Up MFA (SR-1.5)
+                </span>
+              </div>
+              <span
+                class="px-2.5 py-0.5 rounded-full bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-primary"
+              >
+                action: ACCOUNT_UNLOCK
+              </span>
+            </header>
+
+            <form class="grid grid-cols-12 gap-4 items-end" novalidate>
+              <label class="col-span-12 md:col-span-3 flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Target User UUID (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >userId</code
+                  >)</span
+                >
+                <input
+                  type="text"
+                  value="22222222-2222-4222-8222-222222222222"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+              </label>
+
+              <label class="col-span-12 md:col-span-3 flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Reason Code (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >reasonCode</code
+                  >)</span
+                >
+                <input
+                  type="text"
+                  value="CUSTOMER_KYC_VERIFIED_UNLOCK"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+              </label>
+
+              <label class="col-span-12 md:col-span-3 flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface"
+                  >Compliance Note (<code class="font-mono text-mono-sm text-on-surface-muted"
+                    >complianceNote</code
+                  >)</span
+                >
+                <input
+                  type="text"
+                  value="Verified ID via desk ticket #8841"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline text-body-sm text-on-surface"
+                />
+              </label>
+
+              <label class="col-span-12 md:col-span-2 flex flex-col gap-1">
+                <span class="font-label text-label-sm text-on-surface">Step-Up TOTP</span>
+                <input
+                  type="text"
+                  maxlength="6"
+                  value="719402"
+                  class="w-full h-10 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md tracking-widest text-on-surface"
+                />
+              </label>
+
+              <div class="col-span-12 md:col-span-1">
+                <button
+                  type="submit"
+                  class="w-full h-10 px-3 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover"
+                >
+                  Unlock
+                </button>
+              </div>
+            </form>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

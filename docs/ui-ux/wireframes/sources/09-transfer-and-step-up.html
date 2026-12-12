@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Transfer Workspace &amp; Step-Up MFA — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      .pill-shadow {
+        box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body overflow-x-hidden">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar (Desktop >= lg) -->
+      <aside
+        style="width: 232px"
+        class="hidden lg:flex bg-surface border-r border-outline shrink-0 flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-7">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <nav aria-label="Primary navigation" class="flex flex-col gap-1">
+            <a
+              href="./06-customer-dashboard.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+              <span>Overview</span>
+            </a>
+            <a
+              href="./08-accounts-and-open-account-modal.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >account_balance_wallet</span
+              >
+              <span>Accounts</span>
+            </a>
+            <a
+              href="./09-transfer-and-step-up.html"
+              aria-current="page"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md text-primary" aria-hidden="true"
+                >swap_horiz</span
+              >
+              <span>Transfers</span>
+            </a>
+            <a
+              href="./11-merchant-payment-gateway.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >payments</span
+              >
+              <span>Payments</span>
+            </a>
+            <a
+              href="./06-customer-dashboard.html#activity"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >receipt_long</span
+              >
+              <span>Activity</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="pt-4 border-t border-outline flex flex-col gap-2.5 px-1">
+          <div class="flex flex-col gap-1.5">
+            <span class="font-label text-label-lg text-on-surface">Alice Carter</span>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >alice@sigma.local</span
+            >
+            <span
+              class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+            >
+              CUSTOMER · KYC Verified
+            </span>
+          </div>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <!-- Responsive Top Bar -->
+        <header
+          class="min-h-16 px-4 lg:px-8 py-2.5 border-b border-outline bg-surface flex items-center justify-between gap-2 shrink-0"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              aria-label="Open navigation"
+              class="lg:hidden w-9 h-9 rounded-md border border-outline bg-surface-card inline-flex items-center justify-center text-on-surface shrink-0"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">menu</span>
+            </button>
+            <p class="font-title text-title-md text-on-surface truncate">
+              Transfers &amp; Payments
+            </p>
+          </div>
+          <div class="flex items-center gap-2 lg:gap-3 shrink-0">
+            <span
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted tabular-nums whitespace-nowrap"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >schedule</span
+              >
+              <span class="hidden sm:inline">Idle timeout · </span>14m
+            </span>
+          </div>
+        </header>
+
+        <!-- Workspace Content -->
+        <main
+          class="flex-1 px-4 lg:px-8 py-5 lg:py-7 max-w-screen-xl w-full mx-auto flex flex-col gap-6"
+        >
+          <!-- Segmented Switcher -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Transfer or payment mode"
+              class="inline-grid grid-cols-2 p-1 rounded-md bg-surface-recessed border border-outline w-full sm:w-auto"
+            >
+              <a
+                href="./09-transfer-and-step-up.html"
+                role="tab"
+                aria-selected="true"
+                class="px-4 py-1.5 rounded-sm bg-surface-card text-on-surface font-label text-label-sm pill-shadow text-center"
+              >
+                Account Transfer
+              </a>
+              <a
+                href="./11-merchant-payment-gateway.html"
+                role="tab"
+                aria-selected="false"
+                class="px-4 py-1.5 rounded-sm text-on-surface-muted font-label text-label-sm hover:text-on-surface text-center"
+              >
+                Merchant Payment
+              </a>
+            </div>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >POST /api/v1/transfers</span
+            >
+          </div>
+
+          <!-- 12-column Split: 7-col Form Card + 5-col Live Summary Card -->
+          <div class="grid grid-cols-12 gap-5 lg:gap-gutter-lg items-start">
+            <!-- Left Form Card -->
+            <section
+              aria-label="Transfer details"
+              class="col-span-12 lg:col-span-7 bg-surface-card border border-outline rounded-lg p-5 lg:p-7 whisper-shadow flex flex-col gap-gutter-md"
+            >
+              <h1 class="font-headline text-headline-md text-on-surface">New account transfer</h1>
+
+              <form id="transfer-form" class="flex flex-col gap-gutter-md" novalidate>
+                <!-- From Account -->
+                <label for="from-account-select" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface">From Account</span>
+                  <select
+                    id="from-account-select"
+                    class="w-full h-11 pl-3.5 pr-9 rounded-md bg-surface-card border border-outline text-body-sm sm:text-body-md text-on-surface tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  >
+                    <option value="550e8400-e29b-41d4-a716-446655440000">
+                      Current · SIGMA-000001 · $1,750.00 avail
+                    </option>
+                  </select>
+                </label>
+
+                <!-- To Account -->
+                <label for="to-account-input" class="flex flex-col gap-1.5 w-full">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-label text-label-lg text-on-surface"
+                      >Destination Account</span
+                    >
+                    <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                      >SIGMA-000002 (Bob Mercer)</span
+                    >
+                  </div>
+                  <input
+                    id="to-account-input"
+                    type="text"
+                    value="660e8400-e29b-41d4-a716-446655440001"
+                    placeholder="Destination account UUID"
+                    class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </label>
+
+                <!-- Amount (USD) -->
+                <label for="amount-input" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface">Amount (USD)</span>
+                  <div class="relative flex items-center">
+                    <span
+                      class="absolute left-3.5 font-mono font-mono-tabular text-headline-md text-on-surface-muted pointer-events-none"
+                      aria-hidden="true"
+                      >$</span
+                    >
+                    <input
+                      id="amount-input"
+                      type="text"
+                      inputmode="decimal"
+                      value="250.00"
+                      placeholder="0.00"
+                      aria-describedby="amount-helper"
+                      class="w-full h-12 pl-8 pr-4 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-headline-md text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                    />
+                  </div>
+                  <span id="amount-helper" class="text-body-sm text-on-surface-muted tabular-nums">
+                    Daily transfer cap $5,000.00 UTC · Overdraft limit $500.00 · Step-up MFA &gt;
+                    $2,500.00
+                  </span>
+                </label>
+
+                <!-- Contextual Step-Up Rule Notice -->
+                <div
+                  role="note"
+                  class="flex items-start gap-2.5 p-3 rounded-md bg-primary-tint border border-success-border text-on-primary-tint"
+                >
+                  <span
+                    class="material-symbols-outlined text-title-md shrink-0 mt-0.5"
+                    aria-hidden="true"
+                    >verified_user</span
+                  >
+                  <span class="text-body-sm text-on-primary-tint tabular-nums">
+                    Transfers above <strong>$2,500.00</strong> require single-use
+                    <strong>Step-Up MFA</strong> (<code
+                      class="font-mono font-mono-tabular text-mono-sm"
+                      >X-Step-Up-Token</code
+                    >, 5-min TTL, <code class="font-mono text-mono-sm">SR-3.4</code>).
+                  </span>
+                </div>
+
+                <!-- Reference Note -->
+                <label for="reference-input" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface"
+                    >Reference Note
+                    <span class="text-on-surface-muted font-normal"
+                      >(optional · max 140 chars)</span
+                    ></span
+                  >
+                  <input
+                    id="reference-input"
+                    type="text"
+                    value="Invoice settlement #42"
+                    placeholder="Add an internal memo"
+                    class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </label>
+
+                <!-- Submit Button (disabled while pending) -->
+                <div class="pt-1 flex flex-col gap-2">
+                  <a
+                    href="./12-transaction-receipt.html"
+                    class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center hover:bg-primary-hover"
+                  >
+                    Review &amp; Send Transfer
+                  </a>
+                  <span class="text-label-sm text-on-surface-muted text-center">
+                    Submit disables while pending to prevent duplicate submission; safe retry reuses
+                    the same
+                    <code class="font-mono font-mono-tabular text-mono-sm">X-Idempotency-Key</code>.
+                  </span>
+                </div>
+              </form>
+            </section>
+
+            <!-- Right Summary Card (Warm Oat #F2EEE8) -->
+            <aside
+              aria-label="Transfer summary"
+              class="col-span-12 lg:col-span-5 bg-surface-recessed border border-outline rounded-lg p-5 lg:p-7 flex flex-col gap-5"
+            >
+              <div class="flex items-center justify-between">
+                <h2 class="font-title text-title-md text-on-surface">Transfer Summary</h2>
+                <span class="font-label text-label-sm text-on-surface-muted">Live preview</span>
+              </div>
+
+              <dl class="divide-y divide-outline border-y border-outline">
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">From</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">
+                    SIGMA-000001
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">To</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">
+                    SIGMA-000002
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Amount</dt>
+                  <dd
+                    class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                  >
+                    $250.00 USD
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Fee</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">$0.00</dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Overdraft Impact</dt>
+                  <dd class="text-body-sm text-success font-medium tabular-nums text-right">
+                    None ($1,000.00 balance left)
+                  </dd>
+                </div>
+              </dl>
+
+              <div class="flex items-start gap-2 text-on-surface-muted">
+                <span
+                  class="material-symbols-outlined text-body-lg text-primary shrink-0 mt-0.5"
+                  aria-hidden="true"
+                  >lock</span
+                >
+                <span class="text-body-sm text-on-surface-muted">
+                  Protected by UUID v4
+                  <code class="font-mono font-mono-tabular text-mono-sm text-on-surface"
+                    >X-Idempotency-Key</code
+                  >
+                  (24h window ·
+                  <code class="font-mono text-mono-sm">409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH</code>
+                  on payload drift).
+                </span>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Companion Modal State Previews (Step-Up MFA & Insufficient Funds) -->
+          <section
+            aria-label="Companion transfer modal states"
+            class="flex flex-col gap-3 pt-2 border-t border-outline"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-title text-title-md text-on-surface">
+                Companion Confirmation &amp; Error Dialog States
+              </h2>
+              <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                >@base-ui/react Dialog · Focus trap + Escape</span
+              >
+            </div>
+
+            <div class="grid grid-cols-12 gap-5 lg:gap-gutter-lg items-stretch">
+              <!-- Companion Modal 1: Step-Up MFA Confirmation (> $2,500.00) -->
+              <article
+                class="col-span-12 lg:col-span-6 bg-surface-card border border-outline rounded-lg p-5 lg:p-6 whisper-shadow flex flex-col justify-between gap-4"
+              >
+                <div class="flex flex-col gap-4">
+                  <header class="flex items-start justify-between gap-3">
+                    <div class="flex flex-col gap-1">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm w-fit"
+                      >
+                        State A · Step-Up MFA (&gt; $2,500.00)
+                      </span>
+                      <h3 class="font-headline text-headline-md text-on-surface tabular-nums">
+                        Confirm $3,250.00 transfer
+                      </h3>
+                      <p class="text-body-sm text-on-surface-muted">
+                        Enter your 6-digit authenticator code to obtain
+                        <code class="font-mono text-mono-sm">X-Step-Up-Token</code>.
+                      </p>
+                    </div>
+                  </header>
+
+                  <div
+                    class="p-3.5 rounded-md bg-surface-recessed border border-outline flex flex-col gap-2"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="font-mono font-mono-tabular text-mono-sm text-on-surface"
+                        >SIGMA-000001 &rarr; SIGMA-000002</span
+                      >
+                      <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                        >Expires in <strong class="text-on-surface">04:58</strong></span
+                      >
+                    </div>
+                    <div class="flex items-center justify-between pt-1.5 border-t border-outline">
+                      <span class="text-body-sm text-on-surface-muted"
+                        >Bound payload (action: TRANSFER)</span
+                      >
+                      <span
+                        class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                        >$3,250.00 USD</span
+                      >
+                    </div>
+                  </div>
+
+                  <div
+                    class="grid grid-cols-6 gap-2"
+                    role="group"
+                    aria-label="Step-up 6-digit authenticator code"
+                  >
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-outline flex items-center justify-center font-mono font-mono-tabular text-mono-otp"
+                    >
+                      5
+                    </div>
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-outline flex items-center justify-center font-mono font-mono-tabular text-mono-otp"
+                    >
+                      0
+                    </div>
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-outline flex items-center justify-center font-mono font-mono-tabular text-mono-otp"
+                    >
+                      3
+                    </div>
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-primary ring-2 ring-primary/20 flex items-center justify-center font-mono font-mono-tabular text-mono-otp text-on-surface-muted"
+                    >
+                      ·
+                    </div>
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-outline flex items-center justify-center font-mono font-mono-tabular text-mono-otp text-on-surface-muted"
+                    >
+                      ·
+                    </div>
+                    <div
+                      class="h-11 rounded-md bg-surface-card border border-outline flex items-center justify-center font-mono font-mono-tabular text-mono-otp text-on-surface-muted"
+                    >
+                      ·
+                    </div>
+                  </div>
+                </div>
+
+                <footer class="pt-2 border-t border-outline flex items-center justify-end gap-2">
+                  <span
+                    class="h-9 px-3.5 rounded-md inline-flex items-center font-label text-label-sm text-on-surface-muted"
+                    >Cancel</span
+                  >
+                  <span
+                    class="h-9 px-4 rounded-md bg-primary text-on-primary font-label text-label-sm inline-flex items-center"
+                    >Confirm &amp; Send</span
+                  >
+                </footer>
+              </article>
+
+              <!-- Companion Modal 2: Insufficient Funds Error (422 ERR_INSUFFICIENT_FUNDS) -->
+              <article
+                class="col-span-12 lg:col-span-6 bg-surface-card border border-error-border rounded-lg p-5 lg:p-6 whisper-shadow flex flex-col justify-between gap-4"
+              >
+                <div class="flex flex-col gap-4">
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm w-fit"
+                  >
+                    State B · Atomic Rejection Dialog
+                  </span>
+                  <div class="flex items-start gap-3">
+                    <div
+                      class="w-10 h-10 rounded-full bg-error-bg border border-error-border flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <span class="material-symbols-outlined text-headline-md text-error"
+                        >error</span
+                      >
+                    </div>
+                    <div class="flex flex-col gap-1.5 min-w-0">
+                      <h3 class="font-headline text-headline-md text-on-surface">
+                        Insufficient funds
+                      </h3>
+                      <p class="text-body-sm text-on-surface-muted text-pretty tabular-nums">
+                        This $2,100.00 transfer exceeds your available balance ($1,250.00) plus your
+                        $500.00 overdraft limit ($1,750.00 total available on SIGMA-000001). Zero
+                        ledger changes were committed.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    class="px-3.5 py-2.5 rounded-md bg-error-bg border border-error-border flex items-center justify-between"
+                  >
+                    <span class="font-mono font-mono-tabular text-mono-sm text-error"
+                      >422 ERR_INSUFFICIENT_FUNDS · req_9a21f802</span
+                    >
+                  </div>
+                </div>
+
+                <footer class="pt-2 border-t border-outline flex justify-end">
+                  <span
+                    class="w-full h-10 px-4 rounded-md bg-primary text-on-primary font-label text-label-sm inline-flex items-center justify-center"
+                  >
+                    Edit Transfer Amount
+                  </span>
+                </footer>
+              </article>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

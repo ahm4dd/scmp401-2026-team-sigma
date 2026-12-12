@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Customer Dashboard — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+            transitionDuration: {
+              tactile: '150ms',
+              reveal: '200ms',
+            },
+            transitionTimingFunction: {
+              tactile: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              reveal: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body overflow-x-hidden">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar (Desktop >= lg) -->
+      <aside
+        style="width: 232px"
+        class="hidden lg:flex bg-surface border-r border-outline shrink-0 flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-7">
+          <!-- Brand Mark -->
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span
+              data-design-text-token="title-md"
+              class="font-title text-title-md text-on-surface tracking-tight"
+              >SIGMA Bank</span
+            >
+          </div>
+
+          <!-- Customer Navigation (Zero admin/staff links per Rule 04 & IA §5.2) -->
+          <nav aria-label="Primary navigation" class="flex flex-col gap-1">
+            <a
+              href="./06-customer-dashboard.html"
+              aria-current="page"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md text-primary" aria-hidden="true"
+                >home</span
+              >
+              <span>Overview</span>
+            </a>
+            <a
+              href="./08-accounts-and-open-account-modal.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >account_balance_wallet</span
+              >
+              <span>Accounts</span>
+            </a>
+            <a
+              href="./09-transfer-and-step-up.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >swap_horiz</span
+              >
+              <span>Transfers</span>
+            </a>
+            <a
+              href="./11-merchant-payment-gateway.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >payments</span
+              >
+              <span>Payments</span>
+            </a>
+            <a
+              href="#activity"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >receipt_long</span
+              >
+              <span>Activity</span>
+            </a>
+          </nav>
+        </div>
+
+        <!-- Bottom Quiet Account Card -->
+        <div class="pt-4 border-t border-outline flex flex-col gap-2.5 px-1">
+          <div class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface"
+              >Alice Carter</span
+            >
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >alice@sigma.local</span
+            >
+            <span
+              data-design-text-token="label-sm"
+              class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+            >
+              CUSTOMER · KYC Verified
+            </span>
+          </div>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <!-- Minimal 64px Top Bar (Responsive Desktop + 390px Mobile) -->
+        <header
+          class="min-h-16 px-4 lg:px-8 py-2.5 border-b border-outline bg-surface flex items-center justify-between gap-2 shrink-0"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              aria-label="Open navigation"
+              class="lg:hidden w-9 h-9 rounded-md border border-outline bg-surface-card inline-flex items-center justify-center text-on-surface shrink-0"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">menu</span>
+            </button>
+            <div class="flex items-center gap-2 min-w-0">
+              <div
+                class="lg:hidden w-6 h-6 rounded-sm bg-primary flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                  <path
+                    d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                    stroke="#FFFFFF"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  ></path>
+                </svg>
+              </div>
+              <p
+                data-design-text-token="title-md"
+                class="font-title text-title-md text-on-surface truncate"
+              >
+                <span class="sm:hidden">Overview</span>
+                <span class="hidden sm:inline">Good morning, Alice</span>
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 lg:gap-3 shrink-0">
+            <span
+              data-design-text-token="label-sm"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted tabular-nums whitespace-nowrap"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >schedule</span
+              >
+              <span class="hidden sm:inline">Idle timeout · </span>14m
+            </span>
+            <a
+              href="./08-accounts-and-open-account-modal.html"
+              data-component-id="button-primary"
+              data-component-type="button"
+              data-component-variant="primary"
+              class="inline-flex items-center justify-center gap-1 h-9 px-3 lg:px-4 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover whitespace-nowrap"
+            >
+              <span>+ Open Account</span>
+            </a>
+          </div>
+        </header>
+
+        <!-- Main Dashboard Content (12-col grid, 24px gutters) -->
+        <main
+          class="flex-1 px-4 lg:px-8 py-5 lg:py-7 max-w-screen-xl w-full mx-auto grid grid-cols-12 gap-5 lg:gap-gutter-lg content-start"
+        >
+          <!-- 1. Conditional Recovery Cooldown Notice -->
+          <div class="col-span-12">
+            <div
+              role="status"
+              class="w-full px-4 py-2.5 rounded-lg lg:rounded-full bg-caution-bg border border-caution-border text-caution flex items-start lg:items-center gap-2.5"
+            >
+              <span
+                class="material-symbols-outlined text-body-lg shrink-0 mt-0.5 lg:mt-0"
+                aria-hidden="true"
+                >gpp_maybe</span
+              >
+              <p data-design-text-token="body-sm" class="text-body-sm text-caution tabular-nums">
+                Recovery cooldown active · Outbound transfers &amp; payments limited to
+                <span class="font-mono font-mono-tabular font-medium">$200.00/day</span> until
+                <span class="font-mono font-mono-tabular font-medium">Dec 13, 04:00 UTC</span>
+                (<code class="font-mono font-mono-tabular text-mono-sm">SR-1.4</code>).
+              </p>
+            </div>
+          </div>
+
+          <!-- 2. Portfolio Header & Account Cards -->
+          <section aria-label="Portfolio overview" class="col-span-12 flex flex-col gap-5">
+            <!-- Editorial Total Balance Hero -->
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div class="flex flex-col gap-1.5">
+                <span
+                  data-design-text-token="label-lg"
+                  class="font-label text-label-lg text-on-surface-muted"
+                >
+                  Alice Carter · Total Balance (Seeded Current)
+                </span>
+                <div class="flex flex-wrap items-center gap-2.5 lg:gap-3.5">
+                  <h1
+                    data-design-text-token="display-balance"
+                    class="font-display text-display-balance text-on-surface font-mono-tabular"
+                  >
+                    $1,250.00
+                  </h1>
+                  <span
+                    data-design-text-token="label-sm"
+                    class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-tint border border-success-border text-on-primary-tint font-label text-label-sm tabular-nums"
+                  >
+                    <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                      >verified</span
+                    >
+                    Low Risk (T=88) · $500.00 Overdraft Available
+                  </span>
+                </div>
+              </div>
+
+              <div
+                class="px-3 py-1.5 rounded-md bg-surface-recessed border border-outline flex items-center gap-2"
+              >
+                <span
+                  class="material-symbols-outlined text-body-md text-on-surface-muted"
+                  aria-hidden="true"
+                  >info</span
+                >
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                  >GET /api/v1/accounts/me · ETag: &quot;v2&quot;</span
+                >
+              </div>
+            </div>
+
+            <!-- 2 Side-by-Side Account Cards (Desktop 6+6 cols, Mobile stacked 12 cols) -->
+            <div class="grid grid-cols-12 gap-5 lg:gap-gutter-lg items-stretch">
+              <!-- Card 1: Seeded Low-Risk Alice Current Account -->
+              <article
+                data-component-id="card-elevated"
+                data-component-type="card"
+                data-component-variant="elevated"
+                class="col-span-12 lg:col-span-6 bg-surface-card border border-outline rounded-lg p-5 lg:p-7 whisper-shadow flex flex-col justify-between gap-5"
+              >
+                <div class="flex flex-col gap-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex flex-col gap-0.5">
+                      <span class="font-label text-label-sm text-primary"
+                        >Alice Carter · alice@sigma.local</span
+                      >
+                      <h2
+                        data-design-text-token="title-md"
+                        class="font-title text-title-md text-on-surface"
+                      >
+                        Current Account
+                      </h2>
+                      <span
+                        data-design-text-token="mono-md"
+                        class="font-mono font-mono-tabular text-mono-md text-on-surface-muted"
+                        >SIGMA-000001</span
+                      >
+                    </div>
+                    <span
+                      data-design-text-token="label-sm"
+                      class="px-2.5 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                    >
+                      ACTIVE
+                    </span>
+                  </div>
+
+                  <div class="flex flex-col gap-1">
+                    <span
+                      data-design-text-token="balance-card"
+                      class="font-balance text-balance-card text-on-surface font-mono-tabular"
+                      >$1,250.00</span
+                    >
+                    <span
+                      data-design-text-token="body-sm"
+                      class="text-body-sm text-on-surface-muted tabular-nums"
+                    >
+                      Overdraft limit: $500.00 · Available:
+                      <strong class="text-on-surface font-medium">$1,750.00</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Deposit
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Withdraw
+                  </button>
+                  <a
+                    href="./09-transfer-and-step-up.html"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Transfer
+                  </a>
+                </div>
+              </article>
+
+              <!-- Card 2: High-Risk Persona Comparison Variant — Bob Mercer Savings Account -->
+              <article
+                data-component-id="card-elevated"
+                data-component-type="card"
+                data-component-variant="elevated"
+                class="col-span-12 lg:col-span-6 bg-surface-card border border-caution-border rounded-lg p-5 lg:p-7 whisper-shadow flex flex-col justify-between gap-5"
+              >
+                <div class="flex flex-col gap-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex flex-col gap-0.5">
+                      <span
+                        class="inline-flex items-center gap-1 w-fit px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm mb-1"
+                      >
+                        High-Risk Variant — Bob Mercer (T=42 HIGH)
+                      </span>
+                      <h2
+                        data-design-text-token="title-md"
+                        class="font-title text-title-md text-on-surface"
+                      >
+                        Savings Account
+                      </h2>
+                      <span
+                        data-design-text-token="mono-md"
+                        class="font-mono font-mono-tabular text-mono-md text-on-surface-muted"
+                        >SIGMA-000002 · bob@sigma.local</span
+                      >
+                    </div>
+                    <span
+                      data-design-text-token="label-sm"
+                      class="px-2.5 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm shrink-0"
+                    >
+                      ACTIVE
+                    </span>
+                  </div>
+
+                  <div class="flex flex-col gap-1">
+                    <span
+                      data-design-text-token="balance-card"
+                      class="font-balance text-balance-card text-on-surface font-mono-tabular"
+                      >$500.00</span
+                    >
+                    <span
+                      data-design-text-token="body-sm"
+                      class="text-body-sm text-on-surface-muted tabular-nums"
+                    >
+                      2.50% APY · Floor: $100.00 · Available:
+                      <strong class="text-on-surface font-medium">$400.00</strong> · No overdraft
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Deposit
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Withdraw
+                  </button>
+                  <a
+                    href="./09-transfer-and-step-up.html"
+                    class="px-3.5 py-1.5 rounded-full bg-surface-recessed hover:bg-primary-tint hover:text-primary font-label text-label-sm text-on-surface"
+                  >
+                    Transfer
+                  </a>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- 3. Recent Transactions Feed (12-col white card) -->
+          <section
+            id="activity"
+            aria-label="Recent Activity"
+            class="col-span-12 bg-surface-card border border-outline rounded-lg p-5 lg:p-6 whisper-shadow flex flex-col gap-5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-col gap-0.5">
+                <h2
+                  data-design-text-token="headline-md"
+                  class="font-headline text-headline-md text-on-surface"
+                >
+                  Recent Activity
+                </h2>
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                  >GET /api/v1/transactions/history · Cursor-paginated UTC ledger</span
+                >
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div
+                  role="group"
+                  aria-label="Filter by transaction type"
+                  class="flex flex-wrap items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    class="px-3 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    Deposits
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    Withdrawals
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    Transfers
+                  </button>
+                  <button
+                    type="button"
+                    class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                  >
+                    Payments
+                  </button>
+                </div>
+
+                <select
+                  aria-label="Filter by account"
+                  class="h-8 pl-3 pr-8 rounded-md bg-surface-card border border-outline font-label text-label-sm text-on-surface"
+                >
+                  <option value="all">All accounts</option>
+                  <option value="SIGMA-000001">Current · SIGMA-000001</option>
+                  <option value="SIGMA-000002">Savings · SIGMA-000002</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Mobile Stacked Activity Cards (< sm, zero horizontal clipping at 390px) -->
+            <div
+              class="sm:hidden flex flex-col divide-y divide-surface-recessed border-t border-surface-recessed"
+            >
+              <div class="py-3 flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-body-md text-on-surface font-medium"
+                    >Internal Transfer · Bob Mercer</span
+                  >
+                  <span
+                    class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                    >-$250.00</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
+                >
+                  <span class="font-mono font-mono-tabular text-mono-sm"
+                    >SIGMA-000001 &rarr; SIGMA-000002</span
+                  >
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                    >COMPLETED</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between text-mono-sm font-mono font-mono-tabular text-on-surface-muted"
+                >
+                  <span>Dec 12, 14:55 UTC</span>
+                  <span>Bal: $1,000.00</span>
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-body-md text-on-surface font-medium">Sigma Fiber Telecom</span>
+                  <span
+                    class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                    >-$101.50</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
+                >
+                  <span class="font-mono font-mono-tabular text-mono-sm"
+                    >TELECOM-FIBER-01 (+$1.50 fee)</span
+                  >
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm"
+                    >PENDING_SETTLEMENT</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between text-mono-sm font-mono font-mono-tabular text-on-surface-muted"
+                >
+                  <span>Dec 12, 11:20 UTC</span>
+                  <span>Hold active</span>
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-body-md text-on-surface font-medium"
+                    >Metro Electric Utility</span
+                  >
+                  <span
+                    class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                    >-$250.00</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
+                >
+                  <span class="font-mono font-mono-tabular text-mono-sm"
+                    >UTIL-POWER-01 · Cooldown cap</span
+                  >
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm"
+                    >FAILED</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between text-mono-sm font-mono font-mono-tabular text-on-surface-muted"
+                >
+                  <span>Dec 11, 09:41 UTC</span>
+                  <span>Zero debit</span>
+                </div>
+              </div>
+
+              <div class="py-3 flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-body-md text-on-surface font-medium"
+                    >Opening Balance Deposit</span
+                  >
+                  <span class="font-mono font-mono-tabular text-mono-md text-success font-semibold"
+                    >+$1,250.00</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between gap-2 text-body-sm text-on-surface-muted"
+                >
+                  <span class="font-mono font-mono-tabular text-mono-sm"
+                    >SIGMA-000001 · CASH_CLEARING</span
+                  >
+                  <span
+                    class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                    >COMPLETED</span
+                  >
+                </div>
+                <div
+                  class="flex items-center justify-between text-mono-sm font-mono font-mono-tabular text-on-surface-muted"
+                >
+                  <span>Dec 01, 00:00 UTC</span>
+                  <span>Bal: $1,250.00</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Desktop Table (>= sm) -->
+            <div class="hidden sm:block overflow-x-auto -mx-2 px-2">
+              <table class="w-full min-w-[640px] text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-surface-recessed text-on-surface-muted">
+                    <th scope="col" class="pb-2.5 pr-4 font-label text-label-sm font-medium">
+                      Date (UTC)
+                    </th>
+                    <th scope="col" class="pb-2.5 px-4 font-label text-label-sm font-medium">
+                      Transaction &amp; Counterparty
+                    </th>
+                    <th scope="col" class="pb-2.5 px-4 font-label text-label-sm font-medium">
+                      Status
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-4 font-label text-label-sm font-medium text-right"
+                    >
+                      Amount
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 pl-4 font-label text-label-sm font-medium text-right"
+                    >
+                      Balance After
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-surface-recessed">
+                  <tr>
+                    <td
+                      class="py-3.5 pr-4 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      Dec 12, 14:55
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Internal Transfer · To Bob Mercer</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >SIGMA-000001 → SIGMA-000002</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                        >COMPLETED</span
+                      >
+                    </td>
+                    <td
+                      class="py-3.5 px-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface whitespace-nowrap"
+                    >
+                      -$250.00
+                    </td>
+                    <td
+                      class="py-3.5 pl-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface whitespace-nowrap"
+                    >
+                      $1,000.00
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3.5 pr-4 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      Dec 12, 11:20
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Merchant Payment · Sigma Fiber Telecom</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >TELECOM-FIBER-01 · $100.00 + $1.50 fee</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-caution-bg border border-caution-border text-caution font-label text-label-sm"
+                        >PENDING_SETTLEMENT</span
+                      >
+                    </td>
+                    <td
+                      class="py-3.5 px-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface whitespace-nowrap"
+                    >
+                      -$101.50
+                    </td>
+                    <td
+                      class="py-3.5 pl-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface-muted whitespace-nowrap"
+                    >
+                      —
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3.5 pr-4 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      Dec 11, 09:41
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Merchant Payment · Metro Electric Utility</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >UTIL-POWER-01 · $0.00 fee · Cooldown cap exceeded</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-error-bg border border-error-border text-error font-label text-label-sm"
+                        >FAILED</span
+                      >
+                    </td>
+                    <td
+                      class="py-3.5 px-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface whitespace-nowrap"
+                    >
+                      -$250.00
+                    </td>
+                    <td
+                      class="py-3.5 pl-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface-muted whitespace-nowrap"
+                    >
+                      —
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3.5 pr-4 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      Dec 01, 00:00
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <div class="flex flex-col">
+                        <span class="text-body-md text-on-surface font-medium"
+                          >Opening Balance Deposit · CASH_CLEARING</span
+                        >
+                        <span class="text-body-sm text-on-surface-muted font-mono-tabular"
+                          >Current · SIGMA-000001 · OPENING_BALANCE</span
+                        >
+                      </div>
+                    </td>
+                    <td class="py-3.5 px-4">
+                      <span
+                        class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                        >COMPLETED</span
+                      >
+                    </td>
+                    <td
+                      class="py-3.5 px-4 text-right font-mono font-mono-tabular text-mono-md text-success whitespace-nowrap"
+                    >
+                      +$1,250.00
+                    </td>
+                    <td
+                      class="py-3.5 pl-4 text-right font-mono font-mono-tabular text-mono-md text-on-surface whitespace-nowrap"
+                    >
+                      $1,250.00
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Explicit Loading / Empty State Wireframe Note -->
+            <footer
+              class="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2 text-body-sm text-on-surface-muted"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <span
+                  class="material-symbols-outlined text-body-md text-primary mt-0.5 shrink-0"
+                  aria-hidden="true"
+                  >layers</span
+                >
+                <span
+                  >Non-happy states: skeleton shimmer rows while loading · Empty ledger CTA
+                  (&ldquo;Make your first deposit&rdquo;) when 0 rows match filter.</span
+                >
+              </div>
+              <span class="font-mono font-mono-tabular text-mono-sm shrink-0">hasMore: false</span>
+            </footer>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Immutable Security Audit Log — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-6">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <span class="px-3 font-label text-label-sm text-on-surface-muted"
+              >Operations &amp; Compliance</span
+            >
+            <nav aria-label="Operations and compliance navigation" class="flex flex-col gap-1">
+              <a
+                href="./13-admin-risk-exposure-console.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                  >shield_person</span
+                >
+                <span>Risk &amp; Finance</span>
+              </a>
+              <a
+                href="./14-admin-account-freeze-unfreeze-unlock.html"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+              >
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">tune</span>
+                <span>Account Controls</span>
+              </a>
+              <a
+                href="./15-admin-audit-log.html"
+                aria-current="page"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+              >
+                <span
+                  class="material-symbols-outlined text-title-md text-primary"
+                  aria-hidden="true"
+                  >history</span
+                >
+                <span>Audit Trail</span>
+              </a>
+            </nav>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-outline flex flex-col gap-2 px-1">
+          <span class="font-label text-label-lg text-on-surface">Elena Vance</span>
+          <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+            >auditor@sigma.local</span
+          >
+          <span
+            class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-surface-recessed border border-outline text-on-surface font-mono font-mono-tabular text-mono-sm"
+          >
+            ADMIN_AUDITOR
+          </span>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit mt-1"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <!-- Top Bar -->
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between gap-4 shrink-0"
+        >
+          <div class="flex items-center gap-3">
+            <h1 class="font-title text-title-md text-on-surface">
+              Security &amp; Compliance Audit Log
+            </h1>
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-tint border border-success-border text-on-primary-tint font-label text-label-sm"
+            >
+              <span class="material-symbols-outlined text-body-sm" aria-hidden="true">lock</span>
+              Append-Only · SHA-256 Hash-Chained
+            </span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >X-Content-SHA256 verified</span
+            >
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-surface-card border border-outline font-label text-label-sm text-on-surface hover:bg-surface-recessed"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >download</span
+              >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-on-primary font-label text-label-sm hover:bg-primary-hover"
+            >
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                >picture_as_pdf</span
+              >
+              Export PDF
+            </button>
+          </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 px-8 py-6 max-w-screen-xl w-full mx-auto flex flex-col gap-5">
+          <!-- Summary Bar matching GET /api/v1/admin/reports/security-audit -->
+          <div class="grid grid-cols-12 gap-4">
+            <div
+              class="col-span-6 lg:col-span-3 bg-surface-card border border-outline rounded-lg px-4 py-3 whisper-shadow"
+            >
+              <span class="text-label-sm text-on-surface-muted block">Total Events (Range)</span>
+              <span class="font-headline text-headline-md font-mono-tabular text-on-surface"
+                >148</span
+              >
+            </div>
+            <div
+              class="col-span-6 lg:col-span-3 bg-surface-card border border-outline rounded-lg px-4 py-3 whisper-shadow"
+            >
+              <span class="text-label-sm text-on-surface-muted block">Lockouts (SR-1.2)</span>
+              <span class="font-headline text-headline-md font-mono-tabular text-caution">3</span>
+            </div>
+            <div
+              class="col-span-6 lg:col-span-3 bg-surface-card border border-outline rounded-lg px-4 py-3 whisper-shadow"
+            >
+              <span class="text-label-sm text-on-surface-muted block">Recovery Resets</span>
+              <span class="font-headline text-headline-md font-mono-tabular text-on-surface"
+                >2</span
+              >
+            </div>
+            <div
+              class="col-span-6 lg:col-span-3 bg-surface-card border border-outline rounded-lg px-4 py-3 whisper-shadow"
+            >
+              <span class="text-label-sm text-on-surface-muted block"
+                >AML Flagged (&ge; $10,000)</span
+              >
+              <span class="font-headline text-headline-md font-mono-tabular text-error">1</span>
+            </div>
+          </div>
+
+          <section
+            aria-label="Audit trail records"
+            class="bg-surface-card border border-outline rounded-lg p-6 whisper-shadow flex flex-col gap-5"
+          >
+            <!-- Filter Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="text"
+                  value="2026-12-01 – 2026-12-12 UTC"
+                  aria-label="Timestamp date range"
+                  class="h-9 w-56 px-3 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                />
+                <select
+                  aria-label="Filter by canonical audit action"
+                  class="h-9 pl-3 pr-7 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                >
+                  <option value="ALL">All actions (dot-separated)</option>
+                  <option value="transfer.completed">transfer.completed</option>
+                  <option value="payment.settled">payment.settled</option>
+                  <option value="payment.failed">payment.failed</option>
+                  <option value="auth.account_locked">auth.account_locked</option>
+                  <option value="auth.password_reset_completed">
+                    auth.password_reset_completed
+                  </option>
+                  <option value="account.frozen">account.frozen</option>
+                  <option value="account.unfrozen">account.unfrozen</option>
+                  <option value="aml.flagged">aml.flagged</option>
+                </select>
+                <label
+                  class="inline-flex items-center gap-2 h-9 px-3 rounded-md bg-caution-bg border border-caution-border text-caution font-label text-label-sm cursor-pointer"
+                >
+                  <input type="checkbox" class="rounded border-caution-border text-caution" />
+                  <span>AML Only (&ge; $10,000)</span>
+                </label>
+              </div>
+
+              <!-- Outcome Pills -->
+              <div role="group" aria-label="Filter by outcome" class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="px-3 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                >
+                  Success
+                </button>
+                <button
+                  type="button"
+                  class="px-3 py-1 rounded-full bg-surface-recessed text-on-surface-muted font-label text-label-sm"
+                >
+                  Failure
+                </button>
+              </div>
+            </div>
+
+            <!-- Monospace-Aligned Hash-Chained Table (fits 1440px cleanly with zero right-edge clip) -->
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-surface-recessed text-on-surface-muted">
+                    <th
+                      scope="col"
+                      class="pb-2.5 pr-2 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      UTC Time
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      Action
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      Actor &amp; Role
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      Resource / Amount
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      Outcome
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 px-1.5 font-label text-label-sm font-medium whitespace-nowrap"
+                    >
+                      SHA-256 Chain
+                    </th>
+                    <th
+                      scope="col"
+                      class="pb-2.5 pl-1.5 font-label text-label-sm font-medium text-right whitespace-nowrap"
+                    >
+                      Request ID
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-surface-recessed">
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 14:55:18
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                        >transfer.completed</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>alice@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      SIGMA-000001 · $250.00
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-success font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >check_circle</span
+                        >SUCCESS</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >4c19..&rarr;9f82..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_9a21f802
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 14:12:04
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-caution-bg border border-caution-border font-mono font-mono-tabular text-mono-sm text-caution"
+                        >aml.flagged</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>alice@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      SIGMA-000001 · $12,500
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-success font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >check_circle</span
+                        >SUCCESS</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >7b03..&rarr;4c19..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_4d82e109
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 13:45:10
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                        >account.unfrozen</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>staff@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">BANK_STAFF</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      SIGMA-000001 · COMP-99142
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-success font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >check_circle</span
+                        >SUCCESS</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >2a11..&rarr;7b03..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_5f20b311
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 13:18:02
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-error-bg border border-error-border font-mono font-mono-tabular text-mono-sm text-error"
+                        >account.frozen</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>auditor@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">ADMIN_AUDITOR</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      SIGMA-000001 · FRAUD
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-success font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >check_circle</span
+                        >SUCCESS</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >8e44..&rarr;2a11..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_7c41d110
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 11:04:51
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-error-bg border border-error-border font-mono font-mono-tabular text-mono-sm text-error"
+                        >payment.failed</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>bob@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      SIGMA-000002 · $101.50
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-error font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >cancel</span
+                        >FAILURE</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >c310..&rarr;8e44..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_6e11a809
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-12 10:22:09
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-caution-bg border border-caution-border font-mono font-mono-tabular text-mono-sm text-caution"
+                        >auth.account_locked</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>bob@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">CUSTOMER</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      22222222-.. · 3 strikes
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-error font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >cancel</span
+                        >FAILURE</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >e9a5..&rarr;c310..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_3b19c04e
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+
+                  <tr class="bg-surface/60">
+                    <td
+                      class="py-3 pr-2 font-mono font-mono-tabular text-mono-sm text-on-surface-muted whitespace-nowrap"
+                    >
+                      12-01 00:00:00
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface"
+                        >system.seeded</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 text-body-sm whitespace-nowrap">
+                      <div class="flex flex-col">
+                        <span>auditor@sigma.local</span
+                        ><span class="text-label-sm text-on-surface-muted">ADMIN_AUDITOR</span>
+                      </div>
+                    </td>
+                    <td
+                      class="py-3 px-1.5 font-mono font-mono-tabular text-mono-sm whitespace-nowrap"
+                    >
+                      Genesis (ADR 0005)
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="inline-flex items-center gap-1 text-body-sm text-success font-medium"
+                        ><span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                          >check_circle</span
+                        >SUCCESS</span
+                      >
+                    </td>
+                    <td class="py-3 px-1.5 whitespace-nowrap">
+                      <span
+                        class="px-1.5 py-0.5 rounded-sm bg-primary-tint text-on-primary-tint font-mono font-mono-tabular text-mono-sm"
+                        >0000..&rarr;e9a5..</span
+                      >
+                    </td>
+                    <td class="py-3 pl-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 font-mono font-mono-tabular text-mono-sm text-on-surface-muted hover:text-on-surface"
+                      >
+                        req_seed_0001
+                        <span class="material-symbols-outlined text-body-sm" aria-hidden="true"
+                          >content_copy</span
+                        >
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Cursor Pagination Bar (Zero offset pagination per api_contract.md §5) -->
+            <footer
+              class="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-3"
+            >
+              <div
+                class="flex items-center gap-2 text-body-sm text-on-surface-muted font-mono-tabular"
+              >
+                <span>Cursor pagination · pageSize=20 ·</span>
+                <code
+                  class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline text-mono-sm text-on-surface"
+                  >nextCursor: eyJpZCI6ImRkZGRkZGRkIn0</code
+                >
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="px-3 py-1.5 rounded-sm border border-outline bg-surface-card hover:bg-surface-recessed text-on-surface font-label text-label-sm"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  class="px-3.5 py-1.5 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-sm"
+                >
+                  Next Page &rarr;
+                </button>
+              </div>
+            </footer>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

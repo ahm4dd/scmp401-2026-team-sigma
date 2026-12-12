@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Merchant Payment &amp; Gateway States — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      .pill-shadow {
+        box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-7">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <nav aria-label="Primary navigation" class="flex flex-col gap-1">
+            <a
+              href="./06-customer-dashboard.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+              <span>Overview</span>
+            </a>
+            <a
+              href="./08-accounts-and-open-account-modal.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >account_balance_wallet</span
+              >
+              <span>Accounts</span>
+            </a>
+            <a
+              href="./09-transfer-and-step-up.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >swap_horiz</span
+              >
+              <span>Transfers</span>
+            </a>
+            <a
+              href="./11-merchant-payment-gateway.html"
+              aria-current="page"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md text-primary" aria-hidden="true"
+                >payments</span
+              >
+              <span>Payments</span>
+            </a>
+            <a
+              href="./06-customer-dashboard.html#activity"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >receipt_long</span
+              >
+              <span>Activity</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="pt-4 border-t border-outline flex flex-col gap-2.5 px-1">
+          <div class="flex flex-col gap-1.5">
+            <span class="font-label text-label-lg text-on-surface">Alice Carter</span>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >alice@sigma.local</span
+            >
+            <span
+              class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+            >
+              CUSTOMER · KYC Verified
+            </span>
+          </div>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between shrink-0"
+        >
+          <p class="font-title text-title-md text-on-surface">Bill &amp; Merchant Payments</p>
+          <span
+            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted tabular-nums"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">schedule</span>
+            Idle timeout · 14m
+          </span>
+        </header>
+
+        <main class="flex-1 px-8 py-7 max-w-screen-xl w-full mx-auto flex flex-col gap-6">
+          <!-- Segmented Switcher (Merchant Payment Active) -->
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div
+              role="tablist"
+              aria-label="Transfer or payment mode"
+              class="inline-grid grid-cols-2 p-1 rounded-md bg-surface-recessed border border-outline"
+            >
+              <a
+                href="./09-transfer-and-step-up.html"
+                role="tab"
+                aria-selected="false"
+                class="px-4 py-1.5 rounded-sm text-on-surface-muted font-label text-label-sm hover:text-on-surface"
+              >
+                Account Transfer
+              </a>
+              <a
+                href="./11-merchant-payment-gateway.html"
+                role="tab"
+                aria-selected="true"
+                class="px-4 py-1.5 rounded-sm bg-surface-card text-on-surface font-label text-label-sm pill-shadow"
+              >
+                Merchant Payment
+              </a>
+            </div>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >POST /api/v1/payments · z.strictObject</span
+            >
+          </div>
+
+          <!-- 12-column Split: 7-col Strict Payment Form + 5-col P + Fee Summary -->
+          <div class="grid grid-cols-12 gap-gutter-lg items-start">
+            <!-- Left Form Card (Strictly { fromAccountId, merchantId, invoiceReference, amount }) -->
+            <section
+              aria-label="Merchant payment form"
+              class="col-span-12 lg:col-span-7 bg-surface-card border border-outline rounded-lg p-7 whisper-shadow flex flex-col gap-gutter-md"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <h1 class="font-headline text-headline-md text-on-surface">
+                  Pay registered biller or merchant
+                </h1>
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                  >GET /api/v1/merchants</span
+                >
+              </div>
+
+              <form id="payment-form" class="flex flex-col gap-gutter-md" novalidate>
+                <!-- 1. fromAccountId -->
+                <label for="from-account-select" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface"
+                    >From Account (<code class="font-mono text-mono-sm text-on-surface-muted"
+                      >fromAccountId</code
+                    >)</span
+                  >
+                  <select
+                    id="from-account-select"
+                    name="fromAccountId"
+                    class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline text-body-md text-on-surface tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  >
+                    <option value="550e8400-e29b-41d4-a716-446655440000">
+                      Current Account · SIGMA-000001 · $1,750.00 available
+                    </option>
+                  </select>
+                </label>
+
+                <!-- 2. merchantId (Exact seeded merchants from seed.sql) -->
+                <label for="merchant-select" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface"
+                    >Registered Merchant (<code class="font-mono text-mono-sm text-on-surface-muted"
+                      >merchantId</code
+                    >)</span
+                  >
+                  <select
+                    id="merchant-select"
+                    name="merchantId"
+                    class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline text-body-md text-on-surface tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  >
+                    <option value="990e8400-e29b-41d4-a716-446655440005" selected>
+                      Sigma Fiber Telecom (TELECOM-FIBER-01 · $1.50 fee)
+                    </option>
+                    <option value="990e8400-e29b-41d4-a716-446655440004">
+                      Metro Electric Utility (UTIL-POWER-01 · $0.00 fee)
+                    </option>
+                    <option value="990e8400-e29b-41d4-a716-446655440006">
+                      City Water Works (UTIL-WATER-01 · $0.00 fee)
+                    </option>
+                  </select>
+                  <span class="text-body-sm text-on-surface-muted">
+                    Seeded active registry only · Unregistered or inactive merchant returns
+                    <code class="font-mono text-mono-sm text-error">422 ERR_INVALID_MERCHANT</code>.
+                  </span>
+                </label>
+
+                <!-- 3. invoiceReference -->
+                <label for="invoice-input" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface"
+                    >Invoice Reference (<code class="font-mono text-mono-sm text-on-surface-muted"
+                      >invoiceReference</code
+                    >)</span
+                  >
+                  <input
+                    id="invoice-input"
+                    name="invoiceReference"
+                    type="text"
+                    value="INV-2026-12-88412"
+                    placeholder="INV-2026-12-XXXXX"
+                    class="w-full h-11 px-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </label>
+
+                <!-- 4. amount -->
+                <label for="payment-amount-input" class="flex flex-col gap-1.5 w-full">
+                  <span class="font-label text-label-lg text-on-surface"
+                    >Principal Amount P (USD ·
+                    <code class="font-mono text-mono-sm text-on-surface-muted">amount</code>)</span
+                  >
+                  <div class="relative flex items-center">
+                    <span
+                      class="absolute left-3.5 font-mono font-mono-tabular text-headline-md text-on-surface-muted pointer-events-none"
+                      aria-hidden="true"
+                      >$</span
+                    >
+                    <input
+                      id="payment-amount-input"
+                      name="amount"
+                      type="text"
+                      inputmode="decimal"
+                      value="100.00"
+                      placeholder="0.00"
+                      class="w-full h-12 pl-8 pr-4 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-headline-md text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                    />
+                  </div>
+                  <span class="text-body-sm text-on-surface-muted tabular-nums">
+                    Strict request payload:
+                    <code class="font-mono text-mono-sm"
+                      >{ fromAccountId, merchantId, invoiceReference, amount }</code
+                    >
+                    · Unknown keys rejected with
+                    <code class="font-mono text-mono-sm">422 ERR_VALIDATION_FAILED</code>.
+                  </span>
+                </label>
+
+                <div class="pt-1">
+                  <a
+                    href="./12-transaction-receipt.html"
+                    class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center hover:bg-primary-hover"
+                  >
+                    Submit Merchant Payment ($101.50 Total Debit)
+                  </a>
+                </div>
+              </form>
+            </section>
+
+            <!-- Right Summary Card (Amount + Fee = Total Debit) -->
+            <aside
+              aria-label="Payment breakdown summary"
+              class="col-span-12 lg:col-span-5 bg-surface-recessed border border-outline rounded-lg p-7 flex flex-col gap-5"
+            >
+              <div class="flex items-center justify-between">
+                <h2 class="font-title text-title-md text-on-surface">Payment Summary (P + Fee)</h2>
+                <span class="font-label text-label-sm text-on-surface-muted">SR-3.5</span>
+              </div>
+
+              <dl class="divide-y divide-outline border-y border-outline">
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">From</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">
+                    SIGMA-000001
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Merchant</dt>
+                  <dd class="text-body-sm text-on-surface font-medium text-right">
+                    Sigma Fiber Telecom<br /><span
+                      class="font-mono text-mono-sm text-on-surface-muted"
+                      >TELECOM-FIBER-01</span
+                    >
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Principal (P)</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">$100.00</dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Merchant Fee</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">$1.50</dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface font-medium">Total Debit (P + Fee)</dt>
+                  <dd class="font-mono font-mono-tabular text-title-md text-primary font-semibold">
+                    $101.50 USD
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <dt class="text-body-sm text-on-surface-muted">Projected Balance After</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-success">$1,148.50</dd>
+                </div>
+              </dl>
+
+              <div class="flex items-start gap-2 text-on-surface-muted">
+                <span
+                  class="material-symbols-outlined text-body-lg text-primary shrink-0 mt-0.5"
+                  aria-hidden="true"
+                  >lock</span
+                >
+                <span class="text-body-sm text-on-surface-muted">
+                  Requires UUID v4
+                  <code class="font-mono text-mono-sm text-on-surface">X-Idempotency-Key</code>.
+                  Two-phase hold (<code class="font-mono text-mono-sm">PENDING_SETTLEMENT</code>)
+                  settles or releases atomically.
+                </span>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Separated Non-Payload Reference Panel: Gateway Settlement & Hold-Release Outcome States -->
+          <section
+            aria-label="Gateway settlement and compensating hold-release outcome reference"
+            class="bg-surface-card border border-outline rounded-lg p-6 whisper-shadow flex flex-col gap-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-col gap-0.5">
+                <h2 class="font-title text-title-md text-on-surface">
+                  Gateway Settlement &amp; Compensating Hold-Release Outcome Reference
+                </h2>
+                <p class="text-body-sm text-on-surface-muted">
+                  Non-payload UX reference states returned by the server when the external payment
+                  acquirer declines or times out (never sent as a client request field).
+                </p>
+              </div>
+              <span
+                class="px-2.5 py-1 rounded-full bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >
+                5s Timeout · 5-Failure Circuit Breaker
+              </span>
+            </div>
+
+            <div class="grid grid-cols-12 gap-gutter-lg">
+              <!-- Outcome 1: 422 ERR_PAYMENT_DECLINED -->
+              <div
+                role="alert"
+                class="col-span-12 lg:col-span-6 p-4 rounded-md bg-error-bg border border-error-border text-error flex items-start gap-3"
+              >
+                <span
+                  class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
+                  aria-hidden="true"
+                  >credit_card_off</span
+                >
+                <div class="flex flex-col gap-1.5 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-label text-label-lg text-error"
+                      >Payment Declined by Gateway</span
+                    >
+                    <span
+                      class="px-2 py-0.5 rounded-sm bg-surface-card border border-error-border font-mono font-mono-tabular text-mono-sm text-error"
+                    >
+                      422 ERR_PAYMENT_DECLINED
+                    </span>
+                  </div>
+                  <p class="text-body-sm text-error text-pretty">
+                    Payment was declined by the external payment gateway. The
+                    <code class="font-mono text-mono-sm">PENDING_SETTLEMENT</code> hold for $101.50
+                    was atomically released; your balance remains $1,250.00.
+                  </p>
+                  <span class="font-mono font-mono-tabular text-mono-sm text-error/85"
+                    >payment.failed audited · req_5c90d412</span
+                  >
+                </div>
+              </div>
+
+              <!-- Outcome 2: 504 ERR_PAYMENT_GATEWAY_TIMEOUT -->
+              <div
+                role="alert"
+                class="col-span-12 lg:col-span-6 p-4 rounded-md bg-caution-bg border border-caution-border text-caution flex items-start gap-3"
+              >
+                <span
+                  class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
+                  aria-hidden="true"
+                  >timer_off</span
+                >
+                <div class="flex flex-col gap-1.5 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-label text-label-lg text-caution"
+                      >Gateway Timeout — Hold Released</span
+                    >
+                    <span
+                      class="px-2 py-0.5 rounded-sm bg-surface-card border border-caution-border font-mono font-mono-tabular text-mono-sm text-caution"
+                    >
+                      504 ERR_PAYMENT_GATEWAY_TIMEOUT
+                    </span>
+                  </div>
+                  <p class="text-body-sm text-caution text-pretty">
+                    External payment gateway did not respond within 5 seconds (or circuit breaker
+                    open after 5 failures). The
+                    <code class="font-mono text-mono-sm">PENDING_SETTLEMENT</code> hold was
+                    atomically released with zero debit.
+                  </p>
+                  <span class="font-mono font-mono-tabular text-mono-sm text-caution/85"
+                    >Compensating release committed · req_6e11a809</span
+                  >
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

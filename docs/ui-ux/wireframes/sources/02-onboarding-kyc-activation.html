@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pre-Provisioned KYC &amp; Authenticator Onboarding — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+            transitionDuration: {
+              tactile: '150ms',
+              reveal: '200ms',
+            },
+            transitionTimingFunction: {
+              tactile: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              reveal: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <main
+      class="min-h-screen w-full max-w-screen-2xl mx-auto px-page-margin py-section grid grid-cols-12 gap-x-gutter-lg items-center"
+    >
+      <div class="col-span-12 flex flex-col items-center justify-center">
+        <!-- COMPONENT: card-elevated -->
+        <article
+          data-component-id="card-elevated"
+          data-component-type="card"
+          data-component-variant="elevated"
+          style="max-width: 540px"
+          class="w-full bg-surface-card border border-outline rounded-lg p-gutter-xl whisper-shadow flex flex-col gap-gutter-lg"
+        >
+          <!-- Brand Header + 2-Step Onboarding Guide -->
+          <header class="flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div
+                  class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+                  aria-hidden="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                      stroke="#FFFFFF"
+                      stroke-width="1.65"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    ></path>
+                  </svg>
+                </div>
+                <span
+                  data-design-text-token="title-md"
+                  class="font-title text-title-md text-on-surface tracking-tight"
+                  >SIGMA Bank</span
+                >
+              </div>
+              <a
+                href="./01-login-and-lockout.html"
+                class="font-label text-label-sm text-primary hover:underline transition-colors duration-tactile ease-tactile focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+              >
+                <span data-design-text-token="label-sm">Go to Sign In</span>
+              </a>
+            </div>
+
+            <!-- Horizontal 2-step indicator -->
+            <nav aria-label="Onboarding stages" class="flex items-center gap-2 pt-1">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="w-5 h-5 rounded-full bg-primary-tint text-on-primary-tint inline-flex items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <span class="material-symbols-outlined text-label-sm">check</span>
+                </span>
+                <span
+                  data-design-text-token="label-sm"
+                  class="font-label text-label-sm text-on-surface-muted"
+                  >1. Pre-Verified KYC Profile</span
+                >
+              </div>
+              <span class="flex-1 h-px bg-outline" aria-hidden="true"></span>
+              <div class="flex items-center gap-1.5" aria-current="step">
+                <span
+                  class="w-5 h-5 rounded-full bg-primary text-on-primary inline-flex items-center justify-center font-mono font-mono-tabular text-mono-sm"
+                  >2</span
+                >
+                <span
+                  data-design-text-token="label-sm"
+                  class="font-label text-label-sm text-on-surface"
+                  >2. TOTP Enrollment &amp; Backup Codes</span
+                >
+              </div>
+            </nav>
+          </header>
+
+          <!-- Pre-Provisioned KYC Summary Row -->
+          <section
+            aria-label="Pre-provisioned KYC profile"
+            class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-surface-recessed border border-outline"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span
+                class="material-symbols-outlined text-title-md text-primary shrink-0"
+                aria-hidden="true"
+                >person</span
+              >
+              <div class="flex flex-col min-w-0">
+                <span
+                  data-design-text-token="label-sm"
+                  class="font-label text-label-sm text-on-surface-muted"
+                  >Pre-Provisioned Identity · /onboarding</span
+                >
+                <span
+                  data-design-text-token="body-sm"
+                  class="text-body-sm text-on-surface truncate font-mono-tabular"
+                  >Alice Carter · alice@sigma.local</span
+                >
+              </div>
+            </div>
+            <span
+              class="px-2 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm shrink-0"
+              >KYC Verified</span
+            >
+          </section>
+
+          <!-- Step 2: Pre-Provisioned KYC & TOTP Enrollment -->
+          <section class="flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-1">
+              <h1
+                data-design-text-token="headline-lg"
+                class="font-headline text-headline-lg text-on-surface"
+              >
+                Pre-Provisioned KYC &amp; TOTP Enrollment
+              </h1>
+              <p
+                data-design-text-token="body-md"
+                class="text-body-md text-on-surface-muted text-pretty"
+              >
+                Pair your authenticator app with your pre-provisioned profile before signing in, and
+                store your 10 single-use backup codes safely.
+              </p>
+            </div>
+
+            <!-- Matte Square QR Code Card on Warm Oat #F2EEE8 -->
+            <div
+              data-component-id="card-action"
+              data-component-type="card"
+              data-component-variant="action"
+              class="bg-surface-recessed border border-outline rounded-md p-gutter-md flex flex-col sm:flex-row items-center gap-gutter-md"
+            >
+              <div
+                class="w-28 h-28 rounded-md bg-surface-card border border-outline p-2 flex items-center justify-center shrink-0"
+                aria-label="TOTP QR Code for SIGMA Bank"
+              >
+                <svg
+                  viewBox="0 0 21 21"
+                  class="w-full h-full"
+                  shape-rendering="crispEdges"
+                  role="img"
+                  aria-label="QR Code"
+                >
+                  <rect width="21" height="21" fill="#FFFFFF"></rect>
+                  <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2z" fill="#1C1917"></path>
+                  <path d="M14 0h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2z" fill="#1C1917"></path>
+                  <path d="M0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z" fill="#1C1917"></path>
+                  <path
+                    d="M8 1h1v1H8V1zm2 0h2v1h-2V1zm-1 2h1v2H9V3zm2 1h2v1h-2V4zM8 6h1v1H8V6zm2 0h1v1h-1V6zm2 0h1v1h-1V6z"
+                    fill="#1C1917"
+                  ></path>
+                  <path
+                    d="M1 8h1v1H1V8zm2 0h2v1H3V8zm3 0h1v2H6V8zm2 1h3v1H8V9zm4-1h2v2h-2V8zm3 0h2v1h-2V8zm3 1h2v1h-2V9z"
+                    fill="#1C1917"
+                  ></path>
+                  <path
+                    d="M0 10h2v1H0v-1zm3 1h2v1H3v-1zm4-1h1v2H7v-2zm2 1h2v1H9v-1zm3 0h1v2h-1v-2zm2-1h2v1h-2v-1zm4 1h2v1h-2v-1z"
+                    fill="#1C1917"
+                  ></path>
+                  <path
+                    d="M1 12h1v1H1v-1zm4 0h1v1H5v-1zm3 0h2v1H8v-1zm3 1h2v1h-2v-1zm4-1h2v2h-2v-2zm3 0h2v1h-2v-1z"
+                    fill="#1C1917"
+                  ></path>
+                  <path
+                    d="M8 14h1v2H8v-2zm2 1h2v1h-2v-1zm3-1h2v2h-2v-2zm3 0h1v1h-1v-1zm2 1h2v2h-2v-2z"
+                    fill="#1C1917"
+                  ></path>
+                  <path
+                    d="M9 17h1v2H9v-2zm2 0h1v1h-1v-1zm2 1h2v2h-2v-2zm3-1h1v3h-1v-3zm2 2h2v1h-2v-1z"
+                    fill="#1C1917"
+                  ></path>
+                  <path d="M8 19h1v2H8v-2zm2 1h2v1h-2v-1z" fill="#1C1917"></path>
+                </svg>
+              </div>
+
+              <div class="flex flex-col gap-2.5 flex-1 min-w-0 w-full">
+                <div class="flex flex-col gap-1">
+                  <span
+                    data-design-text-token="label-sm"
+                    class="font-label text-label-sm text-on-surface-muted"
+                    >Manual Base32 setup key (30s step · 6 digits)</span
+                  >
+                  <code
+                    id="setup-key"
+                    data-design-text-token="mono-sm"
+                    class="font-mono font-mono-tabular text-mono-sm text-on-surface bg-surface-card border border-outline rounded-sm px-2.5 py-1.5 select-all break-all"
+                  >
+                    SIGMADEVALICETOTPSECRET234567234
+                  </code>
+                </div>
+                <div>
+                  <button
+                    id="copy-key-btn"
+                    type="button"
+                    class="inline-flex items-center justify-center gap-1.5 min-h-[32px] px-3 py-1 rounded-sm bg-surface-card border border-outline text-on-surface font-label text-label-sm transition-colors duration-tactile ease-tactile hover:bg-primary-tint hover:text-primary"
+                  >
+                    <span class="material-symbols-outlined text-body-md" aria-hidden="true"
+                      >content_copy</span
+                    >
+                    <span data-design-text-token="label-sm">Copy Base32 key</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Inline security reassurance note -->
+            <div class="flex items-center gap-2 text-on-surface-muted">
+              <span
+                class="material-symbols-outlined text-body-lg text-primary shrink-0"
+                aria-hidden="true"
+                >verified_user</span
+              >
+              <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-muted">
+                BCrypt cost-12 credentials, AES-256-GCM MFA secrets &amp; RFC 6238 TOTP.
+              </span>
+            </div>
+
+            <!-- 10 Uppercase Alphanumeric Backup Codes (^[A-Z0-9]{10}$) -->
+            <div
+              class="flex flex-col gap-2 p-3.5 rounded-md bg-surface-recessed border border-outline"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span
+                  data-design-text-token="label-sm"
+                  class="font-label text-label-sm text-on-surface"
+                  >Single-Use Recovery Backup Codes (10 chars)</span
+                >
+                <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                  >^[A-Z0-9]{10}$</span
+                >
+              </div>
+              <div
+                class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 font-mono font-mono-tabular text-mono-sm text-on-surface"
+              >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026A</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026B</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026C</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026D</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026E</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026F</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026G</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026H</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026J</code
+                >
+                <code class="px-2 py-1 rounded-sm bg-surface-card border border-outline text-center"
+                  >ALICE2026K</code
+                >
+              </div>
+            </div>
+
+            <!-- Contract Clarification Callout -->
+            <div
+              class="flex items-start gap-2.5 p-3 rounded-md bg-primary-tint border border-success-border text-on-primary-tint"
+            >
+              <span
+                class="material-symbols-outlined text-title-md mt-0.5 shrink-0"
+                aria-hidden="true"
+                >info</span
+              >
+              <p
+                data-design-text-token="body-sm"
+                class="text-body-sm text-on-primary-tint text-pretty"
+              >
+                User identities &amp; KYC are pre-verified prior to sign-in; live bank accounts are
+                opened post-login via
+                <code class="font-mono font-mono-tabular text-mono-sm font-semibold"
+                  >POST /api/v1/accounts</code
+                >
+                (<span class="font-mono font-mono-tabular">UC-02</span>).
+              </p>
+            </div>
+
+            <!-- Primary CTA leading into /login -->
+            <a
+              href="./01-login-and-lockout.html"
+              data-component-id="button-primary"
+              data-component-type="button"
+              data-component-variant="primary"
+              class="w-full h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2 transition-transform transition-colors duration-tactile ease-tactile hover:bg-primary-hover hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card"
+            >
+              <span data-design-text-token="label-lg">Proceed to Sign In (/login)</span>
+            </a>
+          </section>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
