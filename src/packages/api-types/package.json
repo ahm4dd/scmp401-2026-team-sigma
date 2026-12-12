@@ -13,8 +13,8 @@
     "api:gen": "node scripts/generate.mjs",
     "lint": "oxlint src scripts",
     "lint:fix": "oxlint --fix src scripts",
-    "format": "oxfmt --write src scripts",
-    "format:check": "oxfmt --check src scripts",
+    "format": "oxfmt --write src scripts oxlint.config.ts",
+    "format:check": "oxfmt --check src scripts oxlint.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

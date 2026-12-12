@@ -1,5 +1,7 @@
 import 'reflect-metadata'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 
 import { parse as parseYaml } from 'yaml'
@@ -33,6 +35,23 @@ async function readBaselineDocument(outputPath: string): Promise<OpenAPIObject |
     }
     throw error
   }
+}
+
+async function resolvePackageBin(
+  requireFn: NodeJS.Require,
+  packageName: string,
+  binName = packageName,
+): Promise<string> {
+  const packageJsonPath = requireFn.resolve(`${packageName}/package.json`)
+  const raw = await readFile(packageJsonPath, 'utf8')
+  const manifest = JSON.parse(raw) as {
+    readonly bin?: string | Readonly<Record<string, string>>
+  }
+  const relativeBin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[binName]
+  if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
+    throw new Error(`Missing bin entry "${binName}" in ${packageJsonPath}`)
+  }
+  return resolve(dirname(packageJsonPath), relativeBin)
 }
 
 function parseOptions(argv: readonly string[]): ExportOptions {
@@ -90,6 +109,14 @@ async function exportOpenApi(): Promise<void> {
     const yaml = serializeOpenApiYaml(documentToWrite)
     await mkdir(dirname(options.outputPath), { recursive: true })
     await writeFile(options.outputPath, yaml, 'utf8')
+
+    // Align exported YAML with root oxfmt formatting so CI Standards and contract drift checks agree.
+    const requireFn = createRequire(import.meta.url)
+    const oxfmtBin = await resolvePackageBin(requireFn, 'oxfmt')
+    execFileSync(process.execPath, [oxfmtBin, '--write', options.outputPath], {
+      stdio: 'inherit',
+    })
+
     console.log(`[openapi:export] Wrote OpenAPI document to ${options.outputPath}`)
   } finally {
     await app.close()
