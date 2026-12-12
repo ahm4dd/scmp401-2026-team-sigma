@@ -37,6 +37,23 @@ async function readBaselineDocument(outputPath: string): Promise<OpenAPIObject |
   }
 }
 
+async function resolvePackageBin(
+  requireFn: NodeJS.Require,
+  packageName: string,
+  binName = packageName,
+): Promise<string> {
+  const packageJsonPath = requireFn.resolve(`${packageName}/package.json`)
+  const raw = await readFile(packageJsonPath, 'utf8')
+  const manifest = JSON.parse(raw) as {
+    readonly bin?: string | Readonly<Record<string, string>>
+  }
+  const relativeBin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[binName]
+  if (typeof relativeBin !== 'string' || relativeBin.length === 0) {
+    throw new Error(`Missing bin entry "${binName}" in ${packageJsonPath}`)
+  }
+  return resolve(dirname(packageJsonPath), relativeBin)
+}
+
 function parseOptions(argv: readonly string[]): ExportOptions {
   const outFlagIndex = argv.indexOf('--out')
   const isCustomOutput = outFlagIndex !== -1 && Boolean(argv[outFlagIndex + 1])
@@ -94,8 +111,8 @@ async function exportOpenApi(): Promise<void> {
     await writeFile(options.outputPath, yaml, 'utf8')
 
     // Align exported YAML with root oxfmt formatting so CI Standards and contract drift checks agree.
-    const require = createRequire(import.meta.url)
-    const oxfmtBin = resolve(dirname(require.resolve('oxfmt/package.json')), 'bin/oxfmt')
+    const requireFn = createRequire(import.meta.url)
+    const oxfmtBin = await resolvePackageBin(requireFn, 'oxfmt')
     execFileSync(process.execPath, [oxfmtBin, '--write', options.outputPath], {
       stdio: 'inherit',
     })
