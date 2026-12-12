@@ -8,8 +8,8 @@ import { IDEMPOTENCY_STORE_PORT_TOKEN } from '@/modules/accounts/application/por
 import { LEDGER_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/ledger.repository.port.js'
 import { AccountLedgerAdapter } from '@/modules/accounts/application/services/account-ledger.adapter.js'
 import { AccountsService } from '@/modules/accounts/application/services/accounts.service.js'
+import { AuthUserKycStatusAdapter } from '@/modules/accounts/infrastructure/adapters/auth-user-kyc-status.adapter.js'
 import { DrizzleAccountsUnitOfWork } from '@/modules/accounts/infrastructure/adapters/drizzle-accounts-unit-of-work.adapter.js'
-import { FailClosedAccountKycStatusAdapter } from '@/modules/accounts/infrastructure/adapters/fail-closed-account-kyc-status.adapter.js'
 import { DrizzleAccountRepository } from '@/modules/accounts/infrastructure/repositories/drizzle-account.repository.js'
 import { DrizzleIdempotencyStoreRepository } from '@/modules/accounts/infrastructure/repositories/drizzle-idempotency-store.repository.js'
 import { DrizzleLedgerRepository } from '@/modules/accounts/infrastructure/repositories/drizzle-ledger.repository.js'
@@ -35,7 +35,7 @@ import {
     { provide: ACCOUNT_REPOSITORY_PORT_TOKEN, useClass: DrizzleAccountRepository },
     { provide: LEDGER_REPOSITORY_PORT_TOKEN, useClass: DrizzleLedgerRepository },
     { provide: IDEMPOTENCY_STORE_PORT_TOKEN, useClass: DrizzleIdempotencyStoreRepository },
-    { provide: ACCOUNT_KYC_STATUS_PORT_TOKEN, useClass: FailClosedAccountKycStatusAdapter },
+    { provide: ACCOUNT_KYC_STATUS_PORT_TOKEN, useClass: AuthUserKycStatusAdapter },
     { provide: ACCOUNT_LEDGER_PORT_TOKEN, useClass: AccountLedgerAdapter },
     AccountsService,
   ],

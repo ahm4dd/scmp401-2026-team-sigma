@@ -508,6 +508,88 @@ describe('risk evaluation service (application layer)', () => {
       ).rejects.toThrowError(RangeError)
       expect(unitOfWork.run).not.toHaveBeenCalled()
     })
+
+    it('writes ALLOW evaluation and outbox directly onto caller tx without opening nested unitOfWork', async () => {
+      const callerTx = Object.freeze({ tag: 'caller-tx' }) as unknown as TransactionContext
+      const profile = makeProfile()
+      repository.findByUserId.mockResolvedValueOnce(profile)
+      repository.findByUserIdForUpdate.mockResolvedValueOnce(profile)
+
+      const decision = await service.evaluateAccountOpening(
+        {
+          userId: USER_ID,
+          accountId: ACCOUNT_ID,
+          accountType: 'CURRENT',
+          kycVerified: true,
+          requestId: REQUEST_ID,
+        },
+        callerTx,
+      )
+
+      expect(decision.riskTier).toBe(RiskTier.LOW)
+      expect(unitOfWork.run).not.toHaveBeenCalled()
+      expect(repository.findByUserIdForUpdate).toHaveBeenCalledWith(callerTx, USER_ID)
+      expect(repository.recordEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId: ACCOUNT_ID, riskProfileId: PROFILE_ID }),
+        callerTx,
+      )
+      expect(outbox.append).toHaveBeenCalledWith(callerTx, [
+        expect.objectContaining({
+          eventType: RISK_OUTBOX_EVENT_TYPE.ACCOUNT_OPENING_APPROVED,
+        }),
+      ])
+    })
+
+    it('commits deterministic DENY audit in separate unitOfWork without locking caller tx', async () => {
+      const callerTx = Object.freeze({ tag: 'caller-tx' }) as unknown as TransactionContext
+      const criticalProfile = makeProfile({ kycScore: 10, creditScore: 10, tenureScore: 5 })
+      repository.findByUserId.mockResolvedValueOnce(criticalProfile)
+      repository.findByUserIdForUpdate.mockResolvedValueOnce(criticalProfile)
+
+      await expect(
+        service.evaluateAccountOpening(
+          {
+            userId: USER_ID,
+            accountId: ACCOUNT_ID,
+            accountType: 'CURRENT',
+            kycVerified: true,
+            requestId: REQUEST_ID,
+          },
+          callerTx,
+        ),
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
+      )
+
+      expect(unitOfWork.run).toHaveBeenCalledTimes(1)
+      expect(repository.findByUserIdForUpdate).toHaveBeenCalledWith(TX, USER_ID)
+      expect(repository.findByUserIdForUpdate).not.toHaveBeenCalledWith(callerTx, USER_ID)
+    })
+
+    it('throws directly without nested unitOfWork if profile downgrades between pre-check and callerTx lock', async () => {
+      const callerTx = Object.freeze({ tag: 'caller-tx' }) as unknown as TransactionContext
+      repository.findByUserId.mockResolvedValueOnce(makeProfile())
+      repository.findByUserIdForUpdate.mockResolvedValueOnce(
+        makeProfile({ kycScore: 10, creditScore: 10, tenureScore: 5 }),
+      )
+
+      await expect(
+        service.evaluateAccountOpening(
+          {
+            userId: USER_ID,
+            accountId: ACCOUNT_ID,
+            accountType: 'CURRENT',
+            kycVerified: true,
+            requestId: REQUEST_ID,
+          },
+          callerTx,
+        ),
+      ).rejects.toThrowError(
+        expect.objectContaining({ code: ErrorCode.ERR_KYC_MANUAL_REVIEW_REQUIRED }),
+      )
+
+      expect(unitOfWork.run).not.toHaveBeenCalled()
+    })
   })
 
   describe('evaluateBillingCycle', () => {

@@ -391,46 +391,49 @@ export class AccountsService {
 
     const now = this.clock.now()
     const accountId = this.idGenerator.nextId()
-
-    const decision = await this.riskEvaluationPort.evaluateAccountOpening({
-      userId: targetUserId,
-      accountId,
-      accountType: command.accountType,
-      kycVerified: kycStatus.kycVerified,
-      requestId: command.requestId,
-      openingDeposit,
-      actorId: command.actorId,
-      actorRole: command.actorRole,
-      evaluatedAt: now,
-    })
-
     const openingTransactionId =
       openingDeposit === undefined ? undefined : this.idGenerator.nextId()
     const openingDepositEventId =
       openingDeposit === undefined ? undefined : this.idGenerator.nextId()
+    const accountCreatedEventId = this.idGenerator.nextId()
 
-    const account = AccountAggregate.open({
-      id: accountId,
-      accountNumber: formatAccountNumber(accountId),
-      userId: targetUserId,
-      accountType: command.accountType,
-      overdraftLimit: decision.overdraftLimit,
-      openingDeposit,
-      openingTransactionId,
-      accountCreatedEventId: this.idGenerator.nextId(),
-      openingDepositEventId,
-      occurredAt: now,
-    })
+    const { account, decision } = await this.unitOfWork.run(async (tx) => {
+      const evaluated = await this.riskEvaluationPort.evaluateAccountOpening(
+        {
+          userId: targetUserId,
+          accountId,
+          accountType: command.accountType,
+          kycVerified: kycStatus.kycVerified,
+          requestId: command.requestId,
+          openingDeposit,
+          actorId: command.actorId,
+          actorRole: command.actorRole,
+          evaluatedAt: now,
+        },
+        tx,
+      )
 
-    await this.unitOfWork.run(async (tx) => {
-      await this.accountRepository.create(tx, account)
+      const opened = AccountAggregate.open({
+        id: accountId,
+        accountNumber: formatAccountNumber(accountId),
+        userId: targetUserId,
+        accountType: command.accountType,
+        overdraftLimit: evaluated.overdraftLimit,
+        openingDeposit,
+        openingTransactionId,
+        accountCreatedEventId,
+        openingDepositEventId,
+        occurredAt: now,
+      })
+
+      await this.accountRepository.create(tx, opened)
 
       if (openingDeposit !== undefined && openingTransactionId !== undefined) {
         const roundedOpening = openingDeposit.roundToStorage()
         await this.ledgerRepository.postTransactionWithJournal(tx, {
           transactionId: openingTransactionId,
           sourceAccountId: null,
-          destinationAccountId: account.id,
+          destinationAccountId: opened.id,
           merchantId: null,
           transactionType: 'DEPOSIT',
           status: 'COMPLETED',
@@ -450,7 +453,7 @@ export class AccountsService {
             },
             {
               kind: 'CUSTOMER',
-              accountId: account.id,
+              accountId: opened.id,
               side: 'CREDIT',
               amount: roundedOpening,
               balanceAfter: roundedOpening,
@@ -458,11 +461,11 @@ export class AccountsService {
           ],
         })
 
-        await this.accountRepository.setOpeningBalance(tx, account)
+        await this.accountRepository.setOpeningBalance(tx, opened)
         await this.accountRepository.upsertDailyBalance(tx, {
-          accountId: account.id,
+          accountId: opened.id,
           balanceDateUtc: getUtcDayBounds(now).utcDateString,
-          balanceAfter: account.balance,
+          balanceAfter: opened.balance,
           recordedAt: now,
         })
       }
@@ -470,7 +473,7 @@ export class AccountsService {
       await this.outboxWriter.append(
         tx,
         toAccountsOutboxMessages(
-          account.getDomainEvents(),
+          opened.getDomainEvents(),
           {
             actorId: command.actorId,
             role: command.actorRole,
@@ -479,7 +482,9 @@ export class AccountsService {
           () => this.idGenerator.nextId(),
         ),
       )
-      account.clearDomainEvents()
+      opened.clearDomainEvents()
+
+      return { account: opened, decision: evaluated }
     })
 
     return toAccountSummaryView(account, Money.zero(), decision.riskTier, decision.overdraftLimit)

@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { ACCOUNT_LEDGER_PORT_TOKEN } from '@/modules/accounts/application/ports/account-ledger.port.js'
+import { RECOVERY_COOLDOWN_PORT_TOKEN } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
+import { STEP_UP_MFA_PORT_TOKEN } from '@/modules/auth/application/ports/step-up-mfa.port.js'
 import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
-import { RECOVERY_COOLDOWN_PORT_TOKEN } from '@/modules/transfers/application/ports/recovery-cooldown.port.js'
-import { STEP_UP_MFA_PORT_TOKEN } from '@/modules/transfers/application/ports/step-up-mfa.port.js'
 import {
   toTransferFailureAuditMessage,
   toTransferForbiddenAuditMessage,
@@ -21,9 +21,9 @@ import type {
   AccountLedgerPort,
   TransferIdempotencyContext,
 } from '@/modules/accounts/application/ports/account-ledger.port.js'
+import type { RecoveryCooldownPort } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
+import type { StepUpMfaPort } from '@/modules/auth/application/ports/step-up-mfa.port.js'
 import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
-import type { RecoveryCooldownPort } from '@/modules/transfers/application/ports/recovery-cooldown.port.js'
-import type { StepUpMfaPort } from '@/modules/transfers/application/ports/step-up-mfa.port.js'
 import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
 import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
@@ -129,10 +129,11 @@ export class TransfersService {
     }
 
     // Query auth cooldown and risk suspension outside the row-locked DB transaction (ADR 0007).
-    const [inRecoveryCooldown, riskCurrentOverdraftLimit] = await Promise.all([
-      this.recoveryCooldownPort.isInRecoveryCooldown(command.actorId, preCheckNow),
+    const [cooldownStatus, riskCurrentOverdraftLimit] = await Promise.all([
+      this.recoveryCooldownPort.getCooldownStatus(command.actorId),
       this.accountLedgerPort.getEffectiveOverdraftLimit(command.actorId),
     ])
+    const inRecoveryCooldown = cooldownStatus.active
 
     const requiresStepUp = TransferAggregate.requiresStepUpMfa(amount)
     let stepUpVerified = false
@@ -177,19 +178,30 @@ export class TransfersService {
         throw error
       }
 
-      // Intentional SR-3.4 gate: step-up MFA is required strictly above $2,500.00.
-      stepUpVerified = await this.stepUpMfaPort.verifyStepUpToken({
-        userId: command.actorId,
-        token: (command.stepUpToken ?? '').trim(),
-        action: 'TRANSFER',
-        fromAccountId: command.fromAccountId,
-        toAccountId: command.toAccountId,
-        amount: amount.toDb(),
-      })
-      if (!stepUpVerified) {
-        const err = new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
-        await this.#auditTransferFailureSafely(command, amount, err)
-        throw err
+      // Trade-off (ADR 0007): pre-flight checks above avoid burning the single-use step-up MFA
+      // token on deterministic domain errors; however, a rare post-verify `409 ERR_CONCURRENT_TX_CONFLICT`
+      // lock timeout intentionally requires a fresh step-up token because Redis I/O is prohibited
+      // inside the row-locked DB transaction.
+      const trimmedToken = command.stepUpToken?.trim()
+      try {
+        await this.stepUpMfaPort.verifyAndConsume({
+          userId: command.actorId,
+          role: command.actorRole,
+          payload: {
+            action: 'TRANSFER',
+            fromAccountId: command.fromAccountId,
+            toAccountId: command.toAccountId,
+            amount: amount.toDb(),
+          },
+          token: trimmedToken === undefined || trimmedToken.length === 0 ? undefined : trimmedToken,
+          requestId: command.requestId,
+        })
+        stepUpVerified = true
+      } catch (error) {
+        if (error instanceof DomainError && error.code === ErrorCode.ERR_STEP_UP_MFA_REQUIRED) {
+          await this.#auditTransferFailureSafely(command, amount, error)
+        }
+        throw error
       }
     }
 

@@ -150,6 +150,13 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
         openingDeposit: '250.00',
       })
       expect(withDeposit.balance).toBe('250.0000')
+      expect(riskEvaluationPort.evaluateAccountOpening).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER_ID,
+          accountType: AccountType.CURRENT,
+        }),
+        TX,
+      )
       expect(ledgerRepository.postTransactionWithJournal).toHaveBeenCalledTimes(1)
 
       const staffCreated = await service.createAccount({
@@ -578,6 +585,32 @@ describe('accounts service (SR-2.1..2.3, SR-3.1..3.3, DR-1..3)', () => {
       ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }))
 
       expect(ledgerRepository.findTransactionHistory).not.toHaveBeenCalled()
+    })
+
+    it('executes risk evaluation inside unitOfWork tx so accountRepository failure rolls back atomically', async () => {
+      riskEvaluationPort.evaluateAccountOpening.mockResolvedValueOnce({
+        eligible: true,
+        trustScore: 88,
+        riskTier: 'LOW',
+        overdraftLimit: Money.fromDb('500.0000'),
+        overdraftSuspended: false,
+      })
+      accountRepository.create.mockRejectedValueOnce(new DomainError(ErrorCode.ERR_TX_ROLLBACK))
+
+      await expect(
+        service.createAccount({
+          actorId: USER_ID,
+          actorRole: Role.CUSTOMER,
+          requestId: 'req-tx-atomicity',
+          accountType: AccountType.CURRENT,
+        }),
+      ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_TX_ROLLBACK }))
+
+      expect(riskEvaluationPort.evaluateAccountOpening).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: USER_ID }),
+        TX,
+      )
+      expect(outboxWriter.append).not.toHaveBeenCalled()
     })
   })
 })
