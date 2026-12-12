@@ -9,7 +9,7 @@
 --     0007 (Locking), 0012 (Double-Entry Ledger & GL Accounts)
 --   - Frozen Contract: docs/ui-ux/api_contract.md §6
 --   - Physical ERD: docs/database/erd-physical.drawio
---   - Drizzle Migrations: src/packages/database/drizzle/0000..0011
+--   - Drizzle Migrations: src/packages/database/drizzle/0000..0014
 --
 -- Design Properties:
 --   - Repeatable execution against an existing database (no CREATE DATABASE).

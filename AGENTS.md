@@ -21,7 +21,7 @@ When two documents disagree, the higher one wins. If you find a disagreement, **
 
 Frozen contracts: `docs/ui-ux/api_contract.md` & `docs/ui-ux/error_catalog.md` (S3-02, `#20`), `docs/database/schema.sql` & `seed.sql` (S3-11), and `docs/ui-ux/openapi.yaml` (S3-13).
 
-> **Current state:** The workspace and contracts are initialized: `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`), `docs/database/{schema.sql,seed.sql}`, Drizzle migrations `0000`–`0011`, and `docs/ui-ux/{api_contract.md,error_catalog.md,api_specification.md,openapi.yaml}` are committed. `tests/` still holds a `.gitkeep` placeholder pending S3-24 (RTM and concurrency suites).
+> **Current state:** The workspace and contracts are initialized: `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`), `docs/database/{schema.sql,seed.sql}`, Drizzle migrations `0000`–`0014`, and `docs/ui-ux/{api_contract.md,error_catalog.md,api_specification.md,openapi.yaml}` are committed. `tests/` still holds a `.gitkeep` placeholder pending S3-24 (RTM and concurrency suites).
 
 ---
 
