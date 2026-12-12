@@ -4,6 +4,7 @@ import {
   glAccounts,
   journalEntries,
   ledgerTransactions,
+  merchants,
   paymentHolds,
 } from '@workspace/database/ledger'
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
@@ -16,8 +17,13 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type { DrizzleExecutor } from '@/app/database/drizzle-transaction.js'
 import type {
+  CreatePendingPaymentHoldInput,
+  FinalizeSettledPaymentHoldInput,
+  JournalLegInput,
   LedgerRepositoryPort,
+  PaymentReceiptLedgerRecord,
   PostLedgerTransactionInput,
+  ReleaseFailedPaymentHoldInput,
   TransactionHistoryRecord,
   TransactionHistoryRepoQuery,
   TransactionHistoryRepoResult,
@@ -189,31 +195,7 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
   ): Promise<void> {
     const db = this.#executor(tx)
     try {
-      const glCodes = [
-        ...new Set(
-          input.legs
-            .filter((leg): leg is Extract<typeof leg, { kind: 'GL' }> => leg.kind === 'GL')
-            .map((leg) => leg.glCode),
-        ),
-      ]
-
-      const glIdByCode = new Map<string, string>()
-      if (glCodes.length > 0) {
-        const glRows = await db
-          .select({
-            glAccountId: glAccounts.glAccountId,
-            glCode: glAccounts.glCode,
-          })
-          .from(glAccounts)
-          .where(inArray(glAccounts.glCode, glCodes))
-
-        for (const row of glRows) {
-          glIdByCode.set(row.glCode, row.glAccountId)
-        }
-        if (glIdByCode.size !== glCodes.length) {
-          throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
-        }
-      }
+      const glIdByCode = await this.#resolveGlAccountIds(db, input.legs)
 
       await db.insert(ledgerTransactions).values({
         transactionId: input.transactionId,
@@ -233,29 +215,274 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
       })
 
       if (input.legs.length > 0) {
-        await db.insert(journalEntries).values(
-          input.legs.map((leg) =>
-            leg.kind === 'CUSTOMER'
-              ? {
-                  transactionId: input.transactionId,
-                  accountId: leg.accountId,
-                  glAccountId: null,
-                  side: leg.side,
-                  amount: leg.amount.toDb(),
-                  balanceAfter: leg.balanceAfter.toDb(),
-                  createdAt: input.createdAt,
-                }
-              : {
-                  transactionId: input.transactionId,
-                  accountId: null,
-                  glAccountId: glIdByCode.get(leg.glCode) ?? null,
-                  side: leg.side,
-                  amount: leg.amount.toDb(),
-                  balanceAfter: null,
-                  createdAt: input.createdAt,
-                },
+        await this.#insertJournalLegs(
+          db,
+          input.transactionId,
+          input.createdAt,
+          input.legs,
+          glIdByCode,
+        )
+      }
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async hasPendingPaymentWithIdempotencyKey(
+    tx: TransactionContext,
+    sourceAccountId: string,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    const db = this.#executor(tx)
+    try {
+      const [row] = await db
+        .select({ transactionId: ledgerTransactions.transactionId })
+        .from(ledgerTransactions)
+        .where(
+          and(
+            eq(ledgerTransactions.sourceAccountId, sourceAccountId),
+            eq(ledgerTransactions.transactionType, 'PAYMENT'),
+            eq(ledgerTransactions.status, 'PENDING_SETTLEMENT'),
+            eq(ledgerTransactions.idempotencyKey, idempotencyKey),
           ),
         )
+        .limit(1)
+      return row !== undefined
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async createPendingPaymentHold(
+    tx: TransactionContext,
+    input: CreatePendingPaymentHoldInput,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    try {
+      // Zero journal_entries during PENDING_SETTLEMENT phase (ADR 0007, ADR 0012).
+      await db.insert(ledgerTransactions).values({
+        transactionId: input.transactionId,
+        sourceAccountId: input.sourceAccountId,
+        destinationAccountId: null,
+        merchantId: input.merchantId,
+        transactionType: 'PAYMENT',
+        status: 'PENDING_SETTLEMENT',
+        amount: input.amount.toDb(),
+        feeAmount: input.feeAmount.toDb(),
+        currency: 'USD',
+        referenceNote: input.invoiceReference,
+        amlFlagged: input.amlFlagged,
+        idempotencyKey: input.idempotencyKey,
+        createdAt: input.createdAt,
+        settledAt: null,
+      })
+
+      await db.insert(paymentHolds).values({
+        paymentId: input.paymentId,
+        transactionId: input.transactionId,
+        sourceAccountId: input.sourceAccountId,
+        merchantId: input.merchantId,
+        invoiceReference: input.invoiceReference,
+        amount: input.amount.toDb(),
+        feeAmount: input.feeAmount.toDb(),
+        status: 'PENDING_SETTLEMENT',
+        gatewayReference: null,
+        createdAt: input.createdAt,
+        settledAt: null,
+      })
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async activateSettlingPaymentHoldExemption(
+    tx: TransactionContext,
+    paymentId: string,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    try {
+      await db.execute(sql`SELECT set_config('sigma.settling_payment_hold_id', ${paymentId}, true)`)
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async finalizeSettledPaymentHold(
+    tx: TransactionContext,
+    input: FinalizeSettledPaymentHoldInput,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    try {
+      const updatedTx = await db
+        .update(ledgerTransactions)
+        .set({
+          status: 'COMPLETED',
+          settledAt: input.settledAt,
+        })
+        .where(
+          and(
+            eq(ledgerTransactions.transactionId, input.transactionId),
+            eq(ledgerTransactions.status, 'PENDING_SETTLEMENT'),
+          ),
+        )
+        .returning({ transactionId: ledgerTransactions.transactionId })
+
+      if (updatedTx.length !== 1) {
+        throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+      }
+
+      const updatedHold = await db
+        .update(paymentHolds)
+        .set({
+          status: 'COMPLETED',
+          gatewayReference: input.gatewayReference,
+          settledAt: input.settledAt,
+        })
+        .where(
+          and(
+            eq(paymentHolds.paymentId, input.paymentId),
+            eq(paymentHolds.status, 'PENDING_SETTLEMENT'),
+          ),
+        )
+        .returning({ paymentId: paymentHolds.paymentId })
+
+      if (updatedHold.length !== 1) {
+        throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+      }
+
+      const glIdByCode = await this.#resolveGlAccountIds(db, input.legs)
+      await this.#insertJournalLegs(
+        db,
+        input.transactionId,
+        input.settledAt,
+        input.legs,
+        glIdByCode,
+      )
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async releaseFailedPaymentHold(
+    tx: TransactionContext,
+    input: ReleaseFailedPaymentHoldInput,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    try {
+      const updatedHold = await db
+        .update(paymentHolds)
+        .set({
+          status: 'FAILED',
+          gatewayReference: input.gatewayReference,
+          settledAt: null,
+        })
+        .where(
+          and(
+            eq(paymentHolds.paymentId, input.paymentId),
+            eq(paymentHolds.status, 'PENDING_SETTLEMENT'),
+          ),
+        )
+        .returning({ paymentId: paymentHolds.paymentId })
+
+      if (updatedHold.length !== 1) {
+        throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+      }
+
+      const updatedTx = await db
+        .update(ledgerTransactions)
+        .set({
+          status: 'FAILED',
+          settledAt: null,
+        })
+        .where(
+          and(
+            eq(ledgerTransactions.transactionId, input.transactionId),
+            eq(ledgerTransactions.status, 'PENDING_SETTLEMENT'),
+          ),
+        )
+        .returning({ transactionId: ledgerTransactions.transactionId })
+
+      if (updatedTx.length !== 1) {
+        throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+      }
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async findPaymentById(paymentId: string): Promise<PaymentReceiptLedgerRecord | null> {
+    const db = this.#executor()
+    try {
+      const [row] = await db
+        .select({
+          paymentId: paymentHolds.paymentId,
+          transactionId: paymentHolds.transactionId,
+          fromAccountId: paymentHolds.sourceAccountId,
+          sourceUserId: accounts.userId,
+          merchantId: paymentHolds.merchantId,
+          merchantName: merchants.name,
+          invoiceReference: paymentHolds.invoiceReference,
+          status: paymentHolds.status,
+          amount: paymentHolds.amount,
+          feeAmount: paymentHolds.feeAmount,
+          amlFlagged: ledgerTransactions.amlFlagged,
+          createdAt: paymentHolds.createdAt,
+          settledAt: paymentHolds.settledAt,
+        })
+        .from(paymentHolds)
+        .innerJoin(accounts, eq(paymentHolds.sourceAccountId, accounts.accountId))
+        .innerJoin(merchants, eq(paymentHolds.merchantId, merchants.merchantId))
+        .innerJoin(
+          ledgerTransactions,
+          eq(paymentHolds.transactionId, ledgerTransactions.transactionId),
+        )
+        .where(eq(paymentHolds.paymentId, paymentId))
+        .limit(1)
+
+      if (!row) {
+        return null
+      }
+
+      let balanceAfter: Money | null = null
+      if (row.status === 'COMPLETED') {
+        const [debitLeg] = await db
+          .select({ balanceAfter: journalEntries.balanceAfter })
+          .from(journalEntries)
+          .where(
+            and(
+              eq(journalEntries.transactionId, row.transactionId),
+              eq(journalEntries.accountId, row.fromAccountId),
+              eq(journalEntries.side, 'DEBIT'),
+            ),
+          )
+          .limit(1)
+
+        if (debitLeg?.balanceAfter !== null && debitLeg?.balanceAfter !== undefined) {
+          balanceAfter = Money.fromDb(debitLeg.balanceAfter)
+        }
+      }
+
+      const amount = Money.fromDb(row.amount)
+      const feeAmount = Money.fromDb(row.feeAmount)
+
+      return {
+        paymentId: row.paymentId,
+        transactionId: row.transactionId,
+        fromAccountId: row.fromAccountId,
+        sourceUserId: row.sourceUserId,
+        merchantId: row.merchantId,
+        merchantName: row.merchantName,
+        invoiceReference: row.invoiceReference,
+        transactionType: 'PAYMENT',
+        status: row.status,
+        amount,
+        feeAmount,
+        totalAmount: amount.plus(feeAmount).roundToStorage(),
+        currency: 'USD',
+        balanceAfter,
+        amlFlagged: row.amlFlagged,
+        createdAt: row.createdAt,
+        settledAt: row.settledAt,
       }
     } catch (error) {
       throw toPersistenceError(error)
@@ -485,6 +712,73 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
     } catch (error) {
       throw toPersistenceError(error)
     }
+  }
+
+  async #resolveGlAccountIds(
+    db: DrizzleExecutor,
+    legs: readonly JournalLegInput[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const glCodes = [
+      ...new Set(
+        legs
+          .filter((leg): leg is Extract<typeof leg, { kind: 'GL' }> => leg.kind === 'GL')
+          .map((leg) => leg.glCode),
+      ),
+    ]
+    const glIdByCode = new Map<string, string>()
+    if (glCodes.length === 0) {
+      return glIdByCode
+    }
+    const glRows = await db
+      .select({
+        glAccountId: glAccounts.glAccountId,
+        glCode: glAccounts.glCode,
+      })
+      .from(glAccounts)
+      .where(inArray(glAccounts.glCode, glCodes))
+
+    for (const row of glRows) {
+      glIdByCode.set(row.glCode, row.glAccountId)
+    }
+    if (glIdByCode.size !== glCodes.length) {
+      throw new DomainError(ErrorCode.ERR_TX_ROLLBACK)
+    }
+    return glIdByCode
+  }
+
+  async #insertJournalLegs(
+    db: DrizzleExecutor,
+    transactionId: string,
+    createdAt: Date,
+    legs: readonly JournalLegInput[],
+    glIdByCode: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    if (legs.length === 0) {
+      return
+    }
+    await db.insert(journalEntries).values(
+      legs.map((leg) =>
+        leg.kind === 'CUSTOMER'
+          ? {
+              transactionId,
+              accountId: leg.accountId,
+              glAccountId: null,
+              side: leg.side,
+              amount: leg.amount.toDb(),
+              balanceAfter: leg.balanceAfter.toDb(),
+              createdAt,
+            }
+          : {
+              transactionId,
+              accountId: null,
+              glAccountId: glIdByCode.get(leg.glCode) ?? null,
+              side: leg.side,
+              amount: leg.amount.toDb(),
+              balanceAfter: null,
+              createdAt,
+            },
+      ),
+    )
   }
 
   #pickBalanceLeg<

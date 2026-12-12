@@ -32,6 +32,32 @@ async function withMockTx<T>(
   return new DrizzleAccountsUnitOfWork(db, config).run(work)
 }
 
+function makeSelectJoin(rows: unknown[]) {
+  return {
+    from: vi.fn().mockReturnValue({
+      innerJoin: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          innerJoin: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue(rows),
+            }),
+          }),
+        }),
+      }),
+    }),
+  }
+}
+
+function makeSelectDebit(rows: unknown[]) {
+  return {
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue(rows),
+      }),
+    }),
+  }
+}
+
 describe('drizzle ledger repository', () => {
   it('throws ERR_INTERNAL when DB_TOKEN is null without tx', async () => {
     const repo = new DrizzleLedgerRepository(null)
@@ -619,6 +645,411 @@ describe('drizzle ledger repository', () => {
       }),
     } as unknown as DrizzleExecutor
     await expect(new DrizzleLedgerRepository(dbErr).findTransferById(TX_1)).rejects.toMatchObject({
+      code: ErrorCode.ERR_TX_ROLLBACK,
+    })
+  })
+
+  it('hasPendingPaymentWithIdempotencyKey detects active holds, empty results, and DB errors', async () => {
+    const limitMock = vi
+      .fn()
+      .mockResolvedValueOnce([{ transactionId: TX_1 }])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('db failure'))
+    const exec = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: limitMock,
+          }),
+        }),
+      }),
+    }
+
+    await withMockTx(exec, async (tx) => {
+      const repo = new DrizzleLedgerRepository(exec as unknown as DrizzleExecutor)
+      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-1')).resolves.toBe(
+        true,
+      )
+      await expect(repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-2')).resolves.toBe(
+        false,
+      )
+      await expect(
+        repo.hasPendingPaymentWithIdempotencyKey(tx, ACCT_A, 'idem-3'),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+  })
+
+  it('createPendingPaymentHold inserts ledger transaction and payment hold and wraps DB errors', async () => {
+    const valuesMock = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('insert fail'))
+    const exec = {
+      insert: vi.fn().mockReturnValue({ values: valuesMock }),
+    }
+    const createdAt = new Date('2026-12-12T10:00:00.000Z')
+    const input = {
+      paymentId: TX_2,
+      transactionId: TX_1,
+      sourceAccountId: ACCT_A,
+      merchantId: USER_A,
+      invoiceReference: 'INV-101',
+      amount: Money.fromDb('50.0000'),
+      feeAmount: Money.fromDb('1.5000'),
+      amlFlagged: false,
+      idempotencyKey: 'idem-create',
+      createdAt,
+    }
+
+    await withMockTx(exec, async (tx) => {
+      const repo = new DrizzleLedgerRepository(exec as unknown as DrizzleExecutor)
+      await repo.createPendingPaymentHold(tx, input)
+      expect(valuesMock).toHaveBeenCalledTimes(2)
+      await expect(repo.createPendingPaymentHold(tx, input)).rejects.toMatchObject({
+        code: ErrorCode.ERR_TX_ROLLBACK,
+      })
+    })
+  })
+
+  it('activateSettlingPaymentHoldExemption executes GUC set_config and wraps DB errors', async () => {
+    const executeMock = vi
+      .fn()
+      .mockResolvedValueOnce(undefined) // UnitOfWork SET LOCAL lock_timeout
+      .mockResolvedValueOnce(undefined) // set_config happy path
+      .mockRejectedValueOnce(new Error('guc error'))
+    const exec = { execute: executeMock }
+
+    const db = {
+      transaction: async (callback: (tx: typeof exec) => Promise<void>) => callback(exec),
+    } as unknown as DrizzleExecutor
+    const config = { getOrThrow: vi.fn().mockReturnValue(5000) } as unknown as ConfigService
+    const repo = new DrizzleLedgerRepository(db)
+
+    await new DrizzleAccountsUnitOfWork(db, config).run(async (tx) => {
+      await repo.activateSettlingPaymentHoldExemption(tx, TX_2)
+      await expect(repo.activateSettlingPaymentHoldExemption(tx, TX_2)).rejects.toMatchObject({
+        code: ErrorCode.ERR_TX_ROLLBACK,
+      })
+    })
+  })
+
+  it('finalizeSettledPaymentHold updates tx & hold, inserts journal legs, and handles errors', async () => {
+    const settledAt = new Date('2026-12-12T10:01:00.000Z')
+    const returningTxOk = vi.fn().mockResolvedValue([{ transactionId: TX_1 }])
+    const returningHoldOk = vi.fn().mockResolvedValue([{ paymentId: TX_2 }])
+    const glRowsOk = vi.fn().mockResolvedValue([
+      { glAccountId: USER_A, glCode: GlAccountCode.MERCHANT_SETTLEMENT },
+      { glAccountId: USER_B, glCode: GlAccountCode.FEE_INCOME },
+    ])
+    const insertValues = vi.fn().mockResolvedValue(undefined)
+
+    const execOk = {
+      update: vi
+        .fn()
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ returning: returningTxOk }),
+          }),
+        })
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ returning: returningHoldOk }),
+          }),
+        }),
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: glRowsOk,
+        }),
+      }),
+      insert: vi.fn().mockReturnValue({ values: insertValues }),
+    }
+
+    const legs = [
+      {
+        kind: 'CUSTOMER' as const,
+        accountId: ACCT_A,
+        side: 'DEBIT' as const,
+        amount: Money.fromDb('101.5000'),
+        balanceAfter: Money.fromDb('898.5000'),
+      },
+      {
+        kind: 'GL' as const,
+        glCode: GlAccountCode.MERCHANT_SETTLEMENT,
+        side: 'CREDIT' as const,
+        amount: Money.fromDb('100.0000'),
+      },
+      {
+        kind: 'GL' as const,
+        glCode: GlAccountCode.FEE_INCOME,
+        side: 'CREDIT' as const,
+        amount: Money.fromDb('1.5000'),
+      },
+    ]
+
+    await withMockTx(execOk, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execOk as unknown as DrizzleExecutor)
+      await repo.finalizeSettledPaymentHold(tx, {
+        paymentId: TX_2,
+        transactionId: TX_1,
+        gatewayReference: 'gw_123',
+        settledAt,
+        legs,
+      })
+      expect(insertValues).toHaveBeenCalledTimes(1)
+    })
+
+    // Missing ledger transaction row -> ERR_TX_ROLLBACK
+    const execNoTx = {
+      update: vi.fn().mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+    }
+    await withMockTx(execNoTx, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execNoTx as unknown as DrizzleExecutor)
+      await expect(
+        repo.finalizeSettledPaymentHold(tx, {
+          paymentId: TX_2,
+          transactionId: TX_1,
+          gatewayReference: 'gw_123',
+          settledAt,
+          legs: [],
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+
+    // Missing payment hold row -> ERR_TX_ROLLBACK
+    const execNoHold = {
+      update: vi
+        .fn()
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ transactionId: TX_1 }]),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([]),
+            }),
+          }),
+        }),
+    }
+    await withMockTx(execNoHold, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execNoHold as unknown as DrizzleExecutor)
+      await expect(
+        repo.finalizeSettledPaymentHold(tx, {
+          paymentId: TX_2,
+          transactionId: TX_1,
+          gatewayReference: 'gw_123',
+          settledAt,
+          legs: [],
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+
+    // Missing GL code -> ERR_TX_ROLLBACK
+    const execMissingGl = {
+      update: vi
+        .fn()
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ transactionId: TX_1 }]),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ paymentId: TX_2 }]),
+            }),
+          }),
+        }),
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    }
+    await withMockTx(execMissingGl, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execMissingGl as unknown as DrizzleExecutor)
+      await expect(
+        repo.finalizeSettledPaymentHold(tx, {
+          paymentId: TX_2,
+          transactionId: TX_1,
+          gatewayReference: 'gw_123',
+          settledAt,
+          legs,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+  })
+
+  it('releaseFailedPaymentHold updates hold & tx and throws ERR_TX_ROLLBACK on 0 rows or DB error', async () => {
+    const execOk = {
+      update: vi
+        .fn()
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ paymentId: TX_2 }]),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ transactionId: TX_1 }]),
+            }),
+          }),
+        }),
+    }
+    await withMockTx(execOk, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execOk as unknown as DrizzleExecutor)
+      await repo.releaseFailedPaymentHold(tx, {
+        paymentId: TX_2,
+        transactionId: TX_1,
+        gatewayReference: null,
+      })
+    })
+
+    const execNoHold = {
+      update: vi.fn().mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+    }
+    await withMockTx(execNoHold, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execNoHold as unknown as DrizzleExecutor)
+      await expect(
+        repo.releaseFailedPaymentHold(tx, {
+          paymentId: TX_2,
+          transactionId: TX_1,
+          gatewayReference: null,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+
+    const execNoTx = {
+      update: vi
+        .fn()
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ paymentId: TX_2 }]),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([]),
+            }),
+          }),
+        }),
+    }
+    await withMockTx(execNoTx, async (tx) => {
+      const repo = new DrizzleLedgerRepository(execNoTx as unknown as DrizzleExecutor)
+      await expect(
+        repo.releaseFailedPaymentHold(tx, {
+          paymentId: TX_2,
+          transactionId: TX_1,
+          gatewayReference: 'declined_ref',
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.ERR_TX_ROLLBACK })
+    })
+  })
+
+  it('findPaymentById returns null, PENDING_SETTLEMENT without debit leg query, COMPLETED with balanceAfter, and wraps errors', async () => {
+    const createdAt = new Date('2026-12-12T10:00:00.000Z')
+    const settledAt = new Date('2026-12-12T10:00:02.000Z')
+
+    const exec = {
+      select: vi
+        .fn()
+        .mockReturnValueOnce(makeSelectJoin([]))
+        .mockReturnValueOnce(
+          makeSelectJoin([
+            {
+              paymentId: TX_2,
+              transactionId: TX_1,
+              fromAccountId: ACCT_A,
+              sourceUserId: USER_A,
+              merchantId: ACCT_B,
+              merchantName: 'Power Grid Co',
+              invoiceReference: 'INV-1',
+              status: 'PENDING_SETTLEMENT',
+              amount: '50.0000',
+              feeAmount: '1.5000',
+              amlFlagged: false,
+              createdAt,
+              settledAt: null,
+            },
+          ]),
+        )
+        .mockReturnValueOnce(
+          makeSelectJoin([
+            {
+              paymentId: TX_2,
+              transactionId: TX_1,
+              fromAccountId: ACCT_A,
+              sourceUserId: USER_A,
+              merchantId: ACCT_B,
+              merchantName: 'Power Grid Co',
+              invoiceReference: 'INV-2',
+              status: 'COMPLETED',
+              amount: '100.0000',
+              feeAmount: '2.0000',
+              amlFlagged: false,
+              createdAt,
+              settledAt,
+            },
+          ]),
+        )
+        .mockReturnValueOnce(makeSelectDebit([{ balanceAfter: '398.0000' }]))
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              innerJoin: vi.fn().mockReturnValue({
+                innerJoin: vi.fn().mockReturnValue({
+                  where: vi.fn().mockReturnValue({
+                    limit: vi.fn().mockRejectedValue(new Error('select boom')),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+    } as unknown as DrizzleExecutor
+
+    const repo = new DrizzleLedgerRepository(exec)
+    await expect(repo.findPaymentById(TX_2)).resolves.toBeNull()
+
+    const pending = await repo.findPaymentById(TX_2)
+    expect(pending).toMatchObject({
+      status: 'PENDING_SETTLEMENT',
+      totalAmount: Money.fromDb('51.5000'),
+      balanceAfter: null,
+    })
+
+    const completed = await repo.findPaymentById(TX_2)
+    expect(completed).toMatchObject({
+      status: 'COMPLETED',
+      totalAmount: Money.fromDb('102.0000'),
+      balanceAfter: Money.fromDb('398.0000'),
+    })
+
+    await expect(repo.findPaymentById(TX_2)).rejects.toMatchObject({
       code: ErrorCode.ERR_TX_ROLLBACK,
     })
   })

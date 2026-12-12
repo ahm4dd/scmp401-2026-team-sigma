@@ -13,6 +13,7 @@ import type { DrizzleExecutor } from '@/app/database/drizzle-transaction.js'
 import type {
   AccountMutationPatch,
   AccountRepositoryPort,
+  AccountStatusMutationPatch,
   ListAccountsByUserQuery,
   ListAccountsByUserResult,
   UpsertDailyBalanceInput,
@@ -230,6 +231,32 @@ export class DrizzleAccountRepository implements AccountRepositoryPort {
 
       if (updated.length === 0) {
         throw new DomainError(ErrorCode.ERR_CONCURRENT_TX_CONFLICT)
+      }
+    } catch (error) {
+      throw toPersistenceError(error)
+    }
+  }
+
+  async updateStatusAndVersion(
+    tx: TransactionContext,
+    patch: AccountStatusMutationPatch,
+    expectedVersion: number,
+  ): Promise<void> {
+    const db = this.#executor(tx)
+    try {
+      const updated = await db
+        .update(accounts)
+        .set({
+          status: patch.status,
+          freezeReasonCode: patch.freezeReasonCode,
+          version: patch.version,
+          updatedAt: patch.updatedAt,
+        })
+        .where(and(eq(accounts.accountId, patch.id), eq(accounts.version, expectedVersion)))
+        .returning({ accountId: accounts.accountId })
+
+      if (updated.length === 0) {
+        throw new DomainError(ErrorCode.ERR_PRECONDITION_FAILED)
       }
     } catch (error) {
       throw toPersistenceError(error)

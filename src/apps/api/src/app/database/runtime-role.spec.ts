@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabaseModule } from './database.module.js'
 import {
   DatabaseRoleVerifier,
+  REPORTING_GROUP_ROLE,
   assertRuntimeDatabaseRole,
   createAndInstallRoleVerifier,
   findRuntimeRoleViolations,
@@ -421,5 +422,46 @@ describe('database role verifier and pool query/connect gating (H1, ADR 0003)', 
     await expect(module.onModuleInit()).rejects.toThrowError(
       /Refusing to start in production: PostgreSQL pool is not configured/u,
     )
+  })
+
+  it('refuses to start in DatabaseModule when NODE_ENV=production and reporting pool is null', async () => {
+    const configService = {
+      get: vi.fn((key: string) => (key === 'NODE_ENV' ? 'production' : undefined)),
+    } as unknown as ConfigService<Env, true>
+    const pool = poolReturning([LEAST_PRIVILEGE])
+    const module = new DatabaseModule(pool, null, configService, null, null)
+
+    await expect(module.onModuleInit()).rejects.toThrowError(
+      /Refusing to start in production: PostgreSQL reporting pool is not configured/u,
+    )
+  })
+
+  it('validates and tears down the sigma_reporting pool via REPORTING_GROUP_ROLE (ADR 0003)', async () => {
+    const reportingFacts: DatabaseSessionFacts = {
+      ...LEAST_PRIVILEGE,
+      sessionUser: 'sigma_reporting_login',
+      currentUser: 'sigma_reporting_login',
+      memberOf: [REPORTING_GROUP_ROLE],
+    }
+
+    expect(findRuntimeRoleViolations(reportingFacts, REPORTING_GROUP_ROLE)).toEqual([])
+    expect(
+      findRuntimeRoleViolations(
+        { ...reportingFacts, memberOf: ['sigma_app'] },
+        REPORTING_GROUP_ROLE,
+      ),
+    ).toEqual(['sigma_reporting_login must be a member of sigma_reporting only, not [sigma_app]'])
+
+    const appPool = createFakePool(vi.fn().mockResolvedValue({ rows: [LEAST_PRIVILEGE] }))
+    const reportingPool = createFakePool(vi.fn().mockResolvedValue({ rows: [reportingFacts] }))
+    const configService = {
+      get: vi.fn((key: string) => (key === 'NODE_ENV' ? 'test' : undefined)),
+    } as unknown as ConfigService<Env, true>
+    const module = new DatabaseModule(appPool, null, configService, reportingPool, null)
+
+    await expect(module.onModuleInit()).resolves.toBeUndefined()
+    await module.onModuleDestroy()
+    expect(appPool.end).toHaveBeenCalledTimes(1)
+    expect(reportingPool.end).toHaveBeenCalledTimes(1)
   })
 })

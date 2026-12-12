@@ -2,8 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import type { Pool } from 'pg'
 
-/** The only group role the API's database session may inherit (ADR 0003). */
+/** The default group role the API's transactional database session may inherit (ADR 0003). */
 export const RUNTIME_GROUP_ROLE = 'sigma_app'
+
+/** The read-only group role the API's administrative reporting pool may inherit (ADR 0003, ADR 0013). */
+export const REPORTING_GROUP_ROLE = 'sigma_reporting'
 
 const DEFAULT_PROD_ATTEMPTS = 5
 const DEFAULT_PROD_RETRY_DELAY_MS = 250
@@ -26,6 +29,7 @@ export type RuntimeRoleCheck = 'verified' | 'unreachable'
 
 export interface DatabaseRoleVerifierOptions {
   readonly nodeEnv: string
+  readonly expectedGroupRole?: string
   readonly maxStartupAttempts?: number
   readonly retryDelayMs?: number
   readonly sleep?: (ms: number) => Promise<void>
@@ -99,7 +103,10 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
 }
 
-export function findRuntimeRoleViolations(facts: DatabaseSessionFacts): string[] {
+export function findRuntimeRoleViolations(
+  facts: DatabaseSessionFacts,
+  expectedGroupRole: string = RUNTIME_GROUP_ROLE,
+): string[] {
   const violations: string[] = []
   if (facts.superuser) {
     violations.push(`${facts.sessionUser} is a superuser`)
@@ -115,9 +122,9 @@ export function findRuntimeRoleViolations(facts: DatabaseSessionFacts): string[]
   if (facts.ownedObjects !== undefined && facts.ownedObjects.length > 0) {
     violations.push(`${facts.sessionUser} owns schema object(s) [${facts.ownedObjects.join(', ')}]`)
   }
-  if (facts.memberOf.length !== 1 || facts.memberOf[0] !== RUNTIME_GROUP_ROLE) {
+  if (facts.memberOf.length !== 1 || facts.memberOf[0] !== expectedGroupRole) {
     violations.push(
-      `${facts.sessionUser} must be a member of ${RUNTIME_GROUP_ROLE} only, not [${facts.memberOf.join(', ')}]`,
+      `${facts.sessionUser} must be a member of ${expectedGroupRole} only, not [${facts.memberOf.join(', ')}]`,
     )
   }
   return violations
@@ -131,6 +138,7 @@ export function findRuntimeRoleViolations(facts: DatabaseSessionFacts): string[]
 export class DatabaseRoleVerifier {
   readonly #rawQuery: Pool['query']
   readonly #isProduction: boolean
+  readonly #expectedGroupRole: string
   readonly #maxStartupAttempts: number
   readonly #retryDelayMs: number
   readonly #sleep: (ms: number) => Promise<void>
@@ -142,6 +150,7 @@ export class DatabaseRoleVerifier {
     // Capture rawQuery before installPoolVerificationGate wraps pool.query / pool.connect.
     this.#rawQuery = pool.query.bind(pool)
     this.#isProduction = options.nodeEnv === 'production'
+    this.#expectedGroupRole = options.expectedGroupRole ?? RUNTIME_GROUP_ROLE
     this.#maxStartupAttempts = Math.max(
       1,
       options.maxStartupAttempts ?? (this.#isProduction ? DEFAULT_PROD_ATTEMPTS : 1),
@@ -242,7 +251,7 @@ export class DatabaseRoleVerifier {
       throw failure
     }
 
-    const violations = findRuntimeRoleViolations(facts)
+    const violations = findRuntimeRoleViolations(facts, this.#expectedGroupRole)
     if (violations.length > 0) {
       const failure = createRoleViolationError(
         `Refusing to start: the API database session violates ADR 0003: ${violations.join('; ')}.`,
@@ -372,7 +381,13 @@ export function createAndInstallRoleVerifier(
  * One-shot role verification helper. In non-production, returns `'unreachable'` on
  * connectivity failure while throwing `DatabaseRoleViolationError` on privilege violations.
  */
-export async function assertRuntimeDatabaseRole(pool: Pool): Promise<RuntimeRoleCheck> {
-  const verifier = new DatabaseRoleVerifier(pool, { nodeEnv: 'development' })
+export async function assertRuntimeDatabaseRole(
+  pool: Pool,
+  expectedGroupRole: string = RUNTIME_GROUP_ROLE,
+): Promise<RuntimeRoleCheck> {
+  const verifier = new DatabaseRoleVerifier(pool, {
+    nodeEnv: 'development',
+    expectedGroupRole,
+  })
   return verifier.verifyOnStartup()
 }
