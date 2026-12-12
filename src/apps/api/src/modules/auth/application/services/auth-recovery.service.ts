@@ -92,6 +92,25 @@ export interface MfaRecoveryCompletedView {
   readonly dailyOutboundCap: string
   readonly currency: 'USD'
   readonly completedAt: string
+  /** One-time `otpauth://` URI for the new factor (#124). Never logged or persisted. */
+  readonly totpProvisioningUri: string
+}
+
+export interface StaffKycReferenceCommand {
+  readonly userId: string
+  readonly reasonCode: string
+  readonly complianceNote?: string
+  readonly stepUpToken: string | undefined
+  readonly requestId: string
+}
+
+export interface StaffKycReferenceView {
+  readonly userId: string
+  /** Bearer secret for `recover/mfa`: returned once, never logged or audited (#125). */
+  readonly staffVerificationReference: string
+  readonly issuedBy: string
+  readonly reasonCode: string
+  readonly expiresAt: string
 }
 
 export interface UnlockAccountCommand {
@@ -601,6 +620,7 @@ export class AuthRecoveryService {
       dailyOutboundCap: MFA_RECOVERY_DAILY_OUTBOUND_CAP,
       currency: DEFAULT_CURRENCY,
       completedAt: now.toISOString(),
+      totpProvisioningUri: this.totp.buildProvisioningUri(newSecret, user.email),
     }
   }
 
@@ -608,17 +628,36 @@ export class AuthRecoveryService {
    * Issues a single-use 15-minute staff KYC verification reference for `POST /auth/recover/mfa`
    * when `recoveryMethod === 'STAFF_KYC_VERIFICATION'`.
    */
+  /**
+   * Issues a single-use staff KYC MFA recovery reference (SR-1.4, UC-08). Requires a step-up
+   * proof bound to `{ MFA_RECOVERY_REFERENCE, userId, reasonCode }` (ADR 0013) and refuses to
+   * issue one for the actor's own login (four-eyes).
+   */
   async issueStaffKycRecoveryReference(
     actor: AuthenticatedPrincipalContext,
-    targetUserId: string,
-    requestId: string,
-  ): Promise<{ readonly staffVerificationReference: string; readonly expiresAt: string }> {
+    command: StaffKycReferenceCommand,
+  ): Promise<StaffKycReferenceView> {
     if (actor.role !== Role.BANK_STAFF && actor.role !== Role.ADMIN_AUDITOR) {
       throw new DomainError(ErrorCode.ERR_FORBIDDEN_ROLE)
     }
+    if (actor.userId === command.userId) {
+      throw new DomainError(ErrorCode.ERR_FORBIDDEN_RESOURCE)
+    }
 
     const now = this.clock.now()
-    const targetUser = await this.repository.findUserById(targetUserId)
+    await this.stepUpMfa.verifyAndConsume({
+      userId: actor.userId,
+      role: actor.role,
+      payload: {
+        action: 'MFA_RECOVERY_REFERENCE',
+        userId: command.userId,
+        reasonCode: command.reasonCode,
+      },
+      token: command.stepUpToken,
+      requestId: command.requestId,
+    })
+
+    const targetUser = await this.repository.findUserById(command.userId)
     if (targetUser === null) {
       throw new DomainError(ErrorCode.ERR_NOT_FOUND)
     }
@@ -645,15 +684,21 @@ export class AuthRecoveryService {
           resourceType: 'recovery_token',
           resourceId: record.recoveryTokenId,
           outcome: 'SUCCESS',
-          reasonCode: null,
-          requestId,
+          reasonCode: command.reasonCode,
+          requestId: command.requestId,
           occurredAt: now,
+          data: {
+            complianceNote: command.complianceNote ?? null,
+          },
         }),
       ])
     })
 
     return {
+      userId: targetUser.userId,
       staffVerificationReference: reference,
+      issuedBy: actor.userId,
+      reasonCode: command.reasonCode,
       expiresAt: expiresAt.toISOString(),
     }
   }

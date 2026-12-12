@@ -50,6 +50,8 @@ export interface AccountRepositoryPort {
   ): Promise<ReadonlyMap<string, AccountAggregate>>
   findByUserIdPaginated(query: ListAccountsByUserQuery): Promise<ListAccountsByUserResult>
   findAccountIdsByUserId(userId: string, tx?: TransactionContext): Promise<readonly string[]>
+  /** Number of the user's accounts with `status = FROZEN`, read in `tx` (ADR 0015). */
+  countFrozenByUserId(tx: TransactionContext, userId: string): Promise<number>
   create(tx: TransactionContext, account: AccountAggregate): Promise<void>
   setOpeningBalance(tx: TransactionContext, account: AccountAggregate): Promise<void>
   updateBalanceAndVersion(

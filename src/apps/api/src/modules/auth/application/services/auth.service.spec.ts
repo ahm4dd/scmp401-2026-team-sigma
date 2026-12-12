@@ -1,5 +1,5 @@
 import { createMock } from '@golevelup/ts-vitest'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AUTH_OUTBOX_EVENT_TYPE } from '@/modules/auth/application/services/auth-outbox.mapper.js'
 import { AuthService } from '@/modules/auth/application/services/auth.service.js'
@@ -643,6 +643,74 @@ describe('auth service (application layer)', () => {
     unitOfWork.run.mockRejectedValueOnce(new Error('db rollback'))
     await expect(service.revokeAllUserSessions(USER_ID)).rejects.toThrowError('db rollback')
     expect(ephemeralStore.revokeAllUserSessions).not.toHaveBeenCalled()
+  })
+
+  it('freezes the owner login in the caller transaction and releases it only after locking (#126)', async () => {
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(makeUser({ version: 4 }))
+    await service.freezeUserInTx(TX, USER_ID, NOW)
+    expect(repository.findUserByIdForUpdate).toHaveBeenCalledWith(TX, USER_ID)
+    expect(repository.updateUserAuthState).toHaveBeenCalledWith(TX, {
+      userId: USER_ID,
+      expectedVersion: 4,
+      authStatus: UserAuthStatus.FROZEN,
+      updatedAt: NOW,
+    })
+
+    // Already frozen (second frozen account): no write.
+    repository.updateUserAuthState.mockClear()
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(
+      makeUser({ authStatus: UserAuthStatus.FROZEN }),
+    )
+    await service.freezeUserInTx(TX, USER_ID, NOW)
+    expect(repository.updateUserAuthState).not.toHaveBeenCalled()
+
+    // The guard is evaluated only after the user row lock is held.
+    const order: string[] = []
+    repository.findUserByIdForUpdate.mockImplementationOnce(async () => {
+      order.push('lock')
+      return makeUser({ authStatus: UserAuthStatus.FROZEN, version: 7 })
+    })
+    const released = await service.releaseUserFreezeInTx(TX, USER_ID, NOW, async () => {
+      order.push('guard')
+      return true
+    })
+    expect(order).toEqual(['lock', 'guard'])
+    expect(released).toBe(UserAuthStatus.ACTIVE)
+    expect(repository.updateUserAuthState).toHaveBeenCalledWith(TX, {
+      userId: USER_ID,
+      expectedVersion: 7,
+      authStatus: UserAuthStatus.ACTIVE,
+      updatedAt: NOW,
+    })
+
+    // Another account still frozen: the user stays FROZEN.
+    repository.updateUserAuthState.mockClear()
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(
+      makeUser({ authStatus: UserAuthStatus.FROZEN }),
+    )
+    await expect(service.releaseUserFreezeInTx(TX, USER_ID, NOW, async () => false)).resolves.toBe(
+      UserAuthStatus.FROZEN,
+    )
+    expect(repository.updateUserAuthState).not.toHaveBeenCalled()
+
+    // A user who is not FROZEN is left as is, and the guard is not needed.
+    const guard = vi.fn(async () => true)
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(
+      makeUser({ authStatus: UserAuthStatus.LOCKED }),
+    )
+    await expect(service.releaseUserFreezeInTx(TX, USER_ID, NOW, guard)).resolves.toBe(
+      UserAuthStatus.LOCKED,
+    )
+    expect(guard).not.toHaveBeenCalled()
+    expect(repository.updateUserAuthState).not.toHaveBeenCalled()
+
+    // An account owner with no user row is a data-integrity fault, not a business error.
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(null)
+    await expect(service.freezeUserInTx(TX, USER_ID, NOW)).rejects.toThrowError(RangeError)
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(null)
+    await expect(service.releaseUserFreezeInTx(TX, USER_ID, NOW, guard)).rejects.toThrowError(
+      RangeError,
+    )
   })
 
   it('commits audit telemetry before throwing when concurrent FROZEN or LOCKED state is observed inside #issueSession', async () => {

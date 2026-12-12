@@ -204,7 +204,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S3 — Frozen Account Login Block
 
-- **Preconditions & Persona:** Ephemeral test user whose `users.auth_status = 'FROZEN'` (and/or `accounts.status = 'FROZEN'`).
+- **Preconditions & Persona:** Ephemeral test user with an account frozen through `POST /api/v1/accounts/:accountId/freeze`, which sets both `accounts.status = 'FROZEN'` and the owner's `users.auth_status = 'FROZEN'` in one transaction ([ADR 0015](../adr/0015-account-freeze-blocks-owner-login.md)). Seeding only `accounts.status = 'FROZEN'` does **not** block login.
 - **Exact HTTP Request / UI Action:** `POST /api/v1/auth/login` with valid email, password, and optional `totpCode`.
 - **Expected Success Path:** Login is blocked while frozen; user is directed to compliance clearance / Bank Staff support (`SR-1.5`).
 - **Expected Error / Boundary Path:** **`403 ERR_ACCOUNT_FROZEN`** (`detail: "Account is frozen. Contact bank staff for compliance clearance."`). Zero session cookies issued.
@@ -438,7 +438,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
   - Step 1 (Elena freeze): **`200 OK`**, `ETag: "v3"`, `{ previousStatus: "ACTIVE", accountStatus: "FROZEN", reasonCode: "FRAUD_SUSPECTED", version: 3, sessionsRevoked: true, actorId: "33333333-..." }`. All Alice sessions immediately revoked in Redis.
   - Step 4 (Marcus unfreeze): **`200 OK`**, `ETag: "v4"`, `{ previousStatus: "FROZEN", accountStatus: "ACTIVE", reasonCode: "COMPLIANCE_CLEARED", version: 4, sessionsRevoked: true, actorId: "44444444-..." }`.
 - **Expected Error / Boundary Path:**
-  - Step 2 (Alice session revoked) → `401 ERR_UNAUTHORIZED_ACCESS`; any financial mutation attempted on a `FROZEN` account → **`409 ERR_ACCOUNT_STATE_INVALID`**.
+  - Step 2 (Alice session revoked) → `401 ERR_UNAUTHORIZED_ACCESS`; Alice signing in again → **`403 ERR_ACCOUNT_FROZEN`** until her last frozen account is unfrozen ([ADR 0015](../adr/0015-account-freeze-blocks-owner-login.md)); any financial mutation on a `FROZEN` account → **`409 ERR_ACCOUNT_STATE_INVALID`**.
   - Step 3 (Elena `ADMIN_AUDITOR` attempting unfreeze) → **`403 ERR_FORBIDDEN_ROLE`** (`ADR 0013` strict separation).
   - Missing `If-Match` → **`428 ERR_PRECONDITION_REQUIRED`**; stale `If-Match` → **`412 ERR_PRECONDITION_FAILED`**; freezing an already `FROZEN` or `CLOSED` account → **`409 ERR_ACCOUNT_STATE_INVALID`**.
 - **Audit / Outbox / Ledger Expectation:** Both freeze and unfreeze emit mandatory `reasonCode` / `complianceReference` audit records (`account.frozen`, `account.unfrozen` dual-logged) in the same commit as the account status update.

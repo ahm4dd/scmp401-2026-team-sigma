@@ -399,6 +399,7 @@ const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   transferStepUpMfaRequestSchema: 'TransferStepUpMfaRequest',
   accountFreezeStepUpMfaRequestSchema: 'AccountFreezeStepUpMfaRequest',
   accountUnlockStepUpMfaRequestSchema: 'AccountUnlockStepUpMfaRequest',
+  mfaRecoveryReferenceStepUpMfaRequestSchema: 'MfaRecoveryReferenceStepUpMfaRequest',
   stepUpMfaRequestSchema: 'StepUpMfaRequest',
   stepUpMfaResponseSchema: 'StepUpMfaResponse',
   currentUserResponseSchema: 'CurrentUserResponse',
@@ -410,6 +411,8 @@ const COMPONENT_SCHEMA_MAPPINGS: Readonly<Record<string, string>> = {
   mfaRecoveryResponseSchema: 'MfaRecoveryResponse',
   unlockAccountRequestSchema: 'UnlockAccountRequest',
   unlockAccountResponseSchema: 'UnlockAccountResponse',
+  staffKycReferenceRequestSchema: 'StaffKycReferenceRequest',
+  staffKycReferenceResponseSchema: 'StaffKycReferenceResponse',
 
   // Accounts
   createAccountRequestSchema: 'CreateAccountRequest',
