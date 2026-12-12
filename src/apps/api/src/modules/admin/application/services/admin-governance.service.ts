@@ -64,18 +64,9 @@ export class AdminGovernanceService {
   ) {}
 
   async freezeAccount(command: FreezeAccountCommand): Promise<AccountGovernanceTransitionResult> {
-    if (!command.stepUpToken?.trim()) {
-      await this.stepUpMfaPort.verifyAndConsume({
-        userId: command.actorId,
-        role: command.actorRole,
-        payload: {
-          action: 'ACCOUNT_FREEZE',
-          accountId: command.accountId,
-          reasonCode: command.reasonCode,
-        },
-        token: command.stepUpToken,
-        requestId: command.requestId,
-      })
+    const stepUpToken = command.stepUpToken?.trim() ?? ''
+    if (stepUpToken.length === 0) {
+      throw new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
     }
 
     // Pre-flight ETag version (412) and state (409) BEFORE consuming a supplied single-use X-Step-Up-Token.
@@ -100,7 +91,7 @@ export class AdminGovernanceService {
         accountId: command.accountId,
         reasonCode: command.reasonCode,
       },
-      token: command.stepUpToken,
+      token: stepUpToken,
       requestId: command.requestId,
     })
 

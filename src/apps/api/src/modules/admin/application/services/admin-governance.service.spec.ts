@@ -159,17 +159,11 @@ describe('admin governance service (SR-1.5, SR-4.4, ADR 0013)', () => {
     expect(callOrder).toEqual(['verifyStepUp', 'freezeCommit', 'evictRedis'])
   })
 
-  it('propagates missing X-Step-Up-Token rejection BEFORE querying account snapshot', async () => {
-    const { service, accountGovernancePort } = createGovernanceHarness({
-      stepUpPort: {
-        verifyAndConsume: vi
-          .fn()
-          .mockRejectedValue(new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)),
-      },
-    })
+  it('rejects missing or blank X-Step-Up-Token BEFORE querying account snapshot and propagates verifyAndConsume failures', async () => {
+    const missingHarness = createGovernanceHarness()
 
     await expect(
-      service.freezeAccount({
+      missingHarness.service.freezeAccount({
         accountId: ACCOUNT_ID,
         expectedVersion: 2,
         reasonCode: 'FRAUD_SUSPECTED',
@@ -180,8 +174,44 @@ describe('admin governance service (SR-1.5, SR-4.4, ADR 0013)', () => {
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
 
-    expect(accountGovernancePort.getAccountGovernanceSnapshot).not.toHaveBeenCalled()
-    expect(accountGovernancePort.freezeAccount).not.toHaveBeenCalled()
+    await expect(
+      missingHarness.service.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'FRAUD_SUSPECTED',
+        stepUpToken: '   ',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_blank_mfa',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
+
+    expect(missingHarness.accountGovernancePort.getAccountGovernanceSnapshot).not.toHaveBeenCalled()
+    expect(missingHarness.stepUpPort.verifyAndConsume).not.toHaveBeenCalled()
+    expect(missingHarness.accountGovernancePort.freezeAccount).not.toHaveBeenCalled()
+
+    const invalidHarness = createGovernanceHarness({
+      stepUpPort: {
+        verifyAndConsume: vi
+          .fn()
+          .mockRejectedValue(new DomainError(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)),
+      },
+    })
+
+    await expect(
+      invalidHarness.service.freezeAccount({
+        accountId: ACCOUNT_ID,
+        expectedVersion: 2,
+        reasonCode: 'FRAUD_SUSPECTED',
+        stepUpToken: 'invalid_token',
+        actorId: ACTOR_ID,
+        actorRole: Role.BANK_STAFF,
+        requestId: 'req_bad_mfa',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_STEP_UP_MFA_REQUIRED }))
+
+    expect(invalidHarness.stepUpPort.verifyAndConsume).toHaveBeenCalledTimes(1)
+    expect(invalidHarness.accountGovernancePort.freezeAccount).not.toHaveBeenCalled()
   })
 
   it('enforces 412 If-Match precedence before 409 status check when account is already FROZEN', async () => {
