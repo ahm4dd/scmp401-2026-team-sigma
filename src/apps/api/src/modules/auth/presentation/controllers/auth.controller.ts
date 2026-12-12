@@ -9,6 +9,7 @@ import {
   Res,
   SerializeOptions,
 } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import {
   authSessionResponseSchema,
@@ -40,9 +41,12 @@ import {
 } from '@/modules/auth/domain/auth.constants.js'
 import { CurrentUser } from '@/modules/auth/presentation/decorators/current-user.decorator.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
+import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
+import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 import { Public } from '@/shared-kernel/infrastructure/decorators/public.decorator.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
 
+import type { Env } from '@/app/config/env.schema.js'
 import type {
   AuthenticatedPrincipalContext,
   RequestTelemetry,
@@ -71,12 +75,17 @@ const COOKIE_MAX_AGE_MS = SESSION_ABSOLUTE_TTL_SECONDS * 1000
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
+  readonly #cookieSecure: boolean
+
   constructor(
     private readonly authService: AuthService,
     private readonly stepUpMfaService: StepUpMfaService,
     private readonly recoveryService: AuthRecoveryService,
     private readonly cls: ClsService,
-  ) {}
+    configService: ConfigService<Env, true>,
+  ) {
+    this.#cookieSecure = configService.get('AUTH_COOKIE_SECURE', { infer: true }) ?? true
+  }
 
   @Public()
   @Post('login')
@@ -258,7 +267,7 @@ export class AuthController {
             action: 'TRANSFER' as const,
             fromAccountId: body.fromAccountId,
             toAccountId: body.toAccountId,
-            amount: body.amount,
+            amount: Money.parsePositiveAmount(body.amount, ErrorCode.ERR_INVALID_AMOUNT).toDb(),
           }
         : body.action === 'ACCOUNT_FREEZE'
           ? {
@@ -571,14 +580,14 @@ export class AuthController {
   #setAuthCookies(res: Response, jwtToken: string, csrfToken: string): void {
     res.cookie(SESSION_COOKIE_NAME, jwtToken, {
       httpOnly: true,
-      secure: true,
+      secure: this.#cookieSecure,
       sameSite: 'strict',
       path: '/',
       maxAge: COOKIE_MAX_AGE_MS,
     })
     res.cookie(CSRF_COOKIE_NAME, csrfToken, {
       httpOnly: false,
-      secure: true,
+      secure: this.#cookieSecure,
       sameSite: 'strict',
       path: '/',
       maxAge: COOKIE_MAX_AGE_MS,
@@ -588,13 +597,13 @@ export class AuthController {
   #clearAuthCookies(res: Response): void {
     res.clearCookie(SESSION_COOKIE_NAME, {
       httpOnly: true,
-      secure: true,
+      secure: this.#cookieSecure,
       sameSite: 'strict',
       path: '/',
     })
     res.clearCookie(CSRF_COOKIE_NAME, {
       httpOnly: false,
-      secure: true,
+      secure: this.#cookieSecure,
       sameSite: 'strict',
       path: '/',
     })

@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthController } from '@/modules/auth/presentation/controllers/auth.controller.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 
+import type { Env } from '@/app/config/env.schema.js'
 import type { AuthRecoveryService } from '@/modules/auth/application/services/auth-recovery.service.js'
 import type { AuthService } from '@/modules/auth/application/services/auth.service.js'
 import type { StepUpMfaService } from '@/modules/auth/application/services/step-up-mfa.service.js'
+import type { ConfigService } from '@nestjs/config'
 import type { Request, Response } from 'express'
 import type { ClsService } from 'nestjs-cls'
 
@@ -38,6 +40,7 @@ describe('auth controller', () => {
   let stepUpService: ReturnType<typeof createMock<StepUpMfaService>>
   let recoveryService: ReturnType<typeof createMock<AuthRecoveryService>>
   let cls: ReturnType<typeof createMock<ClsService>>
+  let configService: ReturnType<typeof createMock<ConfigService<Env, true>>>
   let controller: AuthController
 
   beforeEach(() => {
@@ -46,7 +49,9 @@ describe('auth controller', () => {
     recoveryService = createMock<AuthRecoveryService>()
     cls = createMock<ClsService>()
     cls.getId.mockReturnValue('req_ctrl_1')
-    controller = new AuthController(authService, stepUpService, recoveryService, cls)
+    configService = createMock<ConfigService<Env, true>>()
+    configService.get.mockReturnValue(true as never)
+    controller = new AuthController(authService, stepUpService, recoveryService, cls, configService)
   })
 
   it('handles login challenge, 1-step login cookies, verifyMfa, me, and logout', async () => {
@@ -96,6 +101,11 @@ describe('auth controller', () => {
     )
     expect(step1Direct.mfaRequired).toBe(false)
     expect(res.cookie).toHaveBeenCalledTimes(2)
+    expect(res.cookie).toHaveBeenCalledWith(
+      'sigma_session',
+      'jwt-1',
+      expect.objectContaining({ secure: true, httpOnly: true, sameSite: 'strict' }),
+    )
 
     authService.verifyMfa.mockResolvedValueOnce({
       body: sessionPayload,
@@ -157,6 +167,12 @@ describe('auth controller', () => {
       res,
     )
     expect(stepUpService.requestStepUp).toHaveBeenCalledTimes(3)
+    expect(stepUpService.requestStepUp).toHaveBeenCalledWith(
+      principal,
+      expect.objectContaining({
+        payload: expect.objectContaining({ action: 'TRANSFER', amount: '3000.0000' }),
+      }),
+    )
 
     recoveryService.requestPasswordRecovery.mockResolvedValueOnce({
       accepted: true,
@@ -202,5 +218,70 @@ describe('auth controller', () => {
       res,
     )
     expect(recoveryService.unlockUserAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it('respects AUTH_COOKIE_SECURE=false for both set and clear cookies in local HTTP dev', async () => {
+    const devConfig = createMock<ConfigService<Env, true>>()
+    devConfig.get.mockReturnValue(false as never)
+    const devController = new AuthController(
+      authService,
+      stepUpService,
+      recoveryService,
+      cls,
+      devConfig,
+    )
+    const { req, res } = createReqRes()
+
+    authService.login.mockResolvedValueOnce({
+      mfaRequired: false,
+      body: {
+        mfaRequired: false,
+        user: {
+          userId: principal.userId,
+          email: 'alice@sigma.local',
+          fullName: 'Alice Carter',
+          phoneNumber: '+1-555-0101',
+          role: Role.CUSTOMER,
+          authStatus: 'ACTIVE',
+          mfaEnabled: true,
+          kycVerified: true,
+          lockedUntil: null,
+          recoveryCooldownUntil: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        sessionIdleExpiresAt: '2026-12-12T00:15:00.000Z',
+        sessionAbsoluteExpiresAt: '2026-12-12T08:00:00.000Z',
+      },
+      jwtToken: 'jwt-dev',
+      csrfToken: 'csrf-dev',
+    })
+
+    await devController.login(
+      { email: 'alice@sigma.local', password: 'pw', totpCode: '123456' },
+      req,
+      res,
+    )
+    expect(res.cookie).toHaveBeenCalledWith(
+      'sigma_session',
+      'jwt-dev',
+      expect.objectContaining({ secure: false, httpOnly: true, sameSite: 'strict' }),
+    )
+    expect(res.cookie).toHaveBeenCalledWith(
+      'sigma_csrf',
+      'csrf-dev',
+      expect.objectContaining({ secure: false, httpOnly: false, sameSite: 'strict' }),
+    )
+
+    authService.logout.mockResolvedValueOnce(undefined)
+    await devController.logout(principal, res)
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'sigma_session',
+      expect.objectContaining({ secure: false, httpOnly: true, sameSite: 'strict' }),
+    )
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      'sigma_csrf',
+      expect.objectContaining({ secure: false, httpOnly: false, sameSite: 'strict' }),
+    )
   })
 })

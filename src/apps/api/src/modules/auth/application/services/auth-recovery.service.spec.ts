@@ -238,6 +238,7 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
       expect.objectContaining({ code: ErrorCode.ERR_PASSWORD_REUSE_NOT_ALLOWED }),
     )
     expect(repository.markRecoveryTokenUsed).not.toHaveBeenCalled()
+    expect(ephemeralStore.claimTotpStep).not.toHaveBeenCalled()
 
     passwordHasher.compare.mockResolvedValue(false)
     const res = await service.confirmPasswordRecovery({
@@ -477,5 +478,36 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
         requestId: 'req_nf2',
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_NOT_FOUND }))
+  })
+
+  it('rejects omitted or dual secondary factors and handles TOTP replay claim failure', async () => {
+    await expect(
+      service.confirmPasswordRecovery({
+        resetToken: 'a'.repeat(64),
+        newPassword: 'BrandNewPassword!2026',
+        requestId: 'req_missing_factor',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
+
+    await expect(
+      service.confirmPasswordRecovery({
+        resetToken: 'a'.repeat(64),
+        newPassword: 'BrandNewPassword!2026',
+        totpCode: '123456',
+        backupCode: 'ALICE2026A',
+        requestId: 'req_dual_factor',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
+
+    ephemeralStore.claimTotpStep.mockResolvedValueOnce(false)
+    await expect(
+      service.confirmPasswordRecovery({
+        resetToken: 'a'.repeat(64),
+        newPassword: 'BrandNewPassword!2026',
+        totpCode: '123456',
+        requestId: 'req_totp_replay_race',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_CREDENTIALS }))
+    expect(repository.markRecoveryTokenUsed).not.toHaveBeenCalled()
   })
 })

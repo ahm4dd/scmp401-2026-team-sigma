@@ -8,9 +8,19 @@ export const AUTH_SESSION_REVOCATION_PORT_TOKEN = Symbol('AUTH_SESSION_REVOCATIO
 
 export interface SessionRevocationPort {
   /**
-   * Revokes all active sessions for `userId` in `auth_schema.sessions` (using `tx` if supplied,
-   * or opening a transaction otherwise) and immediately removes active JTIs from Redis.
-   * Returns the count of revoked session JTIs.
+   * Self-contained revocation: revokes all active sessions for `userId` in a single
+   * database transaction and evicts their JTIs from Redis strictly after commit (ADR 0007).
    */
-  revokeAllUserSessions(userId: string, tx?: TransactionContext): Promise<number>
+  revokeAllUserSessions(userId: string): Promise<number>
+
+  /**
+   * Database-only revocation inside a caller's active transaction (zero Redis/network I/O).
+   * Callers MUST pass the returned JTIs to `evictRevokedSessionsFromCache` after commit.
+   */
+  revokeSessionsInTx(tx: TransactionContext, userId: string): Promise<readonly string[]>
+
+  /**
+   * Post-commit Redis cache eviction for JTIs revoked by `revokeSessionsInTx`.
+   */
+  evictRevokedSessionsFromCache(userId: string, revokedJtis: readonly string[]): Promise<number>
 }

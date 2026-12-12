@@ -186,6 +186,7 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
       throw new DomainError(ErrorCode.ERR_INVALID_CREDENTIALS)
     }
 
+    // SR-1.2 & UC-01 Ext 1a explicitly require FROZEN/LOCKED rejection before credential use.
     const preGate = evaluateLoginGate(user, now)
     if (preGate.status === 'FROZEN') {
       await this.#recordLoginTelemetry({
@@ -419,15 +420,23 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
     await this.ephemeralStore.revokeSession(principal.userId, principal.jti)
   }
 
-  async revokeAllUserSessions(userId: string, tx?: TransactionContext): Promise<number> {
+  async revokeAllUserSessions(userId: string): Promise<number> {
     const now = this.clock.now()
-    const revokedJtis =
-      tx === undefined
-        ? await this.unitOfWork.run((internalTx) =>
-            this.repository.revokeAllSessionsForUser(internalTx, userId, now),
-          )
-        : await this.repository.revokeAllSessionsForUser(tx, userId, now)
+    const revokedJtis = await this.unitOfWork.run((tx) =>
+      this.repository.revokeAllSessionsForUser(tx, userId, now),
+    )
 
+    return this.evictRevokedSessionsFromCache(userId, revokedJtis)
+  }
+
+  async revokeSessionsInTx(tx: TransactionContext, userId: string): Promise<readonly string[]> {
+    return this.repository.revokeAllSessionsForUser(tx, userId, this.clock.now())
+  }
+
+  async evictRevokedSessionsFromCache(
+    userId: string,
+    revokedJtis: readonly string[],
+  ): Promise<number> {
     return this.ephemeralStore.revokeAllUserSessions(userId, revokedJtis)
   }
 
@@ -548,6 +557,11 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
         ? AUTH_OUTBOX_EVENT_TYPE.ACCOUNT_LOCKED
         : AUTH_OUTBOX_EVENT_TYPE.LOGIN_FAILED
 
+      let revokedJtis: readonly string[] = []
+      if (attempt.triggeredLockout) {
+        revokedJtis = await this.repository.revokeAllSessionsForUser(tx, lockedUser.userId, now)
+      }
+
       await this.#writeLoginAndOutbox(tx, {
         userId: lockedUser.userId,
         emailAttempted,
@@ -564,6 +578,7 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
         email: lockedUser.email,
         lockedUntil: attempt.lockedUntil,
         retryAfterSeconds: attempt.retryAfterSeconds ?? 900,
+        revokedJtis,
       }
     })
 
@@ -576,6 +591,7 @@ export class AuthService implements SessionRevocationPort, UserKycStatusPort, Re
       })
     }
     if (outcome.kind === 'TRIGGERED_LOCKOUT') {
+      await this.ephemeralStore.revokeAllUserSessions(userId, outcome.revokedJtis)
       if (challengeHashToDeleteOnLockout !== undefined) {
         await this.ephemeralStore.deleteMfaChallenge(challengeHashToDeleteOnLockout)
       }

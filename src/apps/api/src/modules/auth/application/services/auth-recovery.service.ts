@@ -36,7 +36,10 @@ import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import type { AuthEphemeralStorePort } from '@/modules/auth/application/ports/auth-ephemeral-store.port.js'
-import type { AuthRepositoryPort } from '@/modules/auth/application/ports/auth-repository.port.js'
+import type {
+  AuthRepositoryPort,
+  AuthUserRecord,
+} from '@/modules/auth/application/ports/auth-repository.port.js'
 import type { AuthUnitOfWorkPort } from '@/modules/auth/application/ports/auth-unit-of-work.port.js'
 import type { FieldCryptoPort } from '@/modules/auth/application/ports/field-crypto.port.js'
 import type { NotificationDispatcherPort } from '@/modules/auth/application/ports/notification-dispatcher.port.js'
@@ -109,6 +112,40 @@ export interface UnlockAccountView {
 
 const PASSWORD_RECOVERY_MESSAGE =
   'If an eligible account exists, a single-use recovery token has been dispatched.'
+
+type RecoverySecondaryFactor =
+  | { readonly kind: 'TOTP'; readonly code: string }
+  | { readonly kind: 'BACKUP_CODE'; readonly code: string }
+
+type VerifiedRecoveryFactor =
+  | { readonly kind: 'TOTP'; readonly matchedStep: number }
+  | { readonly kind: 'BACKUP_CODE'; readonly backupCodeId: string }
+
+function resolveRecoverySecondaryFactor(command: {
+  readonly totpCode?: string
+  readonly backupCode?: string
+}): RecoverySecondaryFactor {
+  const totp =
+    typeof command.totpCode === 'string' && command.totpCode.length > 0 ? command.totpCode : null
+  const backup =
+    typeof command.backupCode === 'string' && command.backupCode.length > 0
+      ? command.backupCode
+      : null
+
+  if ((totp !== null) === (backup !== null)) {
+    throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
+  }
+
+  if (totp !== null) {
+    return { kind: 'TOTP', code: totp }
+  }
+
+  if (backup !== null) {
+    return { kind: 'BACKUP_CODE', code: backup }
+  }
+
+  throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
+}
 
 @Injectable()
 export class AuthRecoveryService {
@@ -251,50 +288,14 @@ export class AuthRecoveryService {
       throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
     }
 
-    let matchedBackupCodeId: string | null = null
-    if (command.totpCode !== undefined) {
-      const factor = await this.repository.findActiveTotpFactor(user.userId)
-      let totpValid = false
-      if (factor !== null && factor.isActive) {
-        const secret = this.fieldCrypto.decrypt(factor.mfaSecretEncrypted)
-        const check = this.totp.verifyCode(secret, command.totpCode, now)
-        if (check.valid && check.matchedStep !== null) {
-          totpValid = await this.ephemeralStore.claimTotpStep(
-            user.userId,
-            check.matchedStep,
-            TOTP_REPLAY_TTL_SECONDS,
-          )
-        }
-      }
-      if (!totpValid) {
-        const exceeded = await this.#recordPasswordRecoveryFailure(
-          user.userId,
-          tokenRecord.recoveryTokenId,
-          ErrorCode.ERR_INVALID_CREDENTIALS,
-          command.requestId,
-          now,
-        )
-        throw new DomainError(
-          exceeded ? ErrorCode.ERR_RECOVERY_TOKEN_INVALID : ErrorCode.ERR_INVALID_CREDENTIALS,
-        )
-      }
-    } else if (command.backupCode === undefined) {
-      throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
-    } else {
-      const backupHash = this.fieldCrypto.hmacBackupCode(command.backupCode)
-      const backupRecord = await this.repository.findUnusedBackupCode(user.userId, backupHash)
-      if (backupRecord === null) {
-        await this.#recordPasswordRecoveryFailure(
-          user.userId,
-          tokenRecord.recoveryTokenId,
-          ErrorCode.ERR_RECOVERY_TOKEN_INVALID,
-          command.requestId,
-          now,
-        )
-        throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
-      }
-      matchedBackupCodeId = backupRecord.backupCodeId
-    }
+    const secondaryFactor = resolveRecoverySecondaryFactor(command)
+    const verifiedFactor = await this.#verifyRecoverySecondaryFactor(
+      user,
+      tokenRecord.recoveryTokenId,
+      secondaryFactor,
+      command.requestId,
+      now,
+    )
 
     // Check last 5 passwords outside the DB row lock (BCrypt comparisons are CPU-heavy).
     const recentHashes = await this.repository.findRecentPasswordHashes(
@@ -320,6 +321,30 @@ export class AuthRecoveryService {
         throw new DomainError(ErrorCode.ERR_PASSWORD_REUSE_NOT_ALLOWED)
       }
     }
+
+    // Claim TOTP step only after password-reuse validation succeeds so rejected retries don't burn the step.
+    if (verifiedFactor.kind === 'TOTP') {
+      const claimed = await this.ephemeralStore.claimTotpStep(
+        user.userId,
+        verifiedFactor.matchedStep,
+        TOTP_REPLAY_TTL_SECONDS,
+      )
+      if (!claimed) {
+        const exceeded = await this.#recordPasswordRecoveryFailure(
+          user.userId,
+          tokenRecord.recoveryTokenId,
+          ErrorCode.ERR_INVALID_CREDENTIALS,
+          command.requestId,
+          now,
+        )
+        throw new DomainError(
+          exceeded ? ErrorCode.ERR_RECOVERY_TOKEN_INVALID : ErrorCode.ERR_INVALID_CREDENTIALS,
+        )
+      }
+    }
+
+    const matchedBackupCodeId =
+      verifiedFactor.kind === 'BACKUP_CODE' ? verifiedFactor.backupCodeId : null
 
     const newPasswordHash = await this.passwordHasher.hash(command.newPassword)
 
@@ -726,6 +751,52 @@ export class AuthRecoveryService {
       unlockedBy: actor.userId,
       reasonCode: command.reasonCode,
       unlockedAt: now.toISOString(),
+    }
+  }
+
+  async #verifyRecoverySecondaryFactor(
+    user: AuthUserRecord,
+    recoveryTokenId: string,
+    secondaryFactor: RecoverySecondaryFactor,
+    requestId: string,
+    now: Date,
+  ): Promise<VerifiedRecoveryFactor> {
+    switch (secondaryFactor.kind) {
+      case 'TOTP': {
+        const factor = await this.repository.findActiveTotpFactor(user.userId)
+        if (factor !== null && factor.isActive) {
+          const secret = this.fieldCrypto.decrypt(factor.mfaSecretEncrypted)
+          const check = this.totp.verifyCode(secret, secondaryFactor.code, now)
+          if (check.valid && check.matchedStep !== null) {
+            return { kind: 'TOTP', matchedStep: check.matchedStep }
+          }
+        }
+        const exceeded = await this.#recordPasswordRecoveryFailure(
+          user.userId,
+          recoveryTokenId,
+          ErrorCode.ERR_INVALID_CREDENTIALS,
+          requestId,
+          now,
+        )
+        throw new DomainError(
+          exceeded ? ErrorCode.ERR_RECOVERY_TOKEN_INVALID : ErrorCode.ERR_INVALID_CREDENTIALS,
+        )
+      }
+      case 'BACKUP_CODE': {
+        const backupHash = this.fieldCrypto.hmacBackupCode(secondaryFactor.code)
+        const backupRecord = await this.repository.findUnusedBackupCode(user.userId, backupHash)
+        if (backupRecord === null) {
+          await this.#recordPasswordRecoveryFailure(
+            user.userId,
+            recoveryTokenId,
+            ErrorCode.ERR_RECOVERY_TOKEN_INVALID,
+            requestId,
+            now,
+          )
+          throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
+        }
+        return { kind: 'BACKUP_CODE', backupCodeId: backupRecord.backupCodeId }
+      }
     }
   }
 

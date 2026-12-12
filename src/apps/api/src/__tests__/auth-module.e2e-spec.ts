@@ -347,8 +347,19 @@ describe.runIf(hasInfra)(
       expect(challengeReplay.body.errorCode).toBe(ErrorCode.ERR_INVALID_CREDENTIALS)
     })
 
-    it('enforces 3-in-5m lockout with Retry-After, FROZEN block, and expired lockout auto-unlock (SR-1.2, SR-1.5)', async () => {
+    it('enforces 3-in-5m lockout with Retry-After, session revocation, FROZEN block, and expired lockout auto-unlock (SR-1.2, SR-1.5)', async () => {
       const target = await provisionUser({ tag: 'lockout' })
+      const priorTotp = generateTotpCode(target.totpSecret, Date.now() - 30_000)
+      const activeLogin = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email: target.email, password: target.password, totpCode: priorTotp })
+        .expect(200)
+      const activeCookies = parseSetCookies(activeLogin.headers['set-cookie'])
+
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', `${activeCookies.sessionPair}; ${activeCookies.csrfPair}`)
+        .expect(200)
 
       const f1 = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
@@ -369,6 +380,12 @@ describe.runIf(hasInfra)(
       expect(f3.body.errorCode).toBe(ErrorCode.ERR_ACCOUNT_LOCKED)
       expect(Number(f3.headers['retry-after'])).toBeGreaterThan(0)
       expect(notifications.lockoutNotices).toHaveLength(1)
+
+      // Lockout immediately revokes active sessions in PostgreSQL and Redis (M3)
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/me')
+        .set('Cookie', `${activeCookies.sessionPair}; ${activeCookies.csrfPair}`)
+        .expect(401)
 
       // Valid credentials still rejected while actively locked
       const totpValid = generateTotpCode(target.totpSecret, Date.now())
@@ -604,14 +621,14 @@ describe.runIf(hasInfra)(
         .expect(422)
       expect(reuseRes.body.errorCode).toBe(ErrorCode.ERR_PASSWORD_REUSE_NOT_ALLOWED)
 
-      // Valid reset with backup code completes and revokes active session immediately
+      // Same TOTP code remains valid immediately after 422 password-reuse rejection (M2)
       const newPassword = 'UpdatedSecurePass!2026'
       const confirmRes = await request(app.getHttpServer())
         .post('/api/v1/auth/recover/password/confirm')
         .send({
           resetToken,
           newPassword,
-          backupCode: customer.backupCode,
+          totpCode: currentTotp,
         })
         .expect(200)
       expect(confirmRes.body).toMatchObject({
@@ -625,13 +642,28 @@ describe.runIf(hasInfra)(
         .set('Cookie', `${cookies.sessionPair}; ${cookies.csrfPair}`)
         .expect(401)
 
+      // Backup-code confirmation also succeeds on a fresh reset token
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/recover/password/request')
+        .send({ email: customer.email })
+        .expect(202)
+      const backupResetToken = notifications.passwordResets[1]!.resetToken
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/recover/password/confirm')
+        .send({
+          resetToken: backupResetToken,
+          newPassword: 'SecondSecurePass!2026',
+          backupCode: customer.backupCode,
+        })
+        .expect(200)
+
       // > 3 failed recovery attempts trigger ERR_RECOVERY_TOKEN_INVALID & escalation audit
       const limitedUser = await provisionUser({ tag: 'pwlimit' })
       await request(app.getHttpServer())
         .post('/api/v1/auth/recover/password/request')
         .send({ email: limitedUser.email })
         .expect(202)
-      const limitedToken = notifications.passwordResets[1]!.resetToken
+      const limitedToken = notifications.passwordResets[2]!.resetToken
 
       await request(app.getHttpServer())
         .post('/api/v1/auth/recover/password/confirm')

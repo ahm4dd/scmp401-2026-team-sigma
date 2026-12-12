@@ -336,6 +336,8 @@ describe('auth service (application layer)', () => {
       }),
     )
 
+    expect(repository.revokeAllSessionsForUser).toHaveBeenCalledWith(TX, USER_ID, NOW)
+    expect(ephemeralStore.revokeAllUserSessions).toHaveBeenCalledWith(USER_ID, ['jti-1', 'jti-2'])
     expect(notifications.dispatchLockoutNotice).toHaveBeenCalledWith(
       expect.objectContaining({ userId: USER_ID, requestId: 'req_lock3' }),
     )
@@ -632,7 +634,15 @@ describe('auth service (application layer)', () => {
       expect.objectContaining({ code: ErrorCode.ERR_UNAUTHORIZED_ACCESS }),
     )
 
-    expect(await service.revokeAllUserSessions(USER_ID, TX)).toBe(2)
+    expect(await service.revokeSessionsInTx(TX, USER_ID)).toEqual(['jti-1', 'jti-2'])
+    expect(ephemeralStore.revokeAllUserSessions).not.toHaveBeenCalled()
+    expect(await service.evictRevokedSessionsFromCache(USER_ID, ['jti-1'])).toBe(2)
+    expect(ephemeralStore.revokeAllUserSessions).toHaveBeenCalledWith(USER_ID, ['jti-1'])
+
+    ephemeralStore.revokeAllUserSessions.mockClear()
+    unitOfWork.run.mockRejectedValueOnce(new Error('db rollback'))
+    await expect(service.revokeAllUserSessions(USER_ID)).rejects.toThrowError('db rollback')
+    expect(ephemeralStore.revokeAllUserSessions).not.toHaveBeenCalled()
   })
 
   it('commits audit telemetry before throwing when concurrent FROZEN or LOCKED state is observed inside #issueSession', async () => {
