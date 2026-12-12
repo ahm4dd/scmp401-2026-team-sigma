@@ -54,13 +54,13 @@ These wireframes were generated in **Google Stitch** and refined as standalone, 
 
 ---
 
-## 4. Contract Gaps These Screens Work Around
+## 4. Contract Gaps & `#138` Resolution
 
-These are limits of the frozen v1 contract, not design choices. They are tracked in [#138](https://github.com/ahm4dd/scmp401-2026-team-sigma/issues/138), which needs a decision before any screen does more (AGENTS.md §9).
+These four gaps were surfaced during the wireframe review and resolved under [#138](https://github.com/ahm4dd/scmp401-2026-team-sigma/issues/138):
 
-| Gap                                                       | Affected screens | What the screen does today                                       |
-| :-------------------------------------------------------- | :--------------- | :--------------------------------------------------------------- |
-| No payee lookup: transfers take `toAccountId` (UUID) only | `09`, `10`       | Asks for the recipient's account ID; shows no owner name         |
-| No account search by number, name or email for staff      | `14`             | Looks up by UUID copied from an audit-report row                 |
-| Risk rows carry `userId` only, with no accounts per user  | `13`             | Offers "Copy userId" (for Early Unlock); no direct Freeze action |
-| No self-service MFA enrolment                             | `02`             | Explains that the bank issues the authenticator and backup codes |
+| Gap                                                       | Affected screens | `#138` Decision & Outcome                                                                                                                       |
+| :-------------------------------------------------------- | :--------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| No payee lookup: transfers take `toAccountId` (UUID) only | `09`, `10`       | **Added:** `POST /api/v1/transfers` and `POST /api/v1/auth/mfa/step-up` (`TRANSFER`) accept `toAccountNumber` (XOR `toAccountId`), no name leak |
+| No account search by number, name or email for staff      | `14`             | **Added:** `GET /api/v1/admin/accounts?accountNumber=...` (exact match only, audited, returns `AccountResponse[]` with `version`)               |
+| Risk rows carry `userId` only, with no accounts per user  | `13`             | **Added:** covered via `GET /api/v1/admin/accounts?userId=...` drilldown (no report schema change)                                              |
+| No self-service MFA enrolment                             | `02`             | **Accepted as v1 limit:** onboarding & initial MFA are staff-assisted in v1; recovery re-enrolment uses ADR 0014; no SRS change                 |

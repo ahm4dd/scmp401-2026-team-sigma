@@ -9,8 +9,10 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type { AccountRepositoryPort } from '@/modules/accounts/application/ports/account.repository.port.js'
 import type { AccountsUnitOfWorkPort } from '@/modules/accounts/application/ports/accounts-unit-of-work.port.js'
+import type { LedgerRepositoryPort } from '@/modules/accounts/application/ports/ledger.repository.port.js'
 import type { SessionRevocationPort } from '@/modules/auth/application/ports/session-revocation.port.js'
 import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
+import type { RiskEvaluationPort } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
 const TX = Object.freeze({}) as TransactionContext
@@ -48,10 +50,23 @@ function createHarness(
   }
   const accountRepository = {
     findById: vi.fn().mockResolvedValue(account),
+    findByAccountNumber: vi.fn().mockResolvedValue(account),
+    findAllByUserId: vi.fn().mockResolvedValue(account ? [account] : []),
     findByIdForUpdate: vi.fn().mockResolvedValue(account),
     updateStatusAndVersion: vi.fn().mockResolvedValue(undefined),
     countFrozenByUserId: vi.fn().mockResolvedValue(otherFrozenAccounts),
   } as unknown as AccountRepositoryPort
+
+  const ledgerRepository = {
+    getPendingHoldTotal: vi.fn().mockResolvedValue(Money.zero()),
+  } as unknown as LedgerRepositoryPort
+
+  const riskEvaluationPort = {
+    getRiskProfileByUserId: vi.fn().mockResolvedValue({
+      riskTier: 'LOW',
+      currentOverdraftLimit: Money.fromDb('500.0000'),
+    }),
+  } as unknown as RiskEvaluationPort
 
   const sessionRevocationPort = {
     revokeSessionsInTx: vi.fn().mockResolvedValue(['jti-1']),
@@ -75,10 +90,14 @@ function createHarness(
     adapter: new AccountGovernanceAdapter(
       unitOfWork,
       accountRepository,
+      ledgerRepository,
+      riskEvaluationPort,
       sessionRevocationPort,
       outboxWriter,
     ),
     accountRepository,
+    ledgerRepository,
+    riskEvaluationPort,
     sessionRevocationPort,
     outboxWriter,
   }
@@ -312,5 +331,77 @@ describe('account governance adapter (SR-1.5, SR-4.4, ADR 0013)', () => {
         occurredAt: NOW,
       }),
     ).rejects.toMatchObject({ code: ErrorCode.ERR_PRECONDITION_FAILED })
+  })
+
+  it('looks up accounts by exact accountNumber or userId and always appends a UUID-safe outbox audit event', async () => {
+    const byNumber = createHarness(makeAggregate('ACTIVE', 5))
+    const found = await byNumber.adapter.lookupAccountsForGovernance({
+      accountNumber: 'SIGMA-000001',
+      actorId: ACTOR_ID,
+      actorRole: Role.ADMIN_AUDITOR,
+      requestId: 'req_lookup_1',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+
+    expect(found.total).toBe(1)
+    expect(found.data[0]?.version).toBe(5)
+    expect(found.data[0]?.overdraftLimit).toBe('100.0000')
+    expect(byNumber.outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        eventType: 'admin.account_lookup',
+        aggregateId: ACCOUNT_ID,
+        audit: expect.objectContaining({
+          actorId: ACTOR_ID,
+          accountId: ACCOUNT_ID,
+          resourceId: ACCOUNT_ID,
+          action: 'admin.account_lookup',
+          outcome: 'SUCCESS',
+        }),
+        data: expect.objectContaining({
+          filterType: 'accountNumber',
+          filterValue: 'SIGMA-000001',
+          matchCount: 1,
+        }),
+      }),
+    ])
+
+    const byUser = createHarness(makeAggregate('ACTIVE', 2))
+    const byUserResult = await byUser.adapter.lookupAccountsForGovernance({
+      userId: OWNER_ID,
+      actorId: ACTOR_ID,
+      actorRole: Role.BANK_STAFF,
+      requestId: 'req_lookup_user',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+    expect(byUserResult.total).toBe(1)
+    expect(byUserResult.data[0]?.accountId).toBe(ACCOUNT_ID)
+
+    const miss = createHarness(null)
+    const empty = await miss.adapter.lookupAccountsForGovernance({
+      accountNumber: 'SIGMA-999999',
+      actorId: ACTOR_ID,
+      actorRole: Role.BANK_STAFF,
+      requestId: 'req_lookup_2',
+      eventId: EVENT_ID,
+      occurredAt: NOW,
+    })
+
+    expect(empty).toEqual({ object: 'list', data: [], total: 0 })
+    expect(miss.outboxWriter.append).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        aggregateId: ACTOR_ID,
+        audit: expect.objectContaining({
+          accountId: null,
+          resourceId: null,
+        }),
+        data: expect.objectContaining({
+          filterType: 'accountNumber',
+          filterValue: 'SIGMA-999999',
+          matchCount: 0,
+        }),
+      }),
+    ])
   })
 })

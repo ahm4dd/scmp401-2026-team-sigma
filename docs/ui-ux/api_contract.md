@@ -313,20 +313,21 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.4 Atomic Financial Mutations (`UR-4`–`UR-7`, `SR-3.1`, `SR-3.2`, `SR-3.4`, `SR-3.5`, `UC-03`, `UC-05`–`UC-07`)
 
-| Method | Path                                      | Auth / Role                            | Durability / Controls                   | Success | SRS Trace     |
-| :----- | :---------------------------------------- | :------------------------------------- | :-------------------------------------- | :------ | :------------ |
-| `POST` | `/api/v1/accounts/:accountId/deposits`    | `CUSTOMER` (owner)                     | CSRF, `@Idempotent()`                   | `201`   | SR-3.2, UC-05 |
-| `POST` | `/api/v1/accounts/:accountId/withdrawals` | `CUSTOMER` (owner)                     | CSRF, `@Idempotent()`                   | `201`   | SR-3.1, UC-03 |
-| `POST` | `/api/v1/transfers`                       | `CUSTOMER` (source owner)              | CSRF, `@Idempotent()`, step-up `>$2.5k` | `201`   | SR-3.4, UC-06 |
-| `GET`  | `/api/v1/transfers/:transferId`           | Participant or `BANK_STAFF`/`AUDITOR`  | —                                       | `200`   | SR-3.4, UC-06 |
-| `GET`  | `/api/v1/merchants`                       | Authenticated                          | —                                       | `200`   | SR-3.5, UC-07 |
-| `POST` | `/api/v1/payments`                        | `CUSTOMER` (source owner)              | CSRF, `@Idempotent()`                   | `201`   | SR-3.5, UC-07 |
-| `GET`  | `/api/v1/payments/:paymentId`             | Owner or `BANK_STAFF`, `ADMIN_AUDITOR` | —                                       | `200`   | SR-3.5, UC-07 |
+| Method | Path                                      | Auth / Role                            | Durability / Controls                                                        | Success | SRS Trace     |
+| :----- | :---------------------------------------- | :------------------------------------- | :--------------------------------------------------------------------------- | :------ | :------------ |
+| `POST` | `/api/v1/accounts/:accountId/deposits`    | `CUSTOMER` (owner)                     | CSRF, `@Idempotent()`                                                        | `201`   | SR-3.2, UC-05 |
+| `POST` | `/api/v1/accounts/:accountId/withdrawals` | `CUSTOMER` (owner)                     | CSRF, `@Idempotent()`                                                        | `201`   | SR-3.1, UC-03 |
+| `POST` | `/api/v1/transfers`                       | `CUSTOMER` (source owner)              | CSRF, `@Idempotent()`, step-up `>$2.5k`, `toAccountId` XOR `toAccountNumber` | `201`   | SR-3.4, UC-06 |
+| `GET`  | `/api/v1/transfers/:transferId`           | Participant or `BANK_STAFF`/`AUDITOR`  | —                                                                            | `200`   | SR-3.4, UC-06 |
+| `GET`  | `/api/v1/merchants`                       | Authenticated                          | —                                                                            | `200`   | SR-3.5, UC-07 |
+| `POST` | `/api/v1/payments`                        | `CUSTOMER` (source owner)              | CSRF, `@Idempotent()`                                                        | `201`   | SR-3.5, UC-07 |
+| `GET`  | `/api/v1/payments/:paymentId`             | Owner or `BANK_STAFF`, `ADMIN_AUDITOR` | —                                                                            | `200`   | SR-3.5, UC-07 |
 
 ### 7.5 Admin Governance & Reporting (`UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `UC-09`, `UC-10`)
 
 | Method | Path                                      | Auth / Role                   | Controls / Query                                                            | Success        | SRS Trace                         |
 | :----- | :---------------------------------------- | :---------------------------- | :-------------------------------------------------------------------------- | :------------- | :-------------------------------- |
+| `GET`  | `/api/v1/admin/accounts`                  | `BANK_STAFF`, `ADMIN_AUDITOR` | Exact `accountNumber` XOR `userId` (`no-store`), audited                    | `200`          | UR-9, SR-4.4, UC-09, UC-10        |
 | `POST` | `/api/v1/accounts/:accountId/freeze`      | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason; owner login `FROZEN`           | `200` + `ETag` | SR-4.4, UC-10, ADR 0013, ADR 0015 |
 | `POST` | `/api/v1/accounts/:accountId/unfreeze`    | `BANK_STAFF`                  | CSRF, `If-Match`, dual-log; owner login `ACTIVE` if no other frozen account | `200` + `ETag` | SR-1.5, SR-4.4, UC-10, ADR 0015   |
 | `GET`  | `/api/v1/admin/reports/financial-summary` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format`                                                      | `200`          | SR-4.2, UC-09                     |
@@ -354,3 +355,11 @@ These 11 decisions close the open questions previously listed in [Rule 06](../..
 | 9   | Payment fee schedule (`P + Fee`, `SR-3.5`)        | Per-merchant `fee_amount numeric(19,4)` (default `"0.0000"` in seeds)                                                                                                                                                                                                                                          |
 | 10  | Operations capped during 24 h MFA-reset cooldown  | All outbound `POST /transfers` and `POST /payments` combined capped at `$200.00/day` for 24 h (`ERR_RECOVERY_COOLDOWN_LIMIT`)                                                                                                                                                                                  |
 | 11  | Payment gateway timeout behavior (`SR-3.5`)       | Atomically release `PENDING_SETTLEMENT` hold, write failure audit event, return `504 ERR_PAYMENT_GATEWAY_TIMEOUT`                                                                                                                                                                                              |
+
+---
+
+## 9. Known v1 Limitations (`#138`)
+
+- **Initial onboarding & MFA enrolment (`SR-1.1`, `SR-1.4`):** Initial customer provisioning, TOTP secret issuance, and backup codes are staff-assisted / pre-seeded for Milestone 3 v1; there is no public self-registration or self-service initial MFA enrolment endpoint. Lost-device TOTP re-enrolment uses `POST /api/v1/auth/recover/mfa` per [ADR 0014](../adr/0014-mfa-re-enrolment-after-recovery.md).
+- **Non-enumerating payee resolution:** `POST /api/v1/transfers` and `POST /api/v1/auth/mfa/step-up` (`action: 'TRANSFER'`) accept `toAccountNumber` (exact `SIGMA-...`, mutually exclusive with `toAccountId`), resolving the destination inside the transfer transaction without exposing recipient names or emails.
+- **Exact-match staff account lookup:** `GET /api/v1/admin/accounts` accepts an exact `accountNumber` or `userId` only (no partial, wildcard, or name/email search), returns `AccountResponse[]` (including each account's `version` for `If-Match`), and logs every lookup (including 0-match queries) as `admin.account_lookup`.

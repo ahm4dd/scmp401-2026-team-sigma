@@ -464,8 +464,97 @@ describe('transfers service (SR-3.4, SR-1.4, DR-2)', () => {
     expect(accountLedgerPort.lockAccountsForTransfer).toHaveBeenCalledWith(
       TX,
       SRC_ID,
-      DST_ID,
+      { kind: 'ID', accountId: DST_ID },
       USER_A,
+    )
+  })
+
+  it('supports transfers via toAccountNumber including step-up binding, missing destination, and self-transfer detection', async () => {
+    accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
+      source: makeSnapshot({ balance: Money.fromDb('1000.0000') }),
+      destination: makeSnapshot({
+        accountId: DST_ID,
+        accountNumber: 'SIGMA-000002',
+        userId: USER_B,
+        balance: Money.fromDb('200.0000'),
+      }),
+    })
+
+    const created = await service.createTransfer(
+      createBaseCommand({
+        toAccountId: undefined,
+        toAccountNumber: 'SIGMA-000002',
+        amount: '150.00',
+      }),
+    )
+    expect(accountLedgerPort.lockAccountsForTransfer).toHaveBeenCalledWith(
+      TX,
+      SRC_ID,
+      { kind: 'NUMBER', accountNumber: 'SIGMA-000002' },
+      undefined,
+    )
+    expect(created).toEqual({
+      replayed: false,
+      body: expect.objectContaining({
+        toAccountId: DST_ID,
+        amount: '150.0000',
+      }),
+    })
+
+    // High-value transfer binds toAccountNumber into StepUpMfaPort
+    stepUpMfaPort.verifyAndConsume.mockResolvedValueOnce(undefined)
+    accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
+      source: makeSnapshot({ balance: Money.fromDb('4000.0000') }),
+      destination: makeSnapshot({
+        accountId: DST_ID,
+        accountNumber: 'SIGMA-000002',
+        userId: USER_B,
+        balance: Money.fromDb('200.0000'),
+      }),
+    })
+    await service.createTransfer(
+      createBaseCommand({
+        toAccountId: undefined,
+        toAccountNumber: 'SIGMA-000002',
+        amount: '3000.00',
+        stepUpToken: 'step-up-num',
+      }),
+    )
+    expect(stepUpMfaPort.verifyAndConsume).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: {
+          action: 'TRANSFER',
+          fromAccountId: SRC_ID,
+          toAccountNumber: 'SIGMA-000002',
+          amount: '3000.0000',
+        },
+      }),
+    )
+
+    // Unknown toAccountNumber returns uniform 422 ERR_INVALID_DESTINATION_ACCOUNT
+    accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
+      source: makeSnapshot({ balance: Money.fromDb('1000.0000') }),
+      destination: null,
+    })
+    await expect(
+      service.createTransfer(
+        createBaseCommand({ toAccountId: undefined, toAccountNumber: 'SIGMA-999999' }),
+      ),
+    ).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_INVALID_DESTINATION_ACCOUNT }),
+    )
+
+    // Self-transfer via own account number returns 422 ERR_SELF_TRANSFER_NOT_ALLOWED
+    accountLedgerPort.lockAccountsForTransfer.mockResolvedValueOnce({
+      source: makeSnapshot({ balance: Money.fromDb('1000.0000') }),
+      destination: makeSnapshot({ accountId: SRC_ID, accountNumber: 'SIGMA-000001' }),
+    })
+    await expect(
+      service.createTransfer(
+        createBaseCommand({ toAccountId: undefined, toAccountNumber: 'SIGMA-000001' }),
+      ),
+    ).rejects.toThrowError(
+      expect.objectContaining({ code: ErrorCode.ERR_SELF_TRANSFER_NOT_ALLOWED }),
     )
   })
 })

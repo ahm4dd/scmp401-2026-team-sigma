@@ -6,6 +6,10 @@ import { ACCOUNTS_UNIT_OF_WORK_TOKEN } from '@/modules/accounts/application/port
 import { IDEMPOTENCY_STORE_PORT_TOKEN } from '@/modules/accounts/application/ports/idempotency-store.port.js'
 import { LEDGER_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/ledger.repository.port.js'
 import {
+  fallbackRiskTier,
+  toAccountSummaryView,
+} from '@/modules/accounts/application/services/account-summary.mapper.js'
+import {
   ACCOUNTS_OUTBOX_EVENT_TYPE,
   toAccountsOutboxMessages,
   toDepositCeilingAmlAuditMessage,
@@ -43,12 +47,10 @@ import type {
   TransactionStatusValue,
   TransactionTypeValue,
 } from '@/modules/accounts/application/ports/ledger.repository.port.js'
+import type { AccountSummaryView } from '@/modules/accounts/application/services/account-summary.mapper.js'
 import type { AccountStatusValue } from '@/modules/accounts/domain/accounts.constants.js'
 import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
-import type {
-  AccountEligibilityDecision,
-  RiskEvaluationPort,
-} from '@/modules/risk/application/ports/risk-evaluation.port.js'
+import type { RiskEvaluationPort } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
 import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 import type { AccountTypeValue } from '@/shared-kernel/domain/enums/account-type.enum.js'
@@ -74,23 +76,7 @@ export interface CreateAccountCommand {
   readonly ownerUserId?: string
 }
 
-export interface AccountSummaryView {
-  readonly accountId: string
-  readonly accountNumber: string
-  readonly userId: string
-  readonly accountType: AccountTypeValue
-  readonly accountStatus: AccountStatusValue
-  readonly currency: 'USD'
-  readonly balance: string
-  readonly availableBalance: string
-  readonly overdraftLimit: string
-  readonly minBalanceFloor: string
-  readonly interestRate: string
-  readonly trustTier: AccountEligibilityDecision['riskTier']
-  readonly version: number
-  readonly createdAt: string
-  readonly updatedAt: string
-}
+export type { AccountSummaryView } from '@/modules/accounts/application/services/account-summary.mapper.js'
 
 export interface ListMyAccountsQuery {
   readonly userId: string
@@ -211,44 +197,6 @@ export type IdempotentMutationResult<T> =
 
 function formatAccountNumber(accountId: string): string {
   return `SIGMA-${accountId.replaceAll('-', '').slice(0, 16).toUpperCase()}`
-}
-
-function fallbackRiskTier(account: AccountAggregate): AccountEligibilityDecision['riskTier'] {
-  if (account.accountType === AccountType.CURRENT) {
-    if (account.overdraftLimit.gte(Money.fromDb('500.0000'))) {
-      return 'LOW'
-    }
-    if (account.overdraftLimit.gte(Money.fromDb('200.0000'))) {
-      return 'MEDIUM'
-    }
-  }
-  return 'HIGH'
-}
-
-function toAccountSummaryView(
-  account: AccountAggregate,
-  pendingHolds: Money,
-  trustTier: AccountEligibilityDecision['riskTier'],
-  riskCurrentOverdraftLimit?: Money,
-): AccountSummaryView {
-  const effectiveOverdraft = account.effectiveOverdraftLimit(riskCurrentOverdraftLimit)
-  return {
-    accountId: account.id,
-    accountNumber: account.accountNumber,
-    userId: account.userId,
-    accountType: account.accountType,
-    accountStatus: account.status,
-    currency: account.currency,
-    balance: account.balance.toDb(),
-    availableBalance: account.availableBalance(pendingHolds, riskCurrentOverdraftLimit).toDb(),
-    overdraftLimit: effectiveOverdraft.toDb(),
-    minBalanceFloor: account.minBalanceFloor.toDb(),
-    interestRate: account.interestRate,
-    trustTier,
-    version: account.version,
-    createdAt: account.createdAt.toISOString(),
-    updatedAt: account.updatedAt.toISOString(),
-  }
 }
 
 function encodeHistoryCursor(record: TransactionHistoryRecord): string {

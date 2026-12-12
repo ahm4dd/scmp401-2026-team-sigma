@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { transactionStatusSchema } from '@/common/enums.schema.js'
 import {
+  accountNumberSchema,
   currencySchema,
   moneyAmountOutputSchema,
   transactionAmountInputSchema,
@@ -25,9 +26,15 @@ export const createTransferRequestSchema = z
       description: 'Source account UUID owned by the authenticated customer.',
       examples: ['550e8400-e29b-41d4-a716-446655440000'],
     }),
-    toAccountId: uuidV4Schema.meta({
-      description: 'Active destination account UUID (must differ from fromAccountId).',
+    toAccountId: uuidV4Schema.optional().meta({
+      description:
+        'Active destination account UUID (mutually exclusive with toAccountNumber; must differ from fromAccountId).',
       examples: ['660e8400-e29b-41d4-a716-446655440001'],
+    }),
+    toAccountNumber: accountNumberSchema.optional().meta({
+      description:
+        'Active destination account number (mutually exclusive with toAccountId; resolved in transaction with no owner name returned).',
+      examples: ['SIGMA-000002'],
     }),
     amount: transactionAmountInputSchema.meta({
       description:
@@ -45,8 +52,20 @@ export const createTransferRequestSchema = z
         examples: ['Invoice settlement #42'],
       }),
   })
+  .superRefine((data, ctx) => {
+    const hasAccountId = data.toAccountId !== undefined
+    const hasAccountNumber = data.toAccountNumber !== undefined
+    if (hasAccountId === hasAccountNumber) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['toAccountId'],
+        message: 'Provide exactly one of toAccountId or toAccountNumber.',
+      })
+    }
+  })
   .meta({
-    description: 'Atomic double-entry monetary transfer request payload (UR-6, SR-3.4, UC-06).',
+    description:
+      'Atomic double-entry monetary transfer request payload; supply exactly one of toAccountId or toAccountNumber (UR-6, SR-3.4, UC-06).',
   })
 
 export const transferResponseSchema = z

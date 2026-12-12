@@ -74,6 +74,22 @@ describe('aes-256-gcm crypto adapter (F13, F18, ADR 0004)', () => {
     expect(hashA).toBe(hashB)
     expect(hashA).toMatch(/^[0-9a-f]{64}$/u)
 
+    const hashByNumber = crypto.canonicalStepUpPayloadHash({
+      action: 'TRANSFER',
+      fromAccountId: 'a1',
+      toAccountNumber: 'SIGMA-000002',
+      amount: '3000.00',
+    })
+    const hashByNumberNormalized = crypto.canonicalStepUpPayloadHash({
+      action: 'TRANSFER',
+      fromAccountId: 'a1',
+      toAccountNumber: 'SIGMA-000002',
+      amount: '3000.0000',
+    })
+    expect(hashByNumber).toBe(hashByNumberNormalized)
+    expect(hashByNumber).not.toBe(hashA)
+    expect(hashByNumber).toMatch(/^[0-9a-f]{64}$/u)
+
     expect(
       crypto.canonicalStepUpPayloadHash({
         action: 'ACCOUNT_FREEZE',

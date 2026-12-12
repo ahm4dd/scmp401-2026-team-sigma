@@ -11,6 +11,7 @@ import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import type {
   AccountGovernancePort,
   AccountGovernanceTransitionResult,
+  LookupAccountsForGovernanceResult,
 } from '@/modules/accounts/application/ports/account-governance.port.js'
 import type { SessionRevocationPort } from '@/modules/auth/application/ports/session-revocation.port.js'
 import type { StepUpMfaPort } from '@/modules/auth/application/ports/step-up-mfa.port.js'
@@ -40,8 +41,16 @@ export interface UnfreezeAccountCommand {
   readonly requestId: string
 }
 
+export interface LookupAdminAccountsQuery {
+  readonly accountNumber?: string
+  readonly userId?: string
+  readonly actorId: string
+  readonly actorRole: RoleValue
+  readonly requestId: string
+}
+
 /**
- * Administrative Account Governance Service (`freeze` / `unfreeze`, SR-1.5, SR-4.4, ADR 0013).
+ * Administrative Account Governance Service (`freeze` / `unfreeze` / exact lookup, SR-1.5, SR-4.4, ADR 0013).
  *
  * Enforces strong optimistic `If-Match` concurrency control, step-up MFA on freeze,
  * atomic DB session revocation inside TX, and post-commit Redis session eviction.
@@ -149,5 +158,19 @@ export class AdminGovernanceService {
     })
 
     return outcome.transition
+  }
+
+  async lookupAccounts(
+    query: LookupAdminAccountsQuery,
+  ): Promise<LookupAccountsForGovernanceResult> {
+    return this.accountGovernancePort.lookupAccountsForGovernance({
+      ...(query.accountNumber === undefined ? {} : { accountNumber: query.accountNumber }),
+      ...(query.userId === undefined ? {} : { userId: query.userId }),
+      actorId: query.actorId,
+      actorRole: query.actorRole,
+      requestId: query.requestId,
+      eventId: this.idGenerator.nextId(),
+      occurredAt: this.clock.now(),
+    })
   }
 }

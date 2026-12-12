@@ -116,12 +116,29 @@ describe('account ledger adapter', () => {
     accountRepository.findById
       .mockResolvedValueOnce(makeAccount(SRC_ID, '3000.0000'))
       .mockResolvedValueOnce(null)
-    const preFlight = await adapter.getTransferPreFlightContext(SRC_ID, DST_ID, USER_ID, NOW, NOW)
+    const preFlight = await adapter.getTransferPreFlightContext(
+      SRC_ID,
+      { kind: 'ID', accountId: DST_ID },
+      USER_ID,
+      NOW,
+      NOW,
+    )
     expect(preFlight.source?.accountId).toBe(SRC_ID)
     expect(preFlight.destination).toBeNull()
     expect(preFlight.sourcePendingHolds).toEqual(Money.fromDb('50.0000'))
     expect(preFlight.dailyTransferTotalUtc).toEqual(Money.fromDb('100.0000'))
     expect(preFlight.dailyOutboundTotalUtc).toEqual(Money.fromDb('150.0000'))
+
+    accountRepository.findById.mockResolvedValueOnce(makeAccount(SRC_ID, '3000.0000'))
+    accountRepository.findByAccountNumber.mockResolvedValueOnce(makeAccount(DST_ID, '200.0000'))
+    const preFlightByNumber = await adapter.getTransferPreFlightContext(
+      SRC_ID,
+      { kind: 'NUMBER', accountNumber: 'SIGMA-2' },
+      USER_ID,
+      NOW,
+      NOW,
+    )
+    expect(preFlightByNumber.destination?.accountId).toBe(DST_ID)
   })
 
   it('locks transfer accounts and handles missing source or destination gracefully', async () => {
@@ -134,12 +151,46 @@ describe('account ledger adapter', () => {
       )
       .mockResolvedValueOnce(new Map())
 
-    const locked = await adapter.lockAccountsForTransfer(TX, SRC_ID, DST_ID)
+    const locked = await adapter.lockAccountsForTransfer(TX, SRC_ID, {
+      kind: 'ID',
+      accountId: DST_ID,
+    })
     expect(locked.source?.accountId).toBe(SRC_ID)
     expect(locked.destination?.accountId).toBe(DST_ID)
 
-    const missing = await adapter.lockAccountsForTransfer(TX, SRC_ID, DST_ID)
+    const missing = await adapter.lockAccountsForTransfer(TX, SRC_ID, {
+      kind: 'ID',
+      accountId: DST_ID,
+    })
     expect(missing).toEqual({ source: null, destination: null })
+
+    accountRepository.findIdByAccountNumber
+      .mockResolvedValueOnce(DST_ID)
+      .mockResolvedValueOnce(null)
+    accountRepository.findByIdsForUpdate
+      .mockResolvedValueOnce(
+        new Map([
+          [SRC_ID, makeAccount(SRC_ID, '1000.0000')],
+          [DST_ID, makeAccount(DST_ID, '500.0000')],
+        ]),
+      )
+      .mockResolvedValueOnce(new Map([[SRC_ID, makeAccount(SRC_ID, '1000.0000')]]))
+
+    const lockedByNumber = await adapter.lockAccountsForTransfer(TX, SRC_ID, {
+      kind: 'NUMBER',
+      accountNumber: 'SIGMA-2',
+    })
+    expect(accountRepository.findIdByAccountNumber).toHaveBeenCalledWith('SIGMA-2', TX)
+    expect(accountRepository.findByIdsForUpdate).toHaveBeenCalledWith(TX, [SRC_ID, DST_ID])
+    expect(lockedByNumber.destination?.accountId).toBe(DST_ID)
+
+    const missingByNumber = await adapter.lockAccountsForTransfer(TX, SRC_ID, {
+      kind: 'NUMBER',
+      accountNumber: 'SIGMA-MISSING',
+    })
+    expect(accountRepository.findByIdsForUpdate).toHaveBeenLastCalledWith(TX, [SRC_ID])
+    expect(missingByNumber.source?.accountId).toBe(SRC_ID)
+    expect(missingByNumber.destination).toBeNull()
 
     const extraOwnerAccId = '770e8400-e29b-41d4-a716-446655440002'
     accountRepository.findAccountIdsByUserId.mockResolvedValueOnce([SRC_ID, extraOwnerAccId])
@@ -151,7 +202,12 @@ describe('account ledger adapter', () => {
       ]),
     )
 
-    const cooldownLocked = await adapter.lockAccountsForTransfer(TX, SRC_ID, DST_ID, USER_ID)
+    const cooldownLocked = await adapter.lockAccountsForTransfer(
+      TX,
+      SRC_ID,
+      { kind: 'ID', accountId: DST_ID },
+      USER_ID,
+    )
     expect(accountRepository.findAccountIdsByUserId).toHaveBeenCalledWith(USER_ID, TX)
     expect(accountRepository.findByIdsForUpdate).toHaveBeenLastCalledWith(TX, [
       SRC_ID,

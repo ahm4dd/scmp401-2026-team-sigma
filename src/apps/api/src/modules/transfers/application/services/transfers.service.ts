@@ -19,6 +19,7 @@ import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type {
   AccountLedgerPort,
+  TransferDestinationRef,
   TransferIdempotencyContext,
 } from '@/modules/accounts/application/ports/account-ledger.port.js'
 import type { RecoveryCooldownPort } from '@/modules/auth/application/ports/recovery-cooldown.port.js'
@@ -44,7 +45,8 @@ export interface CreateTransferCommand {
   readonly actorRole: RoleValue
   readonly requestId: string
   readonly fromAccountId: string
-  readonly toAccountId: string
+  readonly toAccountId?: string
+  readonly toAccountNumber?: string
   readonly amount: string
   readonly referenceNote?: string
   readonly stepUpToken?: string
@@ -110,7 +112,10 @@ export class TransfersService {
 
   async createTransfer(command: CreateTransferCommand): Promise<TransferMutationResult> {
     const amount = Money.parsePositiveAmount(command.amount, ErrorCode.ERR_INVALID_AMOUNT)
-    TransferAggregate.assertNotSelfTransfer(command.fromAccountId, command.toAccountId)
+    const destinationRef = this.#resolveDestinationRef(command)
+    if (destinationRef.kind === 'ID') {
+      TransferAggregate.assertNotSelfTransfer(command.fromAccountId, destinationRef.accountId)
+    }
 
     const referenceNote = command.referenceNote ?? null
     const preCheckNow = this.clock.now()
@@ -143,7 +148,7 @@ export class TransfersService {
       const { utcDayStart, utcDayEnd } = getUtcDayRange(preCheckNow)
       const preFlight = await this.accountLedgerPort.getTransferPreFlightContext(
         command.fromAccountId,
-        command.toAccountId,
+        destinationRef,
         command.actorId,
         utcDayStart,
         utcDayEnd,
@@ -154,6 +159,12 @@ export class TransfersService {
         }
         if (preFlight.source.userId !== command.actorId) {
           throw new DomainError(ErrorCode.ERR_FORBIDDEN_RESOURCE)
+        }
+        if (preFlight.destination !== null) {
+          TransferAggregate.assertNotSelfTransfer(
+            command.fromAccountId,
+            preFlight.destination.accountId,
+          )
         }
         TransferAggregate.execute({
           transferId: '00000000-0000-4000-8000-000000000000',
@@ -183,16 +194,25 @@ export class TransfersService {
       // lock timeout intentionally requires a fresh step-up token because Redis I/O is prohibited
       // inside the row-locked DB transaction.
       const trimmedToken = command.stepUpToken?.trim()
+      const stepUpPayload =
+        destinationRef.kind === 'ID'
+          ? ({
+              action: 'TRANSFER',
+              fromAccountId: command.fromAccountId,
+              toAccountId: destinationRef.accountId,
+              amount: amount.toDb(),
+            } as const)
+          : ({
+              action: 'TRANSFER',
+              fromAccountId: command.fromAccountId,
+              toAccountNumber: destinationRef.accountNumber,
+              amount: amount.toDb(),
+            } as const)
       try {
         await this.stepUpMfaPort.verifyAndConsume({
           userId: command.actorId,
           role: command.actorRole,
-          payload: {
-            action: 'TRANSFER',
-            fromAccountId: command.fromAccountId,
-            toAccountId: command.toAccountId,
-            amount: amount.toDb(),
-          },
+          payload: stepUpPayload,
           token: trimmedToken === undefined || trimmedToken.length === 0 ? undefined : trimmedToken,
           requestId: command.requestId,
         })
@@ -211,7 +231,7 @@ export class TransfersService {
           const { source, destination } = await this.accountLedgerPort.lockAccountsForTransfer(
             tx,
             command.fromAccountId,
-            command.toAccountId,
+            destinationRef,
             inRecoveryCooldown ? command.actorId : undefined,
           )
 
@@ -234,6 +254,10 @@ export class TransfersService {
               status: replay.responseStatus,
               body: replay.responseBody,
             }
+          }
+
+          if (destination !== null) {
+            TransferAggregate.assertNotSelfTransfer(source.accountId, destination.accountId)
           }
 
           const { utcDayStart, utcDayEnd } = getUtcDayRange(now)
@@ -405,6 +429,18 @@ export class TransfersService {
     }
   }
 
+  #resolveDestinationRef(command: CreateTransferCommand): TransferDestinationRef {
+    const hasAccountId = command.toAccountId !== undefined
+    const hasAccountNumber = command.toAccountNumber !== undefined
+    if (hasAccountId === hasAccountNumber) {
+      throw new DomainError(ErrorCode.ERR_VALIDATION_FAILED)
+    }
+    if (command.toAccountId !== undefined) {
+      return { kind: 'ID', accountId: command.toAccountId }
+    }
+    return { kind: 'NUMBER', accountNumber: command.toAccountNumber as string }
+  }
+
   async #auditTransferFailureSafely(
     command: CreateTransferCommand,
     amount: Money,
@@ -433,7 +469,8 @@ export class TransfersService {
             actorId: command.actorId,
             role: command.actorRole,
             fromAccountId: command.fromAccountId,
-            toAccountId: command.toAccountId,
+            toAccountId: command.toAccountId ?? null,
+            toAccountNumber: command.toAccountNumber ?? null,
             amount,
             reasonCode: error.code,
             requestId: command.requestId,

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { accountResponseSchema } from '@/accounts/accounts.schema.js'
 import {
   accountStatusSchema,
   auditOutcomeSchema,
@@ -8,6 +9,7 @@ import {
   roleSchema,
 } from '@/common/enums.schema.js'
 import {
+  accountNumberSchema,
   currencySchema,
   moneyAmountOutputSchema,
   rateDecimalOutputSchema,
@@ -445,6 +447,44 @@ export const riskExposureReportResponseSchema = z
     description: 'Live Risk & Profit/Loss Exposure report JSON payload (SR-2.4, SR-4.3, UC-09).',
   })
 
+export const adminAccountLookupQuerySchema = z
+  .strictObject({
+    accountNumber: accountNumberSchema.optional().meta({
+      description: 'Exact customer account number filter (mutually exclusive with userId).',
+      examples: ['SIGMA-000001'],
+    }),
+    userId: uuidV4Schema.optional().meta({
+      description: 'Exact customer owner user UUID filter (mutually exclusive with accountNumber).',
+      examples: ['11111111-1111-4111-8111-111111111111'],
+    }),
+  })
+  .superRefine((data, ctx) => {
+    const hasAccountNumber = data.accountNumber !== undefined
+    const hasUserId = data.userId !== undefined
+    if (hasAccountNumber === hasUserId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accountNumber'],
+        message: 'Provide exactly one of accountNumber or userId.',
+      })
+    }
+  })
+  .meta({
+    description:
+      'Exact-match query parameters for GET /api/v1/admin/accounts (UR-9, SR-4.4, UC-10).',
+  })
+
+export const adminAccountLookupResponseSchema = z
+  .object({
+    object: z.literal('list'),
+    data: z.array(accountResponseSchema),
+    total: z.number().int().min(0),
+  })
+  .meta({
+    description:
+      'Exact-match administrative account lookup envelope for BANK_STAFF and ADMIN_AUDITOR.',
+  })
+
 export type FreezeAccountRequest = z.infer<typeof freezeAccountRequestSchema>
 export type UnfreezeAccountRequest = z.infer<typeof unfreezeAccountRequestSchema>
 export type AccountStateTransitionResponse = z.infer<typeof accountStateTransitionResponseSchema>
@@ -459,3 +499,5 @@ export type RiskExposureReportQuery = z.infer<typeof riskExposureReportQuerySche
 export type RiskTierCohort = z.infer<typeof riskTierCohortSchema>
 export type RiskProfileExposure = z.infer<typeof riskProfileExposureSchema>
 export type RiskExposureReportResponse = z.infer<typeof riskExposureReportResponseSchema>
+export type AdminAccountLookupQuery = z.infer<typeof adminAccountLookupQuerySchema>
+export type AdminAccountLookupResponse = z.infer<typeof adminAccountLookupResponseSchema>

@@ -163,6 +163,27 @@ describe('step-up mfa service (SR-1.5, SR-3.4, SR-4.4, ADR 0013)', () => {
     )
   })
 
+  it('issues a step-up proof for TRANSFER bound to toAccountNumber', async () => {
+    const issued = await service.requestStepUp(makePrincipal(Role.CUSTOMER), {
+      totpCode: '123456',
+      payload: {
+        action: 'TRANSFER',
+        fromAccountId: 'acc-1',
+        toAccountNumber: 'SIGMA-000002',
+        amount: '3000.00',
+      },
+      requestId: 'req_stp_num_1',
+    })
+
+    expect(issued.action).toBe('TRANSFER')
+    expect(fieldCrypto.canonicalStepUpPayloadHash).toHaveBeenCalledWith({
+      action: 'TRANSFER',
+      fromAccountId: 'acc-1',
+      toAccountNumber: 'SIGMA-000002',
+      amount: '3000.00',
+    })
+  })
+
   it('forbids CUSTOMER from requesting ACCOUNT_FREEZE or ACCOUNT_UNLOCK step-up proofs', async () => {
     await expect(
       service.requestStepUp(makePrincipal(Role.CUSTOMER), {

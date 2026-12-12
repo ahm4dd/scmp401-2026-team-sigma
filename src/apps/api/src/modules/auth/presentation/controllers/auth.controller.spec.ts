@@ -149,6 +149,29 @@ describe('auth controller', () => {
     await controller.requestStepUp(
       principal,
       {
+        action: 'TRANSFER',
+        totpCode: '123456',
+        fromAccountId: 'a1',
+        toAccountNumber: 'SIGMA-000002',
+        amount: '3000.00',
+      },
+      res,
+    )
+    expect(stepUpService.requestStepUp).toHaveBeenLastCalledWith(
+      principal,
+      expect.objectContaining({
+        payload: {
+          action: 'TRANSFER',
+          fromAccountId: 'a1',
+          toAccountNumber: 'SIGMA-000002',
+          amount: '3000.0000',
+        },
+      }),
+    )
+
+    await controller.requestStepUp(
+      principal,
+      {
         action: 'ACCOUNT_FREEZE',
         totpCode: '123456',
         accountId: 'a1',
@@ -176,7 +199,7 @@ describe('auth controller', () => {
       },
       res,
     )
-    expect(stepUpService.requestStepUp).toHaveBeenCalledTimes(4)
+    expect(stepUpService.requestStepUp).toHaveBeenCalledTimes(5)
     expect(stepUpService.requestStepUp).toHaveBeenLastCalledWith(
       principal,
       expect.objectContaining({

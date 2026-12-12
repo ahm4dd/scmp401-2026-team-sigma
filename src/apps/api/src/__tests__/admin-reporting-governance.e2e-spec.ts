@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { Test } from '@nestjs/testing'
 import {
   accountStateTransitionResponseSchema,
+  adminAccountLookupResponseSchema,
   financialSummaryReportResponseSchema,
   riskExposureReportResponseSchema,
   securityAuditReportResponseSchema,
 } from '@workspace/contracts/admin'
-import { auditLogs } from '@workspace/database/audit'
+import { auditLogs, outboxEvents } from '@workspace/database/audit'
 import { and, eq } from 'drizzle-orm'
 import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -296,6 +297,9 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
         .set(withCsrf(customerSession)),
       request(app.getHttpServer())
         .get('/api/v1/admin/reports/risk-exposure')
+        .set(withCsrf(customerSession)),
+      request(app.getHttpServer())
+        .get(`/api/v1/admin/accounts?userId=${customer.userId}`)
         .set(withCsrf(customerSession)),
     ]
 
@@ -709,5 +713,151 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .parse(parseBinaryResponse)
       .expect(200)
     expect((fullRiskCsv.body as Buffer).toString('utf8')).toContain(healthyCust.userId)
+  })
+
+  it('supports exact-match GET /api/v1/admin/accounts lookup by accountNumber or userId with RBAC, audit logging, and If-Match freeze handoff (#138)', async () => {
+    // Seed a fresh customer with two accounts to verify multi-account userId drilldown and clean freeze handoff
+    const fieldCrypto = app.get<FieldCryptoPort>(FIELD_CRYPTO_TOKEN)
+    const passwordHasher = app.get<PasswordHasherPort>(PASSWORD_HASHER_TOKEN)
+    const totpPort = app.get<TotpPort>(TOTP_PORT_TOKEN)
+    const passwordHash = await passwordHasher.hash(TEST_PASSWORD)
+    const targetCust = await seedAuthUser(seedClient, fieldCrypto, totpPort, passwordHash, {
+      tag: 'adm-lkp',
+      role: Role.CUSTOMER,
+      mfaEnabled: false,
+    })
+    await riskPort.onboardCustomerProfile({
+      userId: targetCust.userId,
+      requestId: `${globalThis.e2ePrefix}_onb_lkp`,
+      actorRole: Role.CUSTOMER,
+      trustScoreComponents: { kycScore: 40, creditScore: 30, tenureScore: 20 },
+    })
+    const targetSession = await loginUser(app, targetCust)
+
+    const acc1Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(targetSession))
+      .send({ accountType: 'CURRENT', openingDeposit: '300.00' })
+      .expect(201)
+    const acc2Res = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(targetSession))
+      .send({ accountType: 'SAVINGS', openingDeposit: '200.00' })
+      .expect(201)
+    const acc1Id = acc1Res.body.accountId as string
+    const acc1Number = acc1Res.body.accountNumber as string
+    const acc2Id = acc2Res.body.accountId as string
+
+    // 1. CUSTOMER -> 403 ERR_FORBIDDEN_ROLE
+    const forbiddenRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/accounts?accountNumber=${encodeURIComponent(acc1Number)}`)
+      .set(withCsrf(targetSession))
+      .expect(403)
+    expect(forbiddenRes.body.errorCode).toBe(ErrorCode.ERR_FORBIDDEN_ROLE)
+
+    // 2. Query validation failures (missing, both, partial, unknown key) -> 422 ERR_VALIDATION_FAILED
+    const invalidQueries = [
+      '/api/v1/admin/accounts',
+      `/api/v1/admin/accounts?accountNumber=${encodeURIComponent(acc1Number)}&userId=${targetCust.userId}`,
+      '/api/v1/admin/accounts?accountNumber=SIGMA',
+      '/api/v1/admin/accounts?email=alice@sigma.local',
+    ]
+    for (const url of invalidQueries) {
+      // oxlint-disable-next-line no-await-in-loop
+      const badRes = await request(app.getHttpServer())
+        .get(url)
+        .set(withCsrf(staffSession))
+        .expect(422)
+      expect(badRes.body.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+    }
+
+    // 3. Exact accountNumber lookup by ADMIN_AUDITOR -> 200 with no-store & version
+    const byNumberRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/accounts?accountNumber=${encodeURIComponent(acc1Number)}`)
+      .set(withCsrf(auditorSession))
+      .expect(200)
+    expect(byNumberRes.headers['cache-control']).toBe('no-store')
+    const parsedByNumber = adminAccountLookupResponseSchema.parse(byNumberRes.body)
+    expect(parsedByNumber.total).toBe(1)
+    expect(parsedByNumber.data[0]?.accountId).toBe(acc1Id)
+    expect(parsedByNumber.data[0]?.version).toBe(1)
+
+    // 4. Exact userId lookup by BANK_STAFF returns both owned accounts -> If-Match freeze handoff succeeds
+    const byUserRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/accounts?userId=${encodeURIComponent(targetCust.userId)}`)
+      .set(withCsrf(staffSession))
+      .expect(200)
+    const parsedByUser = adminAccountLookupResponseSchema.parse(byUserRes.body)
+    expect(parsedByUser.total).toBe(2)
+    expect(parsedByUser.data.map((a) => a.accountId)).toEqual(
+      expect.arrayContaining([acc1Id, acc2Id]),
+    )
+
+    const matchedAcc1 = parsedByUser.data.find((a) => a.accountId === acc1Id)
+    expect(matchedAcc1).toBeDefined()
+
+    const staffTotp = staffUser.totpSecret
+    if (!staffTotp) throw new Error('Expected staff TOTP secret')
+    const freezeStepUpRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/mfa/step-up')
+      .set(withCsrf(staffSession))
+      .send({
+        action: 'ACCOUNT_FREEZE',
+        totpCode: generateTotpAt(staffTotp, Date.now()),
+        accountId: acc1Id,
+        reasonCode: 'RISK_NRP_SUSPENSION',
+      })
+      .expect(200)
+
+    const freezeFromLookupRes = await request(app.getHttpServer())
+      .post(`/api/v1/accounts/${acc1Id}/freeze`)
+      .set(withCsrf(staffSession))
+      .set('if-match', `"v${matchedAcc1!.version}"`)
+      .set('x-step-up-token', freezeStepUpRes.body.stepUpToken as string)
+      .send({ reasonCode: 'RISK_NRP_SUSPENSION' })
+      .expect(200)
+    expect(freezeFromLookupRes.body.accountStatus).toBe('FROZEN')
+
+    // 5. 0-match lookup succeeds cleanly without PG UUID cast error and still emits admin.account_lookup audit row
+    const missingAccountNumber = `SIGMA-MISS${staffUser.userId.slice(0, 8).toUpperCase()}`
+    const missingRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/accounts?accountNumber=${missingAccountNumber}`)
+      .set(withCsrf(staffSession))
+      .expect(200)
+    expect(adminAccountLookupResponseSchema.parse(missingRes.body)).toEqual({
+      object: 'list',
+      data: [],
+      total: 0,
+    })
+
+    const lookupOutboxRows = await db
+      .select()
+      .from(outboxEvents)
+      .where(eq(outboxEvents.aggregateId, staffUser.userId))
+    const missAudit = lookupOutboxRows.find((row) => {
+      const payload = row.payload as {
+        audit?: { actorId?: unknown }
+        data?: { filterValue?: unknown }
+      }
+      return (
+        row.eventType === 'admin.account_lookup' &&
+        payload.audit?.actorId === staffUser.userId &&
+        payload.data?.filterValue === missingAccountNumber
+      )
+    })
+    expect(missAudit).toBeDefined()
+    expect(missAudit?.payload).toMatchObject({
+      audit: {
+        actorId: staffUser.userId,
+        accountId: null,
+        resourceId: null,
+        action: 'admin.account_lookup',
+        outcome: 'SUCCESS',
+      },
+      data: {
+        filterType: 'accountNumber',
+        matchCount: 0,
+      },
+    })
   })
 })

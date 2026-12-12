@@ -32,6 +32,10 @@ export interface TransferIdempotencyReplayResult {
   readonly responseBody: Record<string, unknown>
 }
 
+export type TransferDestinationRef =
+  | { readonly kind: 'ID'; readonly accountId: string }
+  | { readonly kind: 'NUMBER'; readonly accountNumber: string }
+
 export interface LockedTransferAccounts {
   readonly source: AccountLedgerSnapshot | null
   readonly destination: AccountLedgerSnapshot | null
@@ -90,12 +94,12 @@ export interface AccountLedgerPort {
   lockAccountsForTransfer(
     tx: TransactionContext,
     sourceAccountId: string,
-    destinationAccountId: string,
+    destination: TransferDestinationRef,
     cooldownOwnerUserId?: string,
   ): Promise<LockedTransferAccounts>
   getTransferPreFlightContext(
     sourceAccountId: string,
-    destinationAccountId: string,
+    destination: TransferDestinationRef,
     actorUserId: string,
     utcDayStart: Date,
     utcDayEnd: Date,

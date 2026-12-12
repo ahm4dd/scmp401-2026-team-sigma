@@ -874,4 +874,207 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
       .where(eq(ledgerTransactions.transactionId, transferId))
     expect(ledgerRow).toHaveLength(1)
   })
+
+  it('supports payee lookup via toAccountNumber, step-up binding, uniform 422 boundary, self-transfer guard, and opposing concurrent deadlock safety (#138)', async () => {
+    const fieldCrypto = app.get<FieldCryptoPort>(FIELD_CRYPTO_TOKEN)
+    const passwordHasher = app.get<PasswordHasherPort>(PASSWORD_HASHER_TOKEN)
+    const totpPort = app.get<TotpPort>(TOTP_PORT_TOKEN)
+    const passwordHash = await passwordHasher.hash(TEST_PASSWORD)
+
+    const senderUser = await seedAuthUser(seedClient, fieldCrypto, totpPort, passwordHash, {
+      tag: 'num-sender',
+      role: Role.CUSTOMER,
+      mfaEnabled: true,
+      kycVerified: true,
+    })
+    const receiverUser = await seedAuthUser(seedClient, fieldCrypto, totpPort, passwordHash, {
+      tag: 'num-receiver',
+      role: Role.CUSTOMER,
+      mfaEnabled: false,
+      kycVerified: true,
+    })
+    await Promise.all([
+      riskPort.onboardCustomerProfile({
+        userId: senderUser.userId,
+        requestId: `${globalThis.e2ePrefix}_onb_num_s`,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 40, creditScore: 30, tenureScore: 20 },
+      }),
+      riskPort.onboardCustomerProfile({
+        userId: receiverUser.userId,
+        requestId: `${globalThis.e2ePrefix}_onb_num_r`,
+        actorRole: Role.CUSTOMER,
+        trustScoreComponents: { kycScore: 40, creditScore: 30, tenureScore: 20 },
+      }),
+    ])
+
+    const [senderSession, receiverSession] = await Promise.all([
+      loginTestUser(app, senderUser),
+      loginTestUser(app, receiverUser),
+    ])
+
+    const senderAccRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(senderSession))
+      .send({ accountType: 'CURRENT', openingDeposit: '4500.00' })
+      .expect(201)
+    const receiverAccRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(receiverSession))
+      .send({ accountType: 'CURRENT', openingDeposit: '500.00' })
+      .expect(201)
+    const frozenReceiverAccRes = await request(app.getHttpServer())
+      .post('/api/v1/accounts')
+      .set(withCsrf(receiverSession))
+      .send({ accountType: 'CURRENT', openingDeposit: '100.00' })
+      .expect(201)
+
+    const senderId = senderAccRes.body.accountId as string
+    const senderNumber = senderAccRes.body.accountNumber as string
+    const receiverId = receiverAccRes.body.accountId as string
+    const receiverNumber = receiverAccRes.body.accountNumber as string
+    const frozenReceiverId = frozenReceiverAccRes.body.accountId as string
+    const frozenReceiverNumber = frozenReceiverAccRes.body.accountNumber as string
+
+    await db
+      .update(accounts)
+      .set({ status: 'FROZEN', freezeReasonCode: 'FRAUD_SUSPECTED' })
+      .where(eq(accounts.accountId, frozenReceiverId))
+
+    // 1. Standard <= $2,500 transfer using toAccountNumber (no owner name exposed)
+    const numTransferRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({
+        fromAccountId: senderId,
+        toAccountNumber: receiverNumber,
+        amount: '150.00',
+        referenceNote: 'Account number lookup',
+      })
+      .expect(201)
+    expect(numTransferRes.body.toAccountId).toBe(receiverId)
+    expect(numTransferRes.body.amount).toBe('150.0000')
+    expect(numTransferRes.body.balanceAfter).toBe('4350.0000')
+    expect(numTransferRes.body).not.toHaveProperty('toOwnerName')
+    expect(numTransferRes.body).not.toHaveProperty('ownerName')
+
+    // 2. High-value > $2,500 transfer with step-up bound to toAccountNumber + cross-field mismatch check
+    const stepUpByNumberRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/mfa/step-up')
+      .set(withCsrf(senderSession))
+      .send({
+        action: 'TRANSFER',
+        totpCode: generateTotpAt(requireTotpSecret(senderUser), Date.now()),
+        fromAccountId: senderId,
+        toAccountNumber: receiverNumber,
+        amount: '2600.00',
+      })
+      .expect(200)
+    const numberBoundToken = stepUpByNumberRes.body.stepUpToken as string
+
+    const mismatchFieldRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .set('x-step-up-token', numberBoundToken)
+      .send({
+        fromAccountId: senderId,
+        toAccountId: receiverId,
+        amount: '2600.00',
+      })
+      .expect(403)
+    expect(mismatchFieldRes.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
+
+    const highValueNumRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .set('x-step-up-token', numberBoundToken)
+      .send({
+        fromAccountId: senderId,
+        toAccountNumber: receiverNumber,
+        amount: '2600.00',
+      })
+      .expect(201)
+    expect(highValueNumRes.body.toAccountId).toBe(receiverId)
+    expect(highValueNumRes.body.balanceAfter).toBe('1750.0000')
+
+    // 3. Unknown and FROZEN toAccountNumber both return uniform 422 ERR_INVALID_DESTINATION_ACCOUNT
+    const unknownDestRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({ fromAccountId: senderId, toAccountNumber: 'SIGMA-UNKNOWN999', amount: '10.00' })
+      .expect(422)
+    expect(unknownDestRes.body.errorCode).toBe(ErrorCode.ERR_INVALID_DESTINATION_ACCOUNT)
+
+    const frozenDestRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({ fromAccountId: senderId, toAccountNumber: frozenReceiverNumber, amount: '10.00' })
+      .expect(422)
+    expect(frozenDestRes.body.errorCode).toBe(ErrorCode.ERR_INVALID_DESTINATION_ACCOUNT)
+
+    // 4. Self-transfer via own accountNumber -> 422 ERR_SELF_TRANSFER_NOT_ALLOWED
+    const selfByNumberRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({ fromAccountId: senderId, toAccountNumber: senderNumber, amount: '10.00' })
+      .expect(422)
+    expect(selfByNumberRes.body.errorCode).toBe(ErrorCode.ERR_SELF_TRANSFER_NOT_ALLOWED)
+
+    // 5. XOR contract violations (neither or both) -> 422 ERR_VALIDATION_FAILED
+    const neitherDestRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({ fromAccountId: senderId, amount: '10.00' })
+      .expect(422)
+    expect(neitherDestRes.body.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+
+    const bothDestRes = await request(app.getHttpServer())
+      .post('/api/v1/transfers')
+      .set(withCsrf(senderSession))
+      .set('x-idempotency-key', randomUUID())
+      .send({
+        fromAccountId: senderId,
+        toAccountId: receiverId,
+        toAccountNumber: receiverNumber,
+        amount: '10.00',
+      })
+      .expect(422)
+    expect(bothDestRes.body.errorCode).toBe(ErrorCode.ERR_VALIDATION_FAILED)
+
+    // 6. Opposing concurrent transfers (A -> B via toAccountNumber and B -> A via toAccountId) without deadlock
+    const [oppByNum, oppById] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/transfers')
+        .set(withCsrf(senderSession))
+        .set('x-idempotency-key', randomUUID())
+        .send({ fromAccountId: senderId, toAccountNumber: receiverNumber, amount: '50.00' }),
+      request(app.getHttpServer())
+        .post('/api/v1/transfers')
+        .set(withCsrf(receiverSession))
+        .set('x-idempotency-key', randomUUID())
+        .send({ fromAccountId: receiverId, toAccountId: senderId, amount: '25.00' }),
+    ])
+    expect(oppByNum.status).toBe(201)
+    expect(oppById.status).toBe(201)
+
+    const [senderAfter, receiverAfter] = await Promise.all([
+      request(app.getHttpServer())
+        .get(`/api/v1/accounts/${senderId}`)
+        .set(withCsrf(senderSession))
+        .expect(200),
+      request(app.getHttpServer())
+        .get(`/api/v1/accounts/${receiverId}`)
+        .set(withCsrf(receiverSession))
+        .expect(200),
+    ])
+    expect(senderAfter.body.balance).toBe('1725.0000')
+    expect(receiverAfter.body.balance).toBe('3275.0000')
+  })
 })

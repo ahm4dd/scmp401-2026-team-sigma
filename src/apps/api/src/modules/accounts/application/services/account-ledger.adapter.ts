@@ -18,6 +18,7 @@ import type {
   AccountLedgerSnapshot,
   ApplyTransferPostingInput,
   LockedTransferAccounts,
+  TransferDestinationRef,
   TransferIdempotencyContext,
   TransferIdempotencyReplayResult,
   TransferPreFlightContext,
@@ -76,22 +77,30 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
   async lockAccountsForTransfer(
     tx: TransactionContext,
     sourceAccountId: string,
-    destinationAccountId: string,
+    destinationRef: TransferDestinationRef,
     cooldownOwnerUserId?: string,
   ): Promise<LockedTransferAccounts> {
+    // Resolve immutable account_number -> account_id via non-locking SELECT before acquiring
+    // row locks in deterministic ascending UUID order (SR-3.4, ADR 0007).
+    const resolvedDestinationId =
+      destinationRef.kind === 'ID'
+        ? destinationRef.accountId
+        : await this.accountRepository.findIdByAccountNumber(destinationRef.accountNumber, tx)
+
     const ownerAccountIds =
       cooldownOwnerUserId === undefined
         ? []
         : await this.accountRepository.findAccountIdsByUserId(cooldownOwnerUserId, tx)
 
-    // Deterministic ascending UUID order prevents AB-BA deadlocks (SR-3.4, ADR 0007).
-    const locked = await this.accountRepository.findByIdsForUpdate(tx, [
-      sourceAccountId,
-      destinationAccountId,
-      ...ownerAccountIds,
-    ])
+    const idsToLock =
+      resolvedDestinationId === null
+        ? [sourceAccountId, ...ownerAccountIds]
+        : [sourceAccountId, resolvedDestinationId, ...ownerAccountIds]
+
+    const locked = await this.accountRepository.findByIdsForUpdate(tx, idsToLock)
     const source = locked.get(sourceAccountId) ?? null
-    const destination = locked.get(destinationAccountId) ?? null
+    const destination =
+      resolvedDestinationId === null ? null : (locked.get(resolvedDestinationId) ?? null)
 
     return {
       source: source ? toSnapshot(source) : null,
@@ -101,7 +110,7 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
 
   async getTransferPreFlightContext(
     sourceAccountId: string,
-    destinationAccountId: string,
+    destinationRef: TransferDestinationRef,
     actorUserId: string,
     utcDayStart: Date,
     utcDayEnd: Date,
@@ -109,7 +118,9 @@ export class AccountLedgerAdapter implements AccountLedgerPort {
     const [source, destination, sourcePendingHolds, dailyTransferTotalUtc, dailyOutboundTotalUtc] =
       await Promise.all([
         this.accountRepository.findById(sourceAccountId),
-        this.accountRepository.findById(destinationAccountId),
+        destinationRef.kind === 'ID'
+          ? this.accountRepository.findById(destinationRef.accountId)
+          : this.accountRepository.findByAccountNumber(destinationRef.accountNumber),
         this.ledgerRepository.getPendingHoldTotal(sourceAccountId),
         this.ledgerRepository.getDailyTransferTotalUtc(
           undefined,

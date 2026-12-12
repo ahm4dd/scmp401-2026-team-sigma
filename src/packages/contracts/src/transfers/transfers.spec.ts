@@ -29,6 +29,40 @@ describe('transfers contract schemas', () => {
           amount: '2500.01',
         }).success,
       ).toBe(true)
+
+      expect(
+        createTransferRequestSchema.safeParse({
+          fromAccountId: ACCOUNT_A,
+          toAccountNumber: 'SIGMA-000002',
+          amount: '2500.01',
+        }).success,
+      ).toBe(true)
+    })
+
+    it('enforces strict XOR between toAccountId and toAccountNumber', () => {
+      expect(
+        createTransferRequestSchema.safeParse({
+          fromAccountId: ACCOUNT_A,
+          amount: '100.00',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        createTransferRequestSchema.safeParse({
+          fromAccountId: ACCOUNT_A,
+          toAccountId: ACCOUNT_B,
+          toAccountNumber: 'SIGMA-000002',
+          amount: '100.00',
+        }).success,
+      ).toBe(false)
+
+      expect(
+        createTransferRequestSchema.safeParse({
+          fromAccountId: ACCOUNT_A,
+          toAccountNumber: 'SIGMA',
+          amount: '100.00',
+        }).success,
+      ).toBe(false)
     })
 
     it('rejects unknown keys, numeric money, and malformed UUIDs', () => {

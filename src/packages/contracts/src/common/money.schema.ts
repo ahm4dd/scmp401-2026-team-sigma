@@ -19,6 +19,11 @@ export const MONEY_AMOUNT_OUTPUT_REGEX = /^-?(0|[1-9]\d{0,14})\.\d{4}$/u
  */
 export const RATE_DECIMAL_OUTPUT_REGEX = /^(0|[1-9]\d?)\.\d{4}$/u
 
+/**
+ * Team SIGMA human-readable account number pattern (up to 24 chars, varchar(24)).
+ */
+export const ACCOUNT_NUMBER_REGEX = /^SIGMA-[A-Z0-9]{1,18}$/u
+
 export const moneyAmountInputSchema = z
   .string()
   .regex(
@@ -79,8 +84,20 @@ export const uuidV4Schema = z.uuid({ version: 'v4' }).meta({
   examples: ['550e8400-e29b-41d4-a716-446655440000'],
 })
 
+export const accountNumberSchema = z
+  .string()
+  .regex(
+    ACCOUNT_NUMBER_REGEX,
+    'Account number must match SIGMA-<alphanumeric> (up to 24 characters).',
+  )
+  .meta({
+    description: 'Unique human-readable Team SIGMA account number.',
+    examples: ['SIGMA-000002'],
+  })
+
 export type MoneyAmountInput = z.infer<typeof moneyAmountInputSchema>
 export type MoneyAmountOutput = z.infer<typeof moneyAmountOutputSchema>
 export type RateDecimalOutput = z.infer<typeof rateDecimalOutputSchema>
 export type Currency = z.infer<typeof currencySchema>
 export type UuidV4 = z.infer<typeof uuidV4Schema>
+export type AccountNumber = z.infer<typeof accountNumberSchema>

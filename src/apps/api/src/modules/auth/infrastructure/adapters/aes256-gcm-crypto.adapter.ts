@@ -57,12 +57,19 @@ export class Aes256GcmCryptoAdapter implements FieldCryptoPort {
   canonicalStepUpPayloadHash(payload: StepUpPayload): string {
     const normalizedPayload =
       payload.action === 'TRANSFER'
-        ? {
-            action: payload.action,
-            fromAccountId: payload.fromAccountId,
-            toAccountId: payload.toAccountId,
-            amount: Money.fromDb(payload.amount).toDb(),
-          }
+        ? payload.toAccountId !== undefined
+          ? {
+              action: payload.action,
+              fromAccountId: payload.fromAccountId,
+              toAccountId: payload.toAccountId,
+              amount: Money.fromDb(payload.amount).toDb(),
+            }
+          : {
+              action: payload.action,
+              fromAccountId: payload.fromAccountId,
+              toAccountNumber: payload.toAccountNumber,
+              amount: Money.fromDb(payload.amount).toDb(),
+            }
         : payload.action === 'ACCOUNT_FREEZE'
           ? {
               action: payload.action,

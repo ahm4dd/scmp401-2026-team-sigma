@@ -5,7 +5,7 @@
 **Contract Version:** `1.0.0` (OpenAPI `3.0.3`)
 **Companion Contracts:** [`openapi.yaml`](./openapi.yaml) · [`api_contract.md`](./api_contract.md) · [`error_catalog.md`](./error_catalog.md) · [SRS v2.1](../software_requirements_specification.md) · [ADR Index](../adr/README.md)
 
-> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. All **26 `/api/v1` business endpoints** and the operational endpoints are implemented in `src/apps/api`: `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`). `openapi.yaml` is exported from code by `pnpm openapi:export`, and the CI `contract` job fails on any drift ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
+> **Implementation Status Notice:** This document and [`openapi.yaml`](./openapi.yaml) define the frozen REST contract for Milestone 3. All **27 `/api/v1` business endpoints** and the operational endpoints are implemented in `src/apps/api`: `S3-14` (`auth`), `S3-15` (`risk`), `S3-22` (`accounts` and `transfers`), and `S3-23` (`payments`, `admin`, and `outbox`). `openapi.yaml` is exported from code by `pnpm openapi:export`, and the CI `contract` job fails on any drift ([ADR 0009](../adr/0009-zod-contracts-and-openapi.md)).
 
 ---
 
@@ -91,20 +91,21 @@
 
 ### 2.4 Atomic Financial Mutations & Receipts (7 Routes)
 
-| Method | Path                                       | Operation ID       | Auth / Roles                             | Controls                                  | Success | SRS / UC Trace      |
-| :----- | :----------------------------------------- | :----------------- | :--------------------------------------- | :---------------------------------------- | :------ | :------------------ |
-| `POST` | `/api/v1/accounts/{accountId}/deposits`    | `createDeposit`    | `CUSTOMER` (owner)                       | CSRF, `X-Idempotency-Key`, $50k ceiling   | `201`   | UR-4, SR-3.2, UC-05 |
-| `POST` | `/api/v1/accounts/{accountId}/withdrawals` | `createWithdrawal` | `CUSTOMER` (owner)                       | CSRF, `X-Idempotency-Key`, $2k/day cap    | `201`   | UR-5, SR-3.1, UC-03 |
-| `POST` | `/api/v1/transfers`                        | `createTransfer`   | `CUSTOMER` (source owner)                | CSRF, `X-Idempotency-Key`, step-up >$2.5k | `201`   | UR-6, SR-3.4, UC-06 |
-| `GET`  | `/api/v1/transfers/{transferId}`           | `getTransferById`  | `CUSTOMER` (participant), staff, auditor | Ownership check                           | `200`   | UR-6, SR-3.4, UC-06 |
-| `GET`  | `/api/v1/merchants`                        | `listMerchants`    | All authenticated roles                  | Offset pagination                         | `200`   | UR-7, SR-3.5, UC-07 |
-| `POST` | `/api/v1/payments`                         | `createPayment`    | `CUSTOMER` (source owner)                | CSRF, `X-Idempotency-Key`, 5s GW timeout  | `201`   | UR-7, SR-3.5, UC-07 |
-| `GET`  | `/api/v1/payments/{paymentId}`             | `getPaymentById`   | `CUSTOMER` (owner), staff, auditor       | Ownership check                           | `200`   | UR-7, SR-3.5, UC-07 |
+| Method | Path                                       | Operation ID       | Auth / Roles                             | Controls                                                                       | Success | SRS / UC Trace      |
+| :----- | :----------------------------------------- | :----------------- | :--------------------------------------- | :----------------------------------------------------------------------------- | :------ | :------------------ |
+| `POST` | `/api/v1/accounts/{accountId}/deposits`    | `createDeposit`    | `CUSTOMER` (owner)                       | CSRF, `X-Idempotency-Key`, $50k ceiling                                        | `201`   | UR-4, SR-3.2, UC-05 |
+| `POST` | `/api/v1/accounts/{accountId}/withdrawals` | `createWithdrawal` | `CUSTOMER` (owner)                       | CSRF, `X-Idempotency-Key`, $2k/day cap                                         | `201`   | UR-5, SR-3.1, UC-03 |
+| `POST` | `/api/v1/transfers`                        | `createTransfer`   | `CUSTOMER` (source owner)                | CSRF, `X-Idempotency-Key`, step-up >$2.5k, `toAccountId` XOR `toAccountNumber` | `201`   | UR-6, SR-3.4, UC-06 |
+| `GET`  | `/api/v1/transfers/{transferId}`           | `getTransferById`  | `CUSTOMER` (participant), staff, auditor | Ownership check                                                                | `200`   | UR-6, SR-3.4, UC-06 |
+| `GET`  | `/api/v1/merchants`                        | `listMerchants`    | All authenticated roles                  | Offset pagination                                                              | `200`   | UR-7, SR-3.5, UC-07 |
+| `POST` | `/api/v1/payments`                         | `createPayment`    | `CUSTOMER` (source owner)                | CSRF, `X-Idempotency-Key`, 5s GW timeout                                       | `201`   | UR-7, SR-3.5, UC-07 |
+| `GET`  | `/api/v1/payments/{paymentId}`             | `getPaymentById`   | `CUSTOMER` (owner), staff, auditor       | Ownership check                                                                | `200`   | UR-7, SR-3.5, UC-07 |
 
-### 2.5 Admin Governance & Reporting (5 Routes)
+### 2.5 Admin Governance & Reporting (6 Routes)
 
 | Method | Path                                      | Operation ID                | Auth / Roles                  | Controls / Query                                                                        | Success        | SRS / UC Trace                          |
 | :----- | :---------------------------------------- | :-------------------------- | :---------------------------- | :-------------------------------------------------------------------------------------- | :------------- | :-------------------------------------- |
+| `GET`  | `/api/v1/admin/accounts`                  | `lookupAdminAccounts`       | `BANK_STAFF`, `ADMIN_AUDITOR` | Exact `accountNumber` XOR `userId`, `no-store`, audited                                 | `200`          | UR-9, SR-2.4/4.4, UC-09, UC-10          |
 | `POST` | `/api/v1/accounts/{accountId}/freeze`     | `freezeAccount`             | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `If-Match`, `X-Step-Up-Token`, reason, revokes sessions, owner login `FROZEN`     | `200` + `ETag` | UR-9, SR-4.4, UC-10, ADR 0013, ADR 0015 |
 | `POST` | `/api/v1/accounts/{accountId}/unfreeze`   | `unfreezeAccount`           | `BANK_STAFF`                  | CSRF, `If-Match`, compliance clearance, owner login `ACTIVE` if no other frozen account | `200` + `ETag` | UR-9, SR-1.5/4.4, UC-10, ADR 0015       |
 | `GET`  | `/api/v1/admin/reports/financial-summary` | `getFinancialSummaryReport` | `BANK_STAFF`, `ADMIN_AUDITOR` | `from`, `to`, `format` (`json`/`csv`/`pdf`)                                             | `200`          | UR-9, SR-4.2, UC-09                     |
@@ -183,11 +184,12 @@
 
 ```json
 // Request (Headers: Cookie: sigma_session=...; sigma_csrf=... , X-CSRF-Token: ...)
+// For action = "TRANSFER", supply exactly one of toAccountId or toAccountNumber.
 {
   "totpCode": "482910",
   "action": "TRANSFER",
   "fromAccountId": "550e8400-e29b-41d4-a716-446655440000",
-  "toAccountId": "660e8400-e29b-41d4-a716-446655440001",
+  "toAccountNumber": "SIGMA-000002",
   "amount": "3000.00"
 }
 
@@ -236,9 +238,10 @@
 
 ```json
 // Request (Headers: X-CSRF-Token, X-Idempotency-Key: 440e8400-e29b-41d4-a716-446655440099, X-Step-Up-Token)
+// Supply exactly one of toAccountId or toAccountNumber; must match the destination field bound into X-Step-Up-Token.
 {
   "fromAccountId": "550e8400-e29b-41d4-a716-446655440000",
-  "toAccountId": "660e8400-e29b-41d4-a716-446655440001",
+  "toAccountNumber": "SIGMA-000002",
   "amount": "3000.00",
   "referenceNote": "Invoice settlement #42"
 }
@@ -293,6 +296,36 @@
 ```
 
 ### 4.4 Admin Governance & Signed Report Exports
+
+#### `GET /api/v1/admin/accounts`
+
+```json
+// Query: ?accountNumber=SIGMA-000001 OR ?userId=11111111-1111-4111-8111-111111111111 (exact match, XOR)
+// 200 OK (Headers: Cache-Control: no-store)
+{
+  "object": "list",
+  "data": [
+    {
+      "accountId": "550e8400-e29b-41d4-a716-446655440000",
+      "accountNumber": "SIGMA-000001",
+      "userId": "11111111-1111-4111-8111-111111111111",
+      "accountType": "CURRENT",
+      "accountStatus": "ACTIVE",
+      "currency": "USD",
+      "balance": "1250.0000",
+      "availableBalance": "1750.0000",
+      "overdraftLimit": "500.0000",
+      "minBalanceFloor": "0.0000",
+      "interestRate": "0.0000",
+      "trustTier": "LOW",
+      "version": 1,
+      "createdAt": "2026-12-10T18:30:00.000Z",
+      "updatedAt": "2026-12-10T18:30:00.000Z"
+    }
+  ],
+  "total": 1
+}
+```
 
 #### `POST /api/v1/accounts/{accountId}/freeze`
 

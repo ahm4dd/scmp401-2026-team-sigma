@@ -43,11 +43,17 @@ export interface UpsertDailyBalanceInput {
 
 export interface AccountRepositoryPort {
   findById(accountId: string): Promise<AccountAggregate | null>
+  findByAccountNumber(
+    accountNumber: string,
+    tx?: TransactionContext,
+  ): Promise<AccountAggregate | null>
+  findIdByAccountNumber(accountNumber: string, tx?: TransactionContext): Promise<string | null>
   findByIdForUpdate(tx: TransactionContext, accountId: string): Promise<AccountAggregate | null>
   findByIdsForUpdate(
     tx: TransactionContext,
     accountIds: readonly string[],
   ): Promise<ReadonlyMap<string, AccountAggregate>>
+  findAllByUserId(userId: string): Promise<readonly AccountAggregate[]>
   findByUserIdPaginated(query: ListAccountsByUserQuery): Promise<ListAccountsByUserResult>
   findAccountIdsByUserId(userId: string, tx?: TransactionContext): Promise<readonly string[]>
   /** Number of the user's accounts with `status = FROZEN`, read in `tx` (ADR 0015). */

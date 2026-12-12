@@ -2,8 +2,14 @@ import { Inject, Injectable } from '@nestjs/common'
 
 import { ACCOUNT_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/account.repository.port.js'
 import { ACCOUNTS_UNIT_OF_WORK_TOKEN } from '@/modules/accounts/application/ports/accounts-unit-of-work.port.js'
+import { LEDGER_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/ports/ledger.repository.port.js'
+import {
+  fallbackRiskTier,
+  toAccountSummaryView,
+} from '@/modules/accounts/application/services/account-summary.mapper.js'
 import { AUTH_SESSION_REVOCATION_PORT_TOKEN } from '@/modules/auth/application/ports/session-revocation.port.js'
 import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
+import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
@@ -12,12 +18,19 @@ import type {
   AccountGovernanceSnapshot,
   FreezeAccountPortInput,
   GovernanceMutationOutcome,
+  LookupAccountsForGovernanceInput,
+  LookupAccountsForGovernanceResult,
   UnfreezeAccountPortInput,
 } from '@/modules/accounts/application/ports/account-governance.port.js'
 import type { AccountRepositoryPort } from '@/modules/accounts/application/ports/account.repository.port.js'
 import type { AccountsUnitOfWorkPort } from '@/modules/accounts/application/ports/accounts-unit-of-work.port.js'
+import type { LedgerRepositoryPort } from '@/modules/accounts/application/ports/ledger.repository.port.js'
 import type { SessionRevocationPort } from '@/modules/auth/application/ports/session-revocation.port.js'
 import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
+import type {
+  RiskEvaluationPort,
+  RiskProfileSnapshot,
+} from '@/modules/risk/application/ports/risk-evaluation.port.js'
 
 const ACCOUNT_RESOURCE = 'account'
 
@@ -37,6 +50,10 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
     private readonly unitOfWork: AccountsUnitOfWorkPort,
     @Inject(ACCOUNT_REPOSITORY_PORT_TOKEN)
     private readonly accountRepository: AccountRepositoryPort,
+    @Inject(LEDGER_REPOSITORY_PORT_TOKEN)
+    private readonly ledgerRepository: LedgerRepositoryPort,
+    @Inject(RISK_EVALUATION_PORT_TOKEN)
+    private readonly riskEvaluationPort: RiskEvaluationPort,
     @Inject(AUTH_SESSION_REVOCATION_PORT_TOKEN)
     private readonly sessionRevocationPort: SessionRevocationPort,
     @Inject(OUTBOX_WRITER_PORT_TOKEN)
@@ -54,6 +71,90 @@ export class AccountGovernanceAdapter implements AccountGovernancePort {
       userId: account.userId,
       status: account.status,
       version: account.version,
+    }
+  }
+
+  async lookupAccountsForGovernance(
+    input: LookupAccountsForGovernanceInput,
+  ): Promise<LookupAccountsForGovernanceResult> {
+    const hasAccountNumber = input.accountNumber !== undefined
+    const hasUserId = input.userId !== undefined
+    if (hasAccountNumber === hasUserId) {
+      throw new DomainError(ErrorCode.ERR_VALIDATION_FAILED)
+    }
+
+    const matched = hasAccountNumber
+      ? await (async () => {
+          const found = await this.accountRepository.findByAccountNumber(input.accountNumber!)
+          return found ? [found] : []
+        })()
+      : await this.accountRepository.findAllByUserId(input.userId!)
+
+    const uniqueUserIds = [...new Set(matched.map((account) => account.userId))]
+    const riskEntries = await Promise.all(
+      uniqueUserIds.map(
+        async (userId) =>
+          [userId, await this.riskEvaluationPort.getRiskProfileByUserId(userId)] as const,
+      ),
+    )
+    const riskProfilesByUser = new Map<string, RiskProfileSnapshot | null>(riskEntries)
+
+    const items = await Promise.all(
+      matched.map(async (account) => {
+        const [pendingHolds, riskProfile] = await Promise.all([
+          this.ledgerRepository.getPendingHoldTotal(account.id),
+          Promise.resolve(riskProfilesByUser.get(account.userId) ?? null),
+        ])
+        const trustTier = riskProfile?.riskTier ?? fallbackRiskTier(account)
+        return toAccountSummaryView(
+          account,
+          pendingHolds,
+          trustTier,
+          riskProfile?.currentOverdraftLimit,
+        )
+      }),
+    )
+
+    // Keep aggregateId / resourceId strictly UUID-typed (audit_logs & outbox_events schemas);
+    // record raw filterValue only in JSONB data, even on 0-match misses.
+    const singleMatchedId = matched.length === 1 ? matched[0]!.id : null
+    const filterType = hasAccountNumber ? 'accountNumber' : 'userId'
+    const filterValue = hasAccountNumber ? input.accountNumber! : input.userId!
+
+    await this.unitOfWork.run((tx) =>
+      this.outboxWriter.append(tx, [
+        {
+          eventId: input.eventId,
+          eventType: 'admin.account_lookup',
+          aggregateType: ACCOUNT_RESOURCE,
+          aggregateId: matched[0]?.id ?? input.userId ?? input.actorId,
+          audit: {
+            actorId: input.actorId,
+            role: input.actorRole,
+            accountId: singleMatchedId,
+            action: 'admin.account_lookup',
+            resourceType: ACCOUNT_RESOURCE,
+            resourceId: singleMatchedId ?? input.userId ?? null,
+            amount: null,
+            outcome: 'SUCCESS',
+            reasonCode: null,
+            requestId: clampRequestId(input.requestId),
+            occurredAt: input.occurredAt.toISOString(),
+          },
+          data: {
+            filterType,
+            filterValue,
+            matchCount: items.length,
+            matchedAccountIds: items.map((item) => item.accountId),
+          },
+        },
+      ]),
+    )
+
+    return {
+      object: 'list',
+      data: items,
+      total: items.length,
     }
   }
 

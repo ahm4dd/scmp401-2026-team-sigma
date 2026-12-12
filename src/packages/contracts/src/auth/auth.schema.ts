@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { roleSchema, userAuthStatusSchema } from '@/common/enums.schema.js'
 import {
+  accountNumberSchema,
   currencySchema,
   moneyAmountInputSchema,
   moneyAmountOutputSchema,
@@ -218,18 +219,35 @@ export const transferStepUpMfaRequestSchema = z
       description: 'Source account UUID bound into the single-use step-up proof.',
       examples: ['550e8400-e29b-41d4-a716-446655440000'],
     }),
-    toAccountId: uuidV4Schema.meta({
-      description: 'Destination account UUID bound into the single-use step-up proof.',
+    toAccountId: uuidV4Schema.optional().meta({
+      description:
+        'Destination account UUID bound into the single-use step-up proof (mutually exclusive with toAccountNumber).',
       examples: ['660e8400-e29b-41d4-a716-446655440001'],
+    }),
+    toAccountNumber: accountNumberSchema.optional().meta({
+      description:
+        'Destination account number bound into the single-use step-up proof (mutually exclusive with toAccountId).',
+      examples: ['SIGMA-000002'],
     }),
     amount: moneyAmountInputSchema.meta({
       description: 'Transfer amount (> $2,500.00) bound into the step-up payload hash.',
       examples: ['3000.00'],
     }),
   })
+  .superRefine((data, ctx) => {
+    const hasAccountId = data.toAccountId !== undefined
+    const hasAccountNumber = data.toAccountNumber !== undefined
+    if (hasAccountId === hasAccountNumber) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['toAccountId'],
+        message: 'Provide exactly one of toAccountId or toAccountNumber.',
+      })
+    }
+  })
   .meta({
     description:
-      'Step-up MFA request payload bound to a high-value transfer > $2,500.00 (SR-3.4, UC-06).',
+      'Step-up MFA request payload bound to a high-value transfer > $2,500.00; supply exactly one of toAccountId or toAccountNumber (SR-3.4, UC-06).',
   })
 
 export const accountFreezeStepUpMfaRequestSchema = z
