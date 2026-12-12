@@ -58,26 +58,26 @@ Team SIGMA enforces cookie-based authentication rather than browser-managed Bear
 - **Server-enforced idle session (`SR-1.1`):** Redis session keyed by token `jti` with a **15-minute sliding idle TTL** refreshed on every authenticated request, plus an **8-hour absolute maximum lifetime** (OWASP ASVS 4.0 Level 2 default for `S3-14`).
 - **Immediate revocation:** Logout, password reset (`SR-1.3`), MFA recovery (`SR-1.4`), and account freeze/unfreeze (`SR-4.4`) immediately delete/revoke active `jti` entries in Redis.
 - **CSRF protection:** Double-submit cookie (`sigma_csrf=<random>; Secure; SameSite=Strict; Path=/`, readable by the SPA) echoed in `X-CSRF-Token` on every unsafe (`POST`, `PATCH`, `PUT`, `DELETE`) cookie-authenticated route. Mismatch or missing header → `403 ERR_CSRF_INVALID`.
-- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, `SR-1.3`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers `> $2,500.00` (`TRANSFER`), administrative account freezes (`ACCOUNT_FREEZE`), and staff-verified user unlocks (`ACCOUNT_UNLOCK`) require a short-lived (5-minute, single-use), server-verified step-up token obtained via `POST /api/v1/auth/mfa/step-up`, bound in Redis to `(userId, action, payloadHash)`, and sent in `X-Step-Up-Token`. Missing or invalid proof → `403 ERR_STEP_UP_MFA_REQUIRED`.
+- **Step-up MFA (`SR-1.5`, `SR-3.4`, `SR-4.4`, `SR-1.3`, [ADR 0013](../adr/0013-separation-of-duties-admin-auditor.md)):** Transfers `> $2,500.00` (`TRANSFER`), administrative account freezes (`ACCOUNT_FREEZE`), staff-verified user unlocks (`ACCOUNT_UNLOCK`), and staff KYC MFA recovery references (`MFA_RECOVERY_REFERENCE`, `SR-1.4`) require a short-lived (5-minute, single-use), server-verified step-up token obtained via `POST /api/v1/auth/mfa/step-up`, bound in Redis to `(userId, action, payloadHash)`, and sent in `X-Step-Up-Token`. Missing or invalid proof → `403 ERR_STEP_UP_MFA_REQUIRED`.
 - **Default-deny RBAC (`SR-4.1`):** Every `/api/v1/*` route requires authentication unless explicitly decorated with `@Public()`. Roles are `CUSTOMER`, `BANK_STAFF`, and `ADMIN_AUDITOR`.
 
 > **Milestone 3 brief alignment note:** The course assignment brief illustrates `Authorization: Bearer JWT` as a generic REST example. Team SIGMA intentionally supersedes Bearer transport with `HttpOnly; Secure; SameSite=Strict` cookies + `X-CSRF-Token` + Redis JTI revocation per OWASP ASVS Level 2, SRS `SR-1.1`/`SR-1.3`/`SR-4.4`, and `AGENTS.md` §4.
 
 ### 3.2 Request & Response Headers
 
-| Header                | Direction | Required On                                                                      | Format / Semantics                                                                    |
-| :-------------------- | :-------- | :------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
-| `X-Request-Id`        | Both      | All requests (generated if absent); all resp                                     | Correlation ID propagated in `AsyncLocalStorage`, logs, outbound calls, and RFC 9457  |
-| `X-Idempotency-Key`   | Request   | All `@Idempotent()` financial mutations                                          | UUID v4; 24 h window; unique on `(user_id, method, path, idempotency_key)` (ADR 0004) |
-| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes                                               | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                               |
-| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`), account freeze (`SR-4.4`), unlock (`SR-1.5`) | Single-use 5-min proof from `/auth/mfa/step-up` (`403 ERR_STEP_UP_MFA_REQUIRED`)      |
-| `If-Match`            | Request   | Non-ledger state mutations (freeze/unfreeze)                                     | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                         |
-| `If-None-Match`       | Request   | Optional on `GET` of versioned resources                                         | Strong ETag `"v<version>"`; returns `304 Not Modified` when unchanged                 |
-| `ETag`                | Response  | `GET` & mutations on versioned resources                                         | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                  |
-| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` requests                                                | Literal `"true"` when returning a stored committed response                           |
-| `Cache-Control`       | Response  | Error responses & sensitive financial reads                                      | `no-store`                                                                            |
-| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout                                            | Seconds until retry is permitted                                                      |
-| `X-Content-SHA256`    | Response  | CSV / PDF report exports (`SR-4.2`, `SR-4.3`)                                    | Hex-encoded SHA-256 integrity checksum of the exported payload                        |
+| Header                | Direction | Required On                                                                                                      | Format / Semantics                                                                    |
+| :-------------------- | :-------- | :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
+| `X-Request-Id`        | Both      | All requests (generated if absent); all resp                                                                     | Correlation ID propagated in `AsyncLocalStorage`, logs, outbound calls, and RFC 9457  |
+| `X-Idempotency-Key`   | Request   | All `@Idempotent()` financial mutations                                                                          | UUID v4; 24 h window; unique on `(user_id, method, path, idempotency_key)` (ADR 0004) |
+| `X-CSRF-Token`        | Request   | Unsafe cookie-authenticated routes                                                                               | Must match `sigma_csrf` cookie (`403 ERR_CSRF_INVALID`)                               |
+| `X-Step-Up-Token`     | Request   | Transfers `> $2,500.00` (`SR-3.4`), account freeze (`SR-4.4`), unlock (`SR-1.5`), staff KYC reference (`SR-1.4`) | Single-use 5-min proof from `/auth/mfa/step-up` (`403 ERR_STEP_UP_MFA_REQUIRED`)      |
+| `If-Match`            | Request   | Non-ledger state mutations (freeze/unfreeze)                                                                     | Strong ETag `"v<version>"` (`428` if missing, `412` if stale)                         |
+| `If-None-Match`       | Request   | Optional on `GET` of versioned resources                                                                         | Strong ETag `"v<version>"`; returns `304 Not Modified` when unchanged                 |
+| `ETag`                | Response  | `GET` & mutations on versioned resources                                                                         | Strong tag `"v<version>"` (never weak `W/` prefix; RFC 9110 §13.1.1)                  |
+| `Idempotent-Replayed` | Response  | Replayed `@Idempotent()` requests                                                                                | Literal `"true"` when returning a stored committed response                           |
+| `Cache-Control`       | Response  | Error responses & sensitive financial reads                                                                      | `no-store`                                                                            |
+| `Retry-After`         | Response  | `429 ERR_RATE_LIMITED`, `423` lockout                                                                            | Seconds until retry is permitted                                                      |
+| `X-Content-SHA256`    | Response  | CSV / PDF report exports (`SR-4.2`, `SR-4.3`)                                                                    | Hex-encoded SHA-256 integrity checksum of the exported payload                        |
 
 An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64}$` (it is stored in `request_id varchar(64)`); otherwise the server replaces it with a generated `req_<uuid v4>`. The response header, the problem `requestId`, and the logs always carry the value the server kept.
 
@@ -287,17 +287,18 @@ Every endpoint below traces directly to an SRS requirement or operational contra
 
 ### 7.2 Auth & Credential Recovery (`UR-1`, `UR-8`, `SR-1.1`–`SR-1.5`, `UC-01`, `UC-08`)
 
-| Method | Path                                    | Auth / Role                   | Guards / Controls                                         | Success | SRS Trace                        |
-| :----- | :-------------------------------------- | :---------------------------- | :-------------------------------------------------------- | :------ | :------------------------------- |
-| `POST` | `/api/v1/auth/login`                    | `@Public`                     | Throttle `5/min`                                          | `200`   | SR-1.1, UC-01                    |
-| `POST` | `/api/v1/auth/mfa/verify`               | `@Public` (MFA challenge)     | Throttle `5/min`                                          | `200`   | SR-1.1, UC-01                    |
-| `POST` | `/api/v1/auth/mfa/step-up`              | Authenticated                 | CSRF, Throttle `5/min`                                    | `200`   | SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
-| `GET`  | `/api/v1/auth/me`                       | Authenticated                 | Session/JTI check                                         | `200`   | SR-1.1                           |
-| `POST` | `/api/v1/auth/logout`                   | Authenticated                 | CSRF, revokes JTI                                         | `204`   | SR-1.1                           |
-| `POST` | `/api/v1/auth/recover/password/request` | `@Public`                     | Throttle `5/min`                                          | `202`   | SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/password/confirm` | `@Public` (reset token)       | Throttle `5/min`                                          | `200`   | SR-1.3, UC-08                    |
-| `POST` | `/api/v1/auth/recover/mfa`              | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap, one-time `totpProvisioningUri` | `200`   | SR-1.4, UC-08, ADR 0014          |
-| `POST` | `/api/v1/auth/recover/unlock`           | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                        | `200`   | SR-1.5, UC-08, ADR 0013          |
+| Method | Path                                       | Auth / Role                   | Guards / Controls                                                  | Success | SRS Trace                        |
+| :----- | :----------------------------------------- | :---------------------------- | :----------------------------------------------------------------- | :------ | :------------------------------- |
+| `POST` | `/api/v1/auth/login`                       | `@Public`                     | Throttle `5/min`                                                   | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/verify`                  | `@Public` (MFA challenge)     | Throttle `5/min`                                                   | `200`   | SR-1.1, UC-01                    |
+| `POST` | `/api/v1/auth/mfa/step-up`                 | Authenticated                 | CSRF, Throttle `5/min`                                             | `200`   | SR-1.5, SR-3.4, SR-4.4, ADR 0013 |
+| `GET`  | `/api/v1/auth/me`                          | Authenticated                 | Session/JTI check                                                  | `200`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/logout`                      | Authenticated                 | CSRF, revokes JTI                                                  | `204`   | SR-1.1                           |
+| `POST` | `/api/v1/auth/recover/password/request`    | `@Public`                     | Throttle `5/min`                                                   | `202`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/password/confirm`    | `@Public` (reset token)       | Throttle `5/min`                                                   | `200`   | SR-1.3, UC-08                    |
+| `POST` | `/api/v1/auth/recover/mfa`                 | `@Public` (backup / KYC)      | Throttle `5/min`, 24h cap, one-time `totpProvisioningUri`          | `200`   | SR-1.4, UC-08, ADR 0014          |
+| `POST` | `/api/v1/auth/recover/mfa/staff-reference` | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, reason code, audit log; not for own login | `201`   | SR-1.4, UC-08, ADR 0013          |
+| `POST` | `/api/v1/auth/recover/unlock`              | `BANK_STAFF`, `ADMIN_AUDITOR` | CSRF, `X-Step-Up-Token`, audit log                                 | `200`   | SR-1.5, UC-08, ADR 0013          |
 
 > **Login flow note:** `POST /api/v1/auth/login` validates User ID/email + BCrypt-12 password. If `totpCode` is submitted inline (single-step client or automated test), it verifies TOTP immediately and sets `sigma_session` + `sigma_csrf`; if omitted, it returns `{ mfaRequired: true, challengeToken }` for `POST /api/v1/auth/mfa/verify`. Both paths share the 3-failure / 5-minute lockout counter (`SR-1.2`).
 

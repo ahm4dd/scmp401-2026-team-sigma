@@ -86,10 +86,7 @@ export class StepUpMfaService implements StepUpMfaPort {
     const now = this.clock.now()
     const { payload } = command
 
-    if (
-      (payload.action === 'ACCOUNT_FREEZE' || payload.action === 'ACCOUNT_UNLOCK') &&
-      principal.role === Role.CUSTOMER
-    ) {
+    if (payload.action !== 'TRANSFER' && principal.role === Role.CUSTOMER) {
       await this.unitOfWork.run((tx) =>
         this.outboxWriter.append(tx, [
           toAuthOutboxMessage({
