@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-13T00:00:00.000Z" agent="Team-SIGMA-FlowGen" version="24.7.0" type="device">
+  <diagram id="sigma-flow-03-transfer-payment-overdraft" name="Flow 3: Atomic Double-Entry Transfers, Merchant Payments, Overdraft &amp; Gateway Failure Recovery">
+    <mxGraphModel dx="2680" dy="1820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2680" pageHeight="1820" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="canvas_bg" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#FAF8F5;strokeWidth=0;fontColor=#1C1917;fontSize=12;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="2680" height="1820" as="geometry"/>
+        </mxCell>
+        <mxCell id="hdr_banner" value="&lt;b style=&#x27;font-size:18px&#x27;&gt;TEAM SIGMA — FLOW 3: ATOMIC DOUBLE-ENTRY TRANSFERS, MERCHANT BILL PAYMENTS, OVERDRAFT &amp;amp; GATEWAY RECOVERY&lt;/b&gt;&lt;br&gt;&lt;span style=&#x27;font-size:12.5px;color:#E6E1D8&#x27;&gt;Deliverable S3-05 (#23) · SRS: UR-6, UR-7, SR-1.4, SR-2.2–2.3, SR-3.4, SR-3.5, DR-1–3, UC-06, UC-07 · ADRs 0002, 0004, 0006, 0007, 0012 · OpenAPI: createTransfer, getTransferById, requestStepUpMfa, listMerchants, createPayment, getPaymentById&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=2;fontColor=#FFFFFF;fontSize=14;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="36" y="24" width="2608" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="lane_spa" value="&lt;b&gt;LANE 1 — ACTOR / REACT 19 SPA (src/apps/web)&lt;/b&gt;  |  Customer Shell (/transfers, /payments, /receipts/*) · Decimal Strings Only · Once-Per-Intent X-Idempotency-Key · Zero Optimistic Updates" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#FAF8F5;strokeColor=#1E4337;strokeWidth=2;fontColor=#1E4337;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;dashed=1;dashPattern=6 4;" vertex="1" parent="1">
+          <mxGeometry x="36" y="118" width="2608" height="412" as="geometry"/>
+        </mxCell>
+        <mxCell id="trust_bar" value="&lt;b&gt;HTTPS / TLS 1.3 TRUST BOUNDARY  ·  Browser SPA ↔ /api/v1/* ONLY (sigma_session + X-CSRF-Token + UUID v4 X-Idempotency-Key + X-Step-Up-Token)  ·  ZERO direct DB/Redis/Gateway access&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1E4337;strokeColor=#143027;strokeWidth=1;fontColor=#FFFFFF;fontSize=11;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=center;verticalAlign=middle;spacing=4;" vertex="1" parent="1">
+          <mxGeometry x="36" y="560" width="2608" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lane_gw" value="&lt;b&gt;LANE 2 — API GATEWAY, GUARDS &amp;amp; PIPES (src/apps/api · /api/v1/*)&lt;/b&gt;  |  JwtAuthGuard → RolesGuard → CsrfGuard → @Idempotent() (RFC 8785 SHA-256) → Zod z.strictObject Pipe → ProblemDetailsFilter" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#EAF2EE;strokeColor=#1E4337;strokeWidth=1.8;fontColor=#1E4337;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="36" y="616" width="2608" height="240" as="geometry"/>
+        </mxCell>
+        <mxCell id="lane_dom" value="&lt;b&gt;LANE 3 — DOMAIN, USE CASES &amp;amp; TRANSACTION BOUNDARY&lt;/b&gt;  |  Branch A: Ordered-Lock ACID Transfer · Branch B: Phase 1 Hold → PaymentCircuitBreaker &amp;amp; External Gateway (5s) → Phase 3 Finalize / Compensate" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F2EEE8;strokeColor=#B8AFA2;strokeWidth=1.8;fontColor=#1C1917;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="36" y="892" width="2608" height="456" as="geometry"/>
+        </mxCell>
+        <mxCell id="lane_db" value="&lt;b&gt;LANE 4 — PERSISTENCE, CACHE &amp;amp; OUTBOX (PostgreSQL 18 Five-Schema + Redis 8)&lt;/b&gt;  |  Ascending Account ID Row Locks · Double-Entry journal_entries + GL (MERCHANT_SETTLEMENT, FEE_INCOME) · Outbox" style="swimlane;startSize=32;whiteSpace=wrap;html=1;fillColor=#F2EEE8;strokeColor=#B8AFA2;strokeWidth=1.8;fontColor=#1C1917;fontSize=13;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="36" y="1384" width="2608" height="282" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_guardrails" value="&lt;b style=&#x27;color:#1E4337&#x27;&gt;[SHARED GUARDRAILS] Client Financial UX (Rule 04)&lt;/b&gt;&lt;br&gt;• &lt;b&gt;Decimal Strings Only:&lt;/b&gt; &lt;code&gt;/^(0|[1-9]\d{0,14})(\.\d{1,2})?$/&lt;/code&gt; — zero JS &lt;code&gt;number&lt;/code&gt; / float arithmetic.&lt;br&gt;• &lt;b&gt;Idempotency:&lt;/b&gt; generate UUID v4 &lt;code&gt;X-Idempotency-Key&lt;/code&gt; &lt;b&gt;once per submit intent&lt;/b&gt; &amp;amp; reuse identically on retry.&lt;br&gt;• &lt;b&gt;Zero Optimistic Update:&lt;/b&gt; submit disabled while &lt;code&gt;isPending&lt;/code&gt;; query cache invalidated only after &lt;code&gt;201&lt;/code&gt;.&lt;br&gt;• &lt;b&gt;RFC 9457 Error Loop (&lt;code&gt;role=&#x27;alert&#x27;&lt;/code&gt;):&lt;/b&gt; shows &lt;code&gt;errorCode&lt;/code&gt;, safe &lt;code&gt;detail&lt;/code&gt;, &lt;code&gt;requestId&lt;/code&gt;. &lt;code&gt;422 ERR_INSUFFICIENT_FUNDS&lt;/code&gt; opens accessible &lt;code&gt;InsufficientFundsDialog&lt;/code&gt;. &lt;code&gt;409 ERR_CONCURRENT_TX_CONFLICT&lt;/code&gt; keeps key for safe retry." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="58" y="164" width="466" height="348" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_transfer_ui" value="&lt;b style=&#x27;color:#166534&#x27;&gt;[BRANCH A — CUSTOMER] /transfers — Form &amp;amp; Step-Up MFA (&amp;gt; $2,500)&lt;/b&gt;&lt;br&gt;• Inputs: &lt;code&gt;fromAccountId&lt;/code&gt;, destination &lt;b&gt;&lt;code&gt;toAccountNumber&lt;/code&gt; (&lt;code&gt;SIGMA-000002&lt;/code&gt;) XOR &lt;code&gt;toAccountId&lt;/code&gt; (UUID)&lt;/b&gt; (zero recipient owner-name disclosure), decimal &lt;code&gt;amount&lt;/code&gt;, optional &lt;code&gt;referenceNote&lt;/code&gt;.&lt;br&gt;• Always opens &lt;code&gt;ConfirmationDialog&lt;/code&gt;. If &lt;b&gt;&lt;code&gt;amount &amp;gt; $2,500.00&lt;/code&gt;&lt;/b&gt; (or &lt;code&gt;403 ERR_STEP_UP_MFA_REQUIRED&lt;/code&gt;), opens &lt;code&gt;StepUpMfaDialog&lt;/code&gt; → &lt;code&gt;POST /auth/mfa/step-up&lt;/code&gt; (&lt;code&gt;action: &#x27;TRANSFER&#x27;&lt;/code&gt;, bound destination + amount) → 5m single-use &lt;code&gt;X-Step-Up-Token&lt;/code&gt;.&lt;br&gt;• Submits &lt;code&gt;POST /api/v1/transfers&lt;/code&gt; with &lt;code&gt;X-CSRF-Token&lt;/code&gt; + &lt;code&gt;X-Idempotency-Key&lt;/code&gt; (+ &lt;code&gt;X-Step-Up-Token&lt;/code&gt;)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF7F1;strokeColor=#166534;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="556" y="164" width="764" height="184" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_receipt_tx" value="&lt;b style=&#x27;color:#166534&#x27;&gt;[RECEIPT A] /receipts/transfer/:transferId (&lt;code&gt;getTransferById&lt;/code&gt;)&lt;/b&gt;&lt;br&gt;• On &lt;code&gt;201 Created&lt;/code&gt;, navigates WITHOUT passing receipt data in router/history state; fetches fresh via &lt;code&gt;GET /api/v1/transfers/:transferId&lt;/code&gt;.&lt;br&gt;• Displays immutable debit/credit summary, &lt;b&gt;AML badge&lt;/b&gt; if &lt;code&gt;&amp;gt;= $10,000.00&lt;/code&gt;, and &lt;b&gt;Replay badge&lt;/b&gt; if &lt;code&gt;Idempotent-Replayed: true&lt;/code&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="556" y="372" width="764" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_payment_ui" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[BRANCH B — CUSTOMER] /payments — Merchant Bill Payment&lt;/b&gt;&lt;br&gt;• Loads active billers via &lt;code&gt;GET /api/v1/merchants&lt;/code&gt; (displays &lt;code&gt;P + Fee&lt;/code&gt; total debit preview).&lt;br&gt;• Strictly sends &lt;code&gt;{ fromAccountId, merchantId, invoiceReference, amount }&lt;/code&gt; (&lt;code&gt;z.strictObject&lt;/code&gt; — zero test flags) via &lt;code&gt;ConfirmationDialog&lt;/code&gt; → &lt;code&gt;POST /api/v1/payments&lt;/code&gt; with &lt;code&gt;X-CSRF-Token&lt;/code&gt; + &lt;code&gt;X-Idempotency-Key&lt;/code&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1354" y="164" width="764" height="184" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_receipt_pay" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[RECEIPT B] /receipts/payment/:paymentId (&lt;code&gt;getPaymentById&lt;/code&gt;)&lt;/b&gt;&lt;br&gt;• On &lt;code&gt;201 Created&lt;/code&gt; (&lt;code&gt;COMPLETED&lt;/code&gt;), fetches fresh via &lt;code&gt;GET /api/v1/payments/:paymentId&lt;/code&gt;.&lt;br&gt;• Displays &lt;code&gt;amount&lt;/code&gt; (&lt;code&gt;P&lt;/code&gt;), &lt;code&gt;feeAmount&lt;/code&gt;, &lt;code&gt;totalAmount&lt;/code&gt; (&lt;code&gt;P + Fee&lt;/code&gt;), &lt;code&gt;invoiceReference&lt;/code&gt;, &lt;code&gt;settledAt&lt;/code&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9A3412;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1354" y="372" width="764" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_pay_err_ui" value="&lt;b style=&#x27;color:#991B1B&#x27;&gt;[GATEWAY ERRORS] Declined vs 504 Timeout UX&lt;/b&gt;&lt;br&gt;• &lt;b&gt;&lt;code&gt;422 ERR_PAYMENT_DECLINED&lt;/code&gt;:&lt;/b&gt; Pending hold atomically released with zero debit; verify invoice reference or contact merchant before resubmitting.&lt;br&gt;• &lt;b&gt;&lt;code&gt;504 ERR_PAYMENT_GATEWAY_TIMEOUT&lt;/code&gt; (Caution Alert):&lt;/b&gt; Hold atomically released, but gateway outcome is uncertain and may still settle during bank reconciliation — &lt;b&gt;do NOT immediately retry the same invoice&lt;/b&gt;; CTA → &lt;code&gt;/transactions&lt;/code&gt;.&lt;br&gt;• &lt;b&gt;&lt;code&gt;409 ERR_CONCURRENT_TX_CONFLICT&lt;/code&gt;:&lt;/b&gt; Safe &lt;i&gt;&#x27;Retry with same idempotency key&#x27;&lt;/i&gt; button." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF1F1;strokeColor=#991B1B;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="2150" y="164" width="472" height="348" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_gw_stepup" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[STEP-UP MFA] POST /api/v1/auth/mfa/step-up&lt;/b&gt;&lt;br&gt;• &lt;code&gt;JwtAuthGuard&lt;/code&gt; + &lt;code&gt;CsrfGuard&lt;/code&gt; + &lt;code&gt;ThrottlerGuard (5/min)&lt;/code&gt;.&lt;br&gt;• Verifies 6-digit TOTP; stores &lt;b&gt;5-min single-use&lt;/b&gt; &lt;code&gt;X-Step-Up-Token&lt;/code&gt; in Redis bound to &lt;code&gt;(userId, &#x27;TRANSFER&#x27;, SHA-256(from, dest, amount))&lt;/code&gt;.&lt;br&gt;• Missing / expired / replayed / mismatched → &lt;b&gt;&lt;code&gt;403 ERR_STEP_UP_MFA_REQUIRED&lt;/code&gt;&lt;/b&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="58" y="660" width="504" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_gw_tx" value="&lt;b style=&#x27;color:#166534&#x27;&gt;[INGRESS A] POST /api/v1/transfers &amp;amp; GET /transfers/:id&lt;/b&gt;&lt;br&gt;1. &lt;code&gt;JwtAuthGuard&lt;/code&gt; → &lt;code&gt;RolesGuard([CUSTOMER])&lt;/code&gt; → &lt;code&gt;CsrfGuard&lt;/code&gt; (&lt;code&gt;403 ERR_CSRF_INVALID&lt;/code&gt;).&lt;br&gt;2. &lt;code&gt;@Idempotent()&lt;/code&gt; (ADR 0004): UUID v4 check (&lt;code&gt;400 ERR_IDEMPOTENCY_KEY_INVALID&lt;/code&gt;); RFC 8785 hash replay → &lt;code&gt;Idempotent-Replayed: true&lt;/code&gt;; body mismatch → &lt;b&gt;&lt;code&gt;409 ERR_IDEMPOTENCY_PAYLOAD_MISMATCH&lt;/code&gt;&lt;/b&gt;.&lt;br&gt;3. Zod &lt;code&gt;z.strictObject&lt;/code&gt;: &lt;code&gt;toAccountNumber&lt;/code&gt; XOR &lt;code&gt;toAccountId&lt;/code&gt;; invalid amount string → &lt;code&gt;422 ERR_INVALID_AMOUNT&lt;/code&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#166534;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="594" y="660" width="726" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_gw_pay" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[INGRESS B] GET /merchants · POST /payments · GET /payments/:id&lt;/b&gt;&lt;br&gt;1. &lt;code&gt;JwtAuthGuard&lt;/code&gt; → &lt;code&gt;RolesGuard([CUSTOMER])&lt;/code&gt; → &lt;code&gt;CsrfGuard&lt;/code&gt; → &lt;code&gt;@Idempotent()&lt;/code&gt; (24h DB unique key + RFC 8785 canonical SHA-256 hash).&lt;br&gt;2. Zod &lt;code&gt;z.strictObject({ fromAccountId, merchantId, invoiceReference, amount })&lt;/code&gt;: rejects any extra/test keys with &lt;code&gt;422 ERR_VALIDATION_FAILED&lt;/code&gt;; invalid amount string → &lt;code&gt;422 ERR_INVALID_AMOUNT&lt;/code&gt;.&lt;br&gt;3. &lt;code&gt;ProblemDetailsFilter&lt;/code&gt; maps every domain/gateway error to RFC 9457 &lt;code&gt;application/problem+json&lt;/code&gt; + &lt;code&gt;X-Request-Id&lt;/code&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9A3412;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1354" y="660" width="1268" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_dom_tx" value="&lt;b style=&#x27;color:#166534&#x27;&gt;[BRANCH A — ACID TRANSFER] Ordered-Lock UnitOfWork (&lt;code&gt;SR-3.4&lt;/code&gt;, &lt;code&gt;DR-2&lt;/code&gt;, &lt;code&gt;ADR 0007&lt;/code&gt;)&lt;/b&gt;&lt;br&gt;1. &lt;b&gt;Pre-Tx Check:&lt;/b&gt; &lt;code&gt;from === to&lt;/code&gt; → &lt;b&gt;&lt;code&gt;422 ERR_SELF_TRANSFER_NOT_ALLOWED&lt;/code&gt;&lt;/b&gt; (before opening DB tx).&lt;br&gt;2. &lt;b&gt;Single &lt;code&gt;READ COMMITTED&lt;/code&gt; Tx (&lt;code&gt;SET LOCAL lock_timeout&lt;/code&gt;):&lt;/b&gt;&lt;br&gt;   • Resolve &lt;code&gt;toAccountNumber&lt;/code&gt; (if provided) to UUID; sort &lt;code&gt;[fromId, toId]&lt;/code&gt; ascending → &lt;b&gt;&lt;code&gt;SELECT ... FOR UPDATE&lt;/code&gt; in ascending Account ID order&lt;/b&gt; (deadlock-free).&lt;br&gt;   • Verify caller owns &lt;code&gt;from&lt;/code&gt;, both &lt;code&gt;ACTIVE&lt;/code&gt; (missing/frozen/closed dest → &lt;b&gt;&lt;code&gt;422 ERR_INVALID_DESTINATION_ACCOUNT&lt;/code&gt;&lt;/b&gt;, non-enumerating; inactive source → &lt;code&gt;409 ERR_ACCOUNT_STATE_INVALID&lt;/code&gt;).&lt;br&gt;   • If &lt;b&gt;&lt;code&gt;amount &amp;gt; $2,500.00&lt;/code&gt;&lt;/b&gt;: verify &amp;amp; consume bound Redis &lt;code&gt;X-Step-Up-Token&lt;/code&gt; (else &lt;b&gt;&lt;code&gt;403 ERR_STEP_UP_MFA_REQUIRED&lt;/code&gt;&lt;/b&gt;).&lt;br&gt;   • Verify UTC daily transfer cap &lt;b&gt;&lt;code&gt;&amp;lt;= $5,000.00/day&lt;/code&gt;&lt;/b&gt; (&lt;b&gt;&lt;code&gt;422 ERR_DAILY_LIMIT_EXCEEDED&lt;/code&gt;&lt;/b&gt;), active 24h MFA-reset cooldown &lt;b&gt;&lt;code&gt;&amp;lt;= $200.00/day&lt;/code&gt;&lt;/b&gt; (&lt;b&gt;&lt;code&gt;422 ERR_RECOVERY_COOLDOWN_LIMIT&lt;/code&gt;&lt;/b&gt;), and overdraft (&lt;code&gt;-L_max&lt;/code&gt;) / Savings floor (&lt;code&gt;$100&lt;/code&gt;) (&lt;b&gt;&lt;code&gt;422 ERR_INSUFFICIENT_FUNDS&lt;/code&gt;&lt;/b&gt;).&lt;br&gt;   • Debit &lt;code&gt;from&lt;/code&gt; (&lt;code&gt;-M&lt;/code&gt;) / Credit &lt;code&gt;to&lt;/code&gt; (&lt;code&gt;+M&lt;/code&gt;), double-entry &lt;code&gt;journal_entries&lt;/code&gt; (&lt;code&gt;Σ debits = Σ credits = M&lt;/code&gt;), &lt;code&gt;idempotency_keys&lt;/code&gt;, &lt;code&gt;outbox_events&lt;/code&gt; (&lt;code&gt;transfer.completed&lt;/code&gt;; &lt;code&gt;&amp;gt;= $10,000&lt;/code&gt; sets &lt;code&gt;amlFlagged = true&lt;/code&gt;) in &lt;b&gt;ONE commit&lt;/b&gt; → &lt;b&gt;&lt;code&gt;201 Created&lt;/code&gt;&lt;/b&gt;.&lt;br&gt;3. &lt;b&gt;Contention Rollback:&lt;/b&gt; SQLSTATE &lt;code&gt;55P03&lt;/code&gt;/&lt;code&gt;40P01&lt;/code&gt;/&lt;code&gt;40001&lt;/code&gt; → full rollback + separate-tx failure audit → &lt;b&gt;&lt;code&gt;409 ERR_CONCURRENT_TX_CONFLICT&lt;/code&gt;&lt;/b&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF7F1;strokeColor=#166534;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="58" y="936" width="1262" height="396" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_dom_pay1" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[BRANCH B — PHASE 1 TX] Hold Placement (&lt;code&gt;SR-3.5&lt;/code&gt;)&lt;/b&gt;&lt;br&gt;1. Open &lt;code&gt;READ COMMITTED&lt;/code&gt; tx: lock source account (&lt;code&gt;SELECT ... FOR UPDATE&lt;/code&gt;) + advisory idempotency lock.&lt;br&gt;2. Verify registered &lt;code&gt;active&lt;/code&gt; merchant (else &lt;b&gt;&lt;code&gt;422 ERR_INVALID_MERCHANT&lt;/code&gt;&lt;/b&gt;).&lt;br&gt;3. Compute &lt;code&gt;totalAmount = P + Fee&lt;/code&gt; via &lt;code&gt;Money&lt;/code&gt; VO; verify capacity (&lt;b&gt;&lt;code&gt;422 ERR_INSUFFICIENT_FUNDS&lt;/code&gt;&lt;/b&gt;) &amp;amp; 24h cooldown cap &lt;code&gt;&amp;lt;= $200/day&lt;/code&gt; (&lt;b&gt;&lt;code&gt;422 ERR_RECOVERY_COOLDOWN_LIMIT&lt;/code&gt;&lt;/b&gt;).&lt;br&gt;4. Insert &lt;code&gt;PENDING_SETTLEMENT&lt;/code&gt; hold &amp;amp; tx (zero journal legs, ADR 0012) &amp;amp; &lt;b&gt;commit Phase 1&lt;/b&gt; (NO network I/O inside DB tx)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1354" y="936" width="404" height="396" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_dom_gw" value="&lt;b style=&#x27;color:#991B1B&#x27;&gt;[OUTSIDE DB TX] Circuit Breaker &amp;amp; External Gateway&lt;/b&gt;&lt;br&gt;• &lt;b&gt;&lt;code&gt;PaymentCircuitBreaker&lt;/code&gt;:&lt;/b&gt;&lt;br&gt;  – States: &lt;code&gt;CLOSED&lt;/code&gt; → &lt;b&gt;&lt;code&gt;OPEN&lt;/code&gt; after &lt;code&gt;5&lt;/code&gt; consecutive infra failures&lt;/b&gt; → single-flight &lt;code&gt;HALF_OPEN&lt;/code&gt; probe.&lt;br&gt;  – If &lt;code&gt;OPEN&lt;/code&gt; → fast-fail immediately.&lt;br&gt;• &lt;b&gt;External Payment Gateway:&lt;/b&gt;&lt;br&gt;  – TLS 1.3 outbound call propagating &lt;code&gt;X-Request-Id&lt;/code&gt;.&lt;br&gt;  – Strict &lt;b&gt;&lt;code&gt;5s&lt;/code&gt; &lt;code&gt;AbortController&lt;/code&gt; timeout&lt;/b&gt;.&lt;br&gt;• Returns: &lt;b&gt;&lt;code&gt;[SETTLED]&lt;/code&gt;&lt;/b&gt;, &lt;b&gt;&lt;code&gt;[DECLINED]&lt;/code&gt;&lt;/b&gt;, or &lt;b&gt;&lt;code&gt;[TIMEOUT / 5xx / OPEN]&lt;/code&gt;&lt;/b&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF1F1;strokeColor=#991B1B;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1798" y="936" width="370" height="396" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_dom_pay3" value="&lt;b style=&#x27;color:#1E4337&#x27;&gt;[BRANCH B — PHASE 3 TX] Finalize or Compensate&lt;/b&gt;&lt;br&gt;• &lt;b&gt;&lt;code&gt;[SETTLED]&lt;/code&gt; → Finalize Tx:&lt;/b&gt; debit source (&lt;code&gt;P + Fee&lt;/code&gt;) BEFORE marking hold &lt;code&gt;COMPLETED&lt;/code&gt; (&lt;code&gt;trg_accounts_verify_hold_settlement&lt;/code&gt;), post double-entry &lt;code&gt;DEBIT source (P+Fee)&lt;/code&gt; / &lt;code&gt;CREDIT MERCHANT_SETTLEMENT (P)&lt;/code&gt; / &lt;code&gt;CREDIT FEE_INCOME (Fee)&lt;/code&gt; (ADR 0012), &lt;code&gt;idempotency_keys&lt;/code&gt;, &lt;code&gt;outbox_events&lt;/code&gt; → &lt;b&gt;&lt;code&gt;201 Created&lt;/code&gt;&lt;/b&gt;.&lt;br&gt;• &lt;b&gt;&lt;code&gt;[DECLINED]&lt;/code&gt; → Compensating Tx:&lt;/b&gt; mark &lt;code&gt;FAILED&lt;/code&gt; + release hold + separate failure audit → &lt;b&gt;&lt;code&gt;422 ERR_PAYMENT_DECLINED&lt;/code&gt;&lt;/b&gt;.&lt;br&gt;• &lt;b&gt;&lt;code&gt;[TIMEOUT / 5xx / OPEN]&lt;/code&gt; → Compensating Tx:&lt;/b&gt; release hold + record circuit failure + failure audit → &lt;b&gt;&lt;code&gt;504 ERR_PAYMENT_GATEWAY_TIMEOUT&lt;/code&gt;&lt;/b&gt;." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=1.8;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="2208" y="936" width="414" height="396" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_redis" value="&lt;b style=&#x27;color:#9A3412&#x27;&gt;[Redis 8] Step-Up Token &amp;amp; Committed Replay Cache&lt;/b&gt;&lt;br&gt;• &lt;code&gt;stepup:{token}&lt;/code&gt;: 5-min single-use proof bound to &lt;code&gt;(userId, &#x27;TRANSFER&#x27;, payloadHash)&lt;/code&gt;; atomically consumed on use&lt;br&gt;• &lt;code&gt;throttle:{userId}&lt;/code&gt;: rate limits (&lt;code&gt;5/min&lt;/code&gt; step-up, &lt;code&gt;100/min&lt;/code&gt; API)&lt;br&gt;• Optional committed idempotency cache (DB unique row is truth)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDF4EC;strokeColor=#9A3412;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="58" y="1428" width="560" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_db_accts" value="&lt;b style=&#x27;color:#166534&#x27;&gt;[PostgreSQL] accounts_schema (Deadlock-Free Locks)&lt;/b&gt;&lt;br&gt;• &lt;code&gt;accounts&lt;/code&gt; locked via &lt;code&gt;SELECT ... FOR UPDATE&lt;/code&gt; in &lt;b&gt;ascending Account ID order&lt;/b&gt; (ADR 0007)&lt;br&gt;• Debit-only backstop: &lt;code&gt;trg_accounts_debit_within_floor&lt;/code&gt; &amp;amp; &lt;code&gt;trg_accounts_verify_hold_settlement&lt;/code&gt;&lt;br&gt;• Commit reconciliation: &lt;code&gt;trg_accounts_balance_matches_journal&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EFF7F1;strokeColor=#166534;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="648" y="1428" width="672" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_db_ledger" value="&lt;b style=&#x27;color:#1E4337&#x27;&gt;[PostgreSQL] ledger_schema (Double-Entry, Holds &amp;amp; Merchants)&lt;/b&gt;&lt;br&gt;• &lt;code&gt;merchants&lt;/code&gt; (&lt;code&gt;fee_amount numeric(19,4)&lt;/code&gt;, &lt;code&gt;active&lt;/code&gt;) · &lt;code&gt;payment_holds&lt;/code&gt; (&lt;code&gt;PENDING_SETTLEMENT → COMPLETED | RELEASED&lt;/code&gt;)&lt;br&gt;• &lt;code&gt;ledger_transactions&lt;/code&gt; · append-only &lt;code&gt;journal_entries&lt;/code&gt; + &lt;code&gt;gl_accounts&lt;/code&gt; (&lt;code&gt;MERCHANT_SETTLEMENT&lt;/code&gt;, &lt;code&gt;FEE_INCOME&lt;/code&gt;)&lt;br&gt;• &lt;code&gt;idempotency_keys&lt;/code&gt;: &lt;code&gt;UNIQUE(user_id, method, path, idempotency_key)&lt;/code&gt;, 24h TTL, RFC 8785 hash" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B8AFA2;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1350" y="1428" width="676" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="f3_db_audit" value="&lt;b style=&#x27;color:#1E4337&#x27;&gt;[PostgreSQL] audit_schema (Outbox &amp;amp; Failure Audits, &lt;code&gt;DR-4&lt;/code&gt;)&lt;/b&gt;&lt;br&gt;• Same-tx &lt;code&gt;outbox_events&lt;/code&gt;: &lt;code&gt;transfer.completed&lt;/code&gt;, &lt;code&gt;payment.completed&lt;/code&gt;, &lt;code&gt;aml.flagged&lt;/code&gt; (&lt;code&gt;&amp;gt;= $10,000&lt;/code&gt;)&lt;br&gt;• Separate-tx failure audits after rollback/release: &lt;code&gt;transfer.failed&lt;/code&gt;, &lt;code&gt;payment.declined&lt;/code&gt;, &lt;code&gt;payment.gateway_timeout&lt;/code&gt;&lt;br&gt;• &lt;code&gt;OutboxWorkerService&lt;/code&gt; appends SHA-256 hash-chained &lt;code&gt;audit_logs&lt;/code&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B8AFA2;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="2056" y="1428" width="566" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_tx_rcpt" value="201 Created → fresh GET" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=1.8;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#166534;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#166534;" edge="1" parent="1" source="f3_transfer_ui" target="f3_receipt_tx">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_pay_rcpt" value="201 COMPLETED → fresh GET" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=1.8;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_payment_ui" target="f3_receipt_pay">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_pay_err" value="422&lt;br&gt;504" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#991B1B;strokeWidth=1.6;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;endSize=7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.26;entryDx=0;entryDy=0;fontColor=#991B1B;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#991B1B;" edge="1" parent="1" source="f3_payment_ui" target="f3_pay_err_ui">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_spa_stepup" value="POST /auth/mfa/step-up (&gt; $2,500)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=1.8;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;endSize=7;exitX=0;exitY=0.8;exitDx=0;exitDy=0;entryX=0.68;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_transfer_ui" target="f3_gw_stepup">
+          <mxGeometry x="0.38" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="538" y="311"/>
+              <mxPoint x="538" y="544"/>
+              <mxPoint x="400" y="544"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_spa_tx" value="POST /api/v1/transfers &amp; GET /transfers/:id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.48;entryY=0;entryDx=0;entryDy=0;fontColor=#166534;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#166534;" edge="1" parent="1" source="f3_receipt_tx" target="f3_gw_tx">
+          <mxGeometry x="-0.22" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="938" y="544"/>
+              <mxPoint x="942" y="544"/>
+            </Array>
+            <mxPoint x="0" y="-24" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_spa_pay" value="GET /merchants · POST /payments · GET /payments/:id" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_receipt_pay" target="f3_gw_pay">
+          <mxGeometry x="-0.22" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1736" y="544"/>
+              <mxPoint x="1736" y="544"/>
+            </Array>
+            <mxPoint x="0" y="-24" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_stepup_tx" value="Bound X-Step-Up-Token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=1.7;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_gw_stepup" target="f3_dom_tx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="310" y="874"/>
+              <mxPoint x="310" y="874"/>
+            </Array>
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_gw_dom_tx" value="createTransfer cmd" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.72;entryY=0;entryDx=0;entryDy=0;fontColor=#166534;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#166534;" edge="1" parent="1" source="f3_gw_tx" target="f3_dom_tx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="957" y="874"/>
+              <mxPoint x="966" y="874"/>
+            </Array>
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_gw_dom_pay" value="createPayment cmd" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=0.16;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_gw_pay" target="f3_dom_pay1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1556" y="874"/>
+              <mxPoint x="1556" y="874"/>
+            </Array>
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_p1_gw" value="Hold&lt;br&gt;OK" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_dom_pay1" target="f3_dom_gw">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_gw_p3" value="Result" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=2;endArrow=block;endFill=1;endSize=7;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontColor=#1E4337;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#1E4337;" edge="1" parent="1" source="f3_dom_gw" target="f3_dom_pay3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3_tx_redis" value="Consume stepup:{token}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=1.6;dashed=1;dashPattern=6 4;endArrow=block;endFill=1;endSize=7;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_dom_tx" target="f3_redis">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="310" y="1366"/>
+              <mxPoint x="338" y="1366"/>
+            </Array>
+            <mxPoint x="0" y="-12" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_tx_accts" value="Ordered FOR UPDATE + Debit/Credit" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#166534;strokeWidth=1.9;endArrow=block;endFill=1;endSize=7;exitX=0.68;exitY=1;exitDx=0;exitDy=0;entryX=0.45;entryY=0;entryDx=0;entryDy=0;fontColor=#166534;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#166534;" edge="1" parent="1" source="f3_dom_tx" target="f3_db_accts">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="916" y="1366"/>
+              <mxPoint x="950" y="1366"/>
+            </Array>
+            <mxPoint x="0" y="-12" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_p1_ledger" value="PENDING_SETTLEMENT hold" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9A3412;strokeWidth=1.8;endArrow=block;endFill=1;endSize=7;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;fontColor=#9A3412;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#9A3412;" edge="1" parent="1" source="f3_dom_pay1" target="f3_db_ledger">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1556" y="1366"/>
+              <mxPoint x="1553" y="1366"/>
+            </Array>
+            <mxPoint x="0" y="-12" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_p3_ledger" value="GL Debit/Credit or Release" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=1.8;endArrow=block;endFill=1;endSize=7;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;fontColor=#1E4337;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#1E4337;" edge="1" parent="1" source="f3_dom_pay3" target="f3_db_ledger">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2290" y="1366"/>
+              <mxPoint x="1925" y="1366"/>
+            </Array>
+            <mxPoint x="-40" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3_p3_audit" value="Outbox / Failure Audit" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E4337;strokeWidth=1.8;endArrow=block;endFill=1;endSize=7;exitX=0.72;exitY=1;exitDx=0;exitDy=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;fontColor=#1E4337;fontSize=10.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;fontStyle=1;labelBackgroundColor=#FAF8F5;labelBorderColor=#1E4337;" edge="1" parent="1" source="f3_dom_pay3" target="f3_db_audit">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2506" y="1366"/>
+              <mxPoint x="2424" y="1366"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f3_legend" value="&lt;b style=&#x27;color:#1E4337&#x27;&gt;DIAGRAM LEGEND &amp;amp; WCAG 2.1 AA NON-COLOR ENCODING KEY&lt;/b&gt;&lt;br&gt;&lt;span style=&#x27;color:#166534&#x27;&gt;&lt;b&gt;━━▶ Solid Sage:&lt;/b&gt;&lt;/span&gt; Branch A Atomic Double-Entry Transfer &amp;nbsp;&amp;nbsp;&amp;nbsp; &lt;span style=&#x27;color:#9A3412&#x27;&gt;&lt;b&gt;━━▶ Solid Terracotta:&lt;/b&gt;&lt;/span&gt; Branch B 3-Phase Bill Payment / Step-Up MFA &amp;nbsp;&amp;nbsp;&amp;nbsp; &lt;span style=&#x27;color:#991B1B&#x27;&gt;&lt;b&gt;╌╌▶ Dashed Crimson:&lt;/b&gt;&lt;/span&gt; Gateway Decline / 504 Timeout / Contention Rollback&lt;br&gt;&lt;b&gt;Critical Limits &amp;amp; Rules:&lt;/b&gt; Transfer cap &lt;code&gt;&amp;lt;= $5,000/day&lt;/code&gt; UTC · Step-up MFA required &lt;code&gt;&amp;gt; $2,500.00&lt;/code&gt; · 24h MFA-reset cooldown cap &lt;code&gt;&amp;lt;= $200/day&lt;/code&gt; outbound · External Gateway timeout &lt;code&gt;5s&lt;/code&gt;, circuit opens at &lt;code&gt;5&lt;/code&gt; consecutive failures · Double-entry &lt;code&gt;Σ debits = Σ credits = P + Fee&lt;/code&gt;.&lt;br&gt;&lt;b&gt;Safe Retry Distinction:&lt;/b&gt; &lt;code&gt;409 ERR_CONCURRENT_TX_CONFLICT&lt;/code&gt; → safe retry with same &lt;code&gt;X-Idempotency-Key&lt;/code&gt; · &lt;code&gt;504 ERR_PAYMENT_GATEWAY_TIMEOUT&lt;/code&gt; → hold released, outcome uncertain (bank reconciles; do NOT immediately retry same invoice)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E4337;strokeWidth=1.6;fontColor=#1C1917;fontSize=11.5;fontFamily=Inter, Segoe UI, Arial, sans-serif;align=left;verticalAlign=top;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="36" y="1682" width="2608" height="118" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
