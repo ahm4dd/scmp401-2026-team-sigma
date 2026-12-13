@@ -14,7 +14,6 @@ import {
 } from '@/modules/auth/application/services/auth-outbox.mapper.js'
 import {
   DEFAULT_CURRENCY,
-  MAX_RECOVERY_FAILED_ATTEMPTS,
   MFA_RECOVERY_DAILY_OUTBOUND_CAP,
   PASSWORD_HISTORY_LIMIT,
   RECOVERY_PURPOSE,
@@ -25,6 +24,7 @@ import {
 } from '@/modules/auth/domain/auth.constants.js'
 import {
   assertRecoveryEligible,
+  hasExceededRecoveryFailures,
   computeCooldownExpiry,
   isRecoveryTokenUsable,
 } from '@/modules/auth/domain/policies/recovery.policy.js'
@@ -544,10 +544,9 @@ export class AuthRecoveryService {
         await this.outboxWriter.append(tx, [
           toAuthOutboxMessage({
             eventId: this.idGenerator.nextId(),
-            eventType:
-              nextFailureCount >= MAX_RECOVERY_FAILED_ATTEMPTS
-                ? AUTH_OUTBOX_EVENT_TYPE.RECOVERY_LIMIT_EXCEEDED
-                : AUTH_OUTBOX_EVENT_TYPE.MFA_RECOVERY_FAILED,
+            eventType: hasExceededRecoveryFailures(nextFailureCount)
+              ? AUTH_OUTBOX_EVENT_TYPE.RECOVERY_LIMIT_EXCEEDED
+              : AUTH_OUTBOX_EVENT_TYPE.MFA_RECOVERY_FAILED,
             aggregateType: 'user',
             aggregateId: lockedUser.userId,
             actorId: lockedUser.userId,
@@ -869,8 +868,7 @@ export class AuthRecoveryService {
       }
 
       const exceeded =
-        tokenAttempts >= MAX_RECOVERY_FAILED_ATTEMPTS ||
-        nextUserFailures >= MAX_RECOVERY_FAILED_ATTEMPTS
+        hasExceededRecoveryFailures(tokenAttempts) || hasExceededRecoveryFailures(nextUserFailures)
 
       await this.outboxWriter.append(tx, [
         toAuthOutboxMessage({

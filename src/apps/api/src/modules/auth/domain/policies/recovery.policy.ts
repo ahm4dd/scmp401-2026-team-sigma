@@ -15,6 +15,14 @@ export interface RecoveryTokenState {
 }
 
 /**
+ * UC-08 2a: recovery aborts on MORE than 3 failed attempts. Three failures are tolerated and
+ * the 4th is the one that exhausts the limit (`#150`).
+ */
+export function hasExceededRecoveryFailures(failedCount: number): boolean {
+  return failedCount > MAX_RECOVERY_FAILED_ATTEMPTS
+}
+
+/**
  * Enforces UC-08 preconditions: FROZEN accounts require staff unfreeze (SR-1.5),
  * and users exceeding 3 failed recovery attempts are blocked (`ERR_RECOVERY_TOKEN_INVALID`).
  */
@@ -25,7 +33,7 @@ export function assertRecoveryEligible(
   if (authStatus === UserAuthStatus.FROZEN) {
     throw new DomainError(ErrorCode.ERR_ACCOUNT_FROZEN)
   }
-  if (failedRecoveryCount >= MAX_RECOVERY_FAILED_ATTEMPTS) {
+  if (hasExceededRecoveryFailures(failedRecoveryCount)) {
     throw new DomainError(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
   }
 }
@@ -37,7 +45,7 @@ export function isRecoveryTokenUsable(token: RecoveryTokenState, now: Date): boo
   if (token.expiresAt.getTime() <= now.getTime()) {
     return false
   }
-  if (token.failedAttempts >= MAX_RECOVERY_FAILED_ATTEMPTS) {
+  if (hasExceededRecoveryFailures(token.failedAttempts)) {
     return false
   }
   return true
