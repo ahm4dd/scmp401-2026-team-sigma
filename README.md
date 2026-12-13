@@ -14,7 +14,8 @@ A regulated banking prototype with fixed-point money, deadlock-free ACID transfe
 What exists today:
 
 - SRS v2.1, Milestone 2 architecture, diagrams, engineering standards, and accepted ADRs `0001`–`0013` in `docs/adr/`.
-- Frozen API contract, 41-code `ERR_*` catalog, API specification, and OpenAPI 3.1 document in `docs/ui-ux/` (`S3-02`, `S3-13`).
+- Frozen API contract, 41-code `ERR_*` catalog, API specification, and OpenAPI 3.0.3 document in `docs/ui-ux/` (`S3-02`, `S3-13`).
+- Consolidated UI/UX specification (`docs/ui-ux/ui_ux_specification.md`, `S3-20`): IA map, four flows, annotated wireframes, WCAG 2.1 checklist, and OpenAPI crosswalk.
 - Five-schema PostgreSQL 18 DDL (`docs/database/schema.sql`, `seed.sql`), ERDs, and Drizzle migrations `0000`–`0014` in `src/packages/database/drizzle/` (`S3-11` and subsequent hardening).
 - Initialized pnpm/Turborepo workspace under `src/` (`apps/api`, `apps/web`, `packages/{contracts,database,api-types,ui}`) (`S3-19`).
 - Root oxlint/oxfmt quality tooling, Docker Compose for PostgreSQL 18 and Redis 8, and a pnpm version catalog pinning the whole stack ([ADR 0008](docs/adr/0008-runtime-and-dependency-baseline.md)).
@@ -84,7 +85,7 @@ scmp401-2026-team-sigma/
 │   │   ├── api-conventions.md
 │   │   ├── technology-choices.md
 │   │   └── contributing.md
-│   ├── ui-ux/                      # api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
+│   ├── ui-ux/                      # ui_ux_specification.md, api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
 │   └── database/                   # schema.sql, seed.sql, ERDs
 ├── src/                            # apps/{api,web}, packages/{contracts,database,api-types,ui} (migrations 0000–0014)
 └── tests/                          # .gitkeep placeholder; RTM suites in S3-24
