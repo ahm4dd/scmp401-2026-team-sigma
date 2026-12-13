@@ -3,11 +3,31 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AdminReportsService } from '@/modules/admin/application/services/admin-reports.service.js'
+import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
+import type { ExportedDocument } from '@/modules/admin/application/exporters/csv-exporter.js'
+import type { AdminUnitOfWorkPort } from '@/modules/admin/application/ports/admin-unit-of-work.port.js'
 import type { ReportingRepositoryPort } from '@/modules/admin/application/ports/reporting.repository.port.js'
+import type { RenderedReportResult } from '@/modules/admin/application/services/admin-reports.service.js'
+import type {
+  OutboxMessage,
+  OutboxWriterPort,
+} from '@/modules/outbox/application/ports/outbox-writer.port.js'
+import type { TransactionContext } from '@/shared-kernel/application/ports/transaction-context.js'
 
-function createService(overrides: Partial<ReportingRepositoryPort> = {}) {
+const ACTOR = {
+  actorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  actorRole: Role.ADMIN_AUDITOR,
+  requestId: 'req_report_01',
+} as const
+const EVENT_ID = 'e1111111-1111-4111-8111-111111111111'
+const TX = { tx: true } as unknown as TransactionContext
+
+function createService(
+  overrides: Partial<ReportingRepositoryPort> = {},
+  appendImpl?: OutboxWriterPort['append'],
+) {
   const repo: ReportingRepositoryPort = {
     queryFinancialSummary: vi.fn().mockResolvedValue([]),
     querySecurityAudit: vi.fn().mockResolvedValue({
@@ -25,7 +45,14 @@ function createService(overrides: Partial<ReportingRepositoryPort> = {}) {
     ...overrides,
   }
   const clock = { now: () => new Date('2026-12-12T12:00:00.000Z') }
-  return { service: new AdminReportsService(repo, clock), repo }
+  const append = vi.fn<OutboxWriterPort['append']>(appendImpl ?? (async () => undefined))
+  const uow: AdminUnitOfWorkPort = {
+    run: vi.fn(async (work) => {
+      return work(TX)
+    }),
+  }
+  const service = new AdminReportsService(repo, clock, uow, { append }, { nextId: () => EVENT_ID })
+  return { service, repo, uow, append }
 }
 
 describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
@@ -37,6 +64,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
         from: '2026-12-10T00:00:00.000Z',
         to: '2026-12-01T00:00:00.000Z',
         format: 'json',
+        actor: ACTOR,
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_DATE_RANGE }))
 
@@ -47,6 +75,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
         amlOnly: false,
         pageSize: 20,
         format: 'json',
+        actor: ACTOR,
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_DATE_RANGE }))
   })
@@ -101,6 +130,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       from: '2026-12-01T00:00:00.000Z',
       to: '2026-12-12T00:00:00.000Z',
       format: 'json',
+      actor: ACTOR,
     })
 
     expect(rendered).toEqual({
@@ -134,6 +164,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
         cursor: 'not-valid-base64-json',
         pageSize: 20,
         format: 'json',
+        actor: ACTOR,
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
   })
@@ -167,6 +198,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
     const jsonRes = await service.generateRiskExposure({
       negativeNrpOnly: false,
       format: 'json',
+      actor: ACTOR,
     })
     expect(jsonRes).toMatchObject({
       format: 'json',
@@ -192,6 +224,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
     const csvRes = await service.generateRiskExposure({
       negativeNrpOnly: false,
       format: 'csv',
+      actor: ACTOR,
     })
     expect(csvRes).toMatchObject({
       format: 'csv',
@@ -256,6 +289,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       from: '2026-12-01T00:00:00.000Z',
       to: '2026-12-12T00:00:00.000Z',
       format: 'csv',
+      actor: ACTOR,
     })
     expect(csvOut.format).toBe('csv')
     const csvText = (csvOut as Extract<typeof csvOut, { format: 'csv' }>).document.buffer.toString(
@@ -269,6 +303,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       from: '2026-12-01T00:00:00.000Z',
       to: '2026-12-12T00:00:00.000Z',
       format: 'pdf',
+      actor: ACTOR,
     })
     expect(pdfOut.format).toBe('pdf')
     const pdfRaw = (pdfOut as Extract<typeof pdfOut, { format: 'pdf' }>).document.buffer.toString(
@@ -354,6 +389,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
           cursor: bad,
           pageSize: 10,
           format: 'json',
+          actor: ACTOR,
         }),
       ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
     }
@@ -367,6 +403,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       cursor: validCursor,
       pageSize: 2,
       format: 'json',
+      actor: ACTOR,
     })
     expect(repo.querySecurityAudit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -392,6 +429,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       amlOnly: false,
       pageSize: 2,
       format: 'csv',
+      actor: ACTOR,
     })
     expect(csvRes.format).toBe('csv')
     expect(repo.querySecurityAudit).toHaveBeenCalledWith(
@@ -406,6 +444,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       amlOnly: false,
       pageSize: 2,
       format: 'pdf',
+      actor: ACTOR,
     })
     expect(pdfRes.format).toBe('pdf')
     const secPdfText = (
@@ -463,6 +502,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
     const jsonRes = await service.generateRiskExposure({
       negativeNrpOnly: false,
       format: 'json',
+      actor: ACTOR,
     })
     expect(jsonRes).toMatchObject({
       format: 'json',
@@ -475,6 +515,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
     const csvRes = await service.generateRiskExposure({
       negativeNrpOnly: false,
       format: 'csv',
+      actor: ACTOR,
     })
     expect(csvRes.format).toBe('csv')
     const csvText = (csvRes as Extract<typeof csvRes, { format: 'csv' }>).document.buffer.toString(
@@ -539,6 +580,7 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       tier: 'CRITICAL',
       negativeNrpOnly: true,
       format: 'json',
+      actor: ACTOR,
     })
     expect(emptyTierRes).toMatchObject({
       format: 'json',
@@ -552,11 +594,321 @@ describe('admin reports service (SR-2.4, SR-4.1..4.3, DR-1, DR-4)', () => {
       tier: 'HIGH',
       negativeNrpOnly: false,
       format: 'pdf',
+      actor: ACTOR,
     })
     expect(pdfTierRes.format).toBe('pdf')
     const pdfRaw = (
       pdfTierRes as Extract<typeof pdfTierRes, { format: 'pdf' }>
     ).document.buffer.toString('latin1')
     expect(pdfRaw).toContain('Cohort HIGH: count=2')
+  })
+})
+
+function exportedDocument(rendered: RenderedReportResult<unknown>): ExportedDocument {
+  if (rendered.format === 'json') {
+    throw new TypeError('expected an export, got a JSON view')
+  }
+  return rendered.document
+}
+
+function appended(append: ReturnType<typeof createService>['append']): OutboxMessage {
+  expect(append).toHaveBeenCalledTimes(1)
+  const call = append.mock.calls[0]
+  expect(call?.[0]).toBe(TX)
+  expect(call?.[1]).toHaveLength(1)
+  const message = call?.[1][0]
+  if (message === undefined) {
+    throw new TypeError('no message appended')
+  }
+  return message
+}
+
+describe('admin reports service audit trail (DR-4, SR-4.2, UC-09)', () => {
+  const RANGE = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-12T00:00:00.000Z' } as const
+
+  it('appends admin.report_generated for a JSON financial summary in one admin unit of work', async () => {
+    const { service, uow, append } = createService()
+
+    await service.generateFinancialSummary({ ...RANGE, format: 'json', actor: ACTOR })
+
+    expect(uow.run).toHaveBeenCalledTimes(1)
+    expect(appended(append)).toEqual({
+      eventId: EVENT_ID,
+      eventType: 'admin.report_generated',
+      aggregateType: 'admin_report',
+      aggregateId: EVENT_ID,
+      audit: {
+        actorId: ACTOR.actorId,
+        role: Role.ADMIN_AUDITOR,
+        accountId: null,
+        action: 'admin.report_generated',
+        resourceType: 'admin_report',
+        resourceId: null,
+        amount: null,
+        outcome: 'SUCCESS',
+        reasonCode: null,
+        requestId: 'req_report_01',
+        occurredAt: '2026-12-12T12:00:00.000Z',
+      },
+      data: { reportType: 'FINANCIAL_SUMMARY', format: 'json', filters: RANGE },
+    })
+  })
+
+  it.each(['csv', 'pdf'] as const)(
+    'appends admin.report_exported with the document SHA-256 for a %s financial summary',
+    async (format) => {
+      const { service, append } = createService()
+
+      const rendered = await service.generateFinancialSummary({ ...RANGE, format, actor: ACTOR })
+
+      const message = appended(append)
+      expect(message.eventType).toBe('admin.report_exported')
+      expect(message.audit.action).toBe('admin.report_exported')
+      expect(message.data).toEqual({
+        reportType: 'FINANCIAL_SUMMARY',
+        format,
+        filters: RANGE,
+        contentSha256: exportedDocument(rendered).sha256Hex,
+      })
+    },
+  )
+
+  it('audits the security audit report with only its validated filters and never the cursor', async () => {
+    const auditId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const cursor = Buffer.from(
+      JSON.stringify({ occurredAt: '2026-12-11T10:00:00.000Z', auditId }),
+      'utf8',
+    ).toString('base64url')
+    const { service, append } = createService()
+
+    await service.generateSecurityAudit({
+      ...RANGE,
+      action: 'payment.completed',
+      outcome: 'SUCCESS',
+      amlOnly: true,
+      cursor,
+      pageSize: 10,
+      format: 'json',
+      actor: ACTOR,
+    })
+
+    const message = appended(append)
+    expect(message.data).toEqual({
+      reportType: 'SECURITY_AUDIT',
+      format: 'json',
+      filters: {
+        ...RANGE,
+        action: 'payment.completed',
+        outcome: 'SUCCESS',
+        amlOnly: true,
+        pageSize: 10,
+        paged: true,
+      },
+    })
+    expect(JSON.stringify(message)).not.toContain(cursor)
+  })
+
+  it('omits unset optional security audit filters and records the effective export row cap, not the requested page size', async () => {
+    const { service, append } = createService()
+
+    const rendered = await service.generateSecurityAudit({
+      ...RANGE,
+      amlOnly: false,
+      pageSize: 20,
+      format: 'pdf',
+      actor: ACTOR,
+    })
+
+    const message = appended(append)
+    expect(message.eventType).toBe('admin.report_exported')
+    expect(message.data).toEqual({
+      reportType: 'SECURITY_AUDIT',
+      format: 'pdf',
+      filters: { ...RANGE, amlOnly: false, pageSize: 5000, paged: false },
+      contentSha256: exportedDocument(rendered).sha256Hex,
+    })
+  })
+
+  it('records the requested page size and paged=true for a cursor-paged export, and the requested size for a first JSON page', async () => {
+    const cursor = Buffer.from(
+      JSON.stringify({
+        occurredAt: '2026-12-11T10:00:00.000Z',
+        auditId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      }),
+      'utf8',
+    ).toString('base64url')
+    const pagedExport = createService()
+    const firstJsonPage = createService()
+
+    await pagedExport.service.generateSecurityAudit({
+      ...RANGE,
+      amlOnly: false,
+      cursor,
+      pageSize: 10,
+      format: 'csv',
+      actor: ACTOR,
+    })
+    await firstJsonPage.service.generateSecurityAudit({
+      ...RANGE,
+      amlOnly: false,
+      pageSize: 10,
+      format: 'json',
+      actor: ACTOR,
+    })
+
+    expect(appended(pagedExport.append).data).toMatchObject({
+      filters: { ...RANGE, amlOnly: false, pageSize: 10, paged: true },
+    })
+    expect(appended(firstJsonPage.append).data['filters']).toEqual({
+      ...RANGE,
+      amlOnly: false,
+      pageSize: 10,
+      paged: false,
+    })
+  })
+
+  it('records the same effective page size that the repository query used', async () => {
+    const { service, repo, append } = createService()
+
+    await service.generateSecurityAudit({
+      ...RANGE,
+      amlOnly: false,
+      pageSize: 20,
+      format: 'pdf',
+      actor: ACTOR,
+    })
+
+    expect(repo.querySecurityAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ pageSize: 5000 }),
+    )
+    expect(appended(append).data['filters']).toMatchObject({ pageSize: 5000 })
+  })
+
+  it('audits the risk exposure report with its tier and negative NRP filters', async () => {
+    const { service, append } = createService()
+
+    await service.generateRiskExposure({
+      tier: 'HIGH',
+      negativeNrpOnly: true,
+      format: 'json',
+      actor: ACTOR,
+    })
+    expect(appended(append).data).toEqual({
+      reportType: 'RISK_EXPOSURE',
+      format: 'json',
+      filters: { tier: 'HIGH', negativeNrpOnly: true },
+    })
+
+    const second = createService()
+    await second.service.generateRiskExposure({
+      negativeNrpOnly: false,
+      format: 'csv',
+      actor: ACTOR,
+    })
+    const exported = appended(second.append)
+    expect(exported.eventType).toBe('admin.report_exported')
+    expect(exported.data).toMatchObject({
+      reportType: 'RISK_EXPOSURE',
+      format: 'csv',
+      filters: { negativeNrpOnly: false },
+      contentSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    })
+  })
+
+  it('does not release the rendered report until the audit append has completed', async () => {
+    const gate = Promise.withResolvers<void>()
+    const { service, append } = createService({}, () => gate.promise)
+    let settled = false
+
+    const pending = service
+      .generateFinancialSummary({ ...RANGE, format: 'csv', actor: ACTOR })
+      .then((rendered) => {
+        settled = true
+        return rendered
+      })
+    await vi.waitFor(() => {
+      expect(append).toHaveBeenCalledTimes(1)
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    gate.resolve()
+    await expect(pending).resolves.toMatchObject({ format: 'csv' })
+    expect(settled).toBe(true)
+  })
+
+  it('writes no audit row when the date range is invalid', async () => {
+    const { service, uow, append } = createService()
+
+    await expect(
+      service.generateFinancialSummary({
+        from: '2026-12-10T00:00:00.000Z',
+        to: '2026-12-01T00:00:00.000Z',
+        format: 'json',
+        actor: ACTOR,
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_DATE_RANGE }))
+    await expect(
+      service.generateSecurityAudit({
+        from: '2026-12-10T00:00:00.000Z',
+        to: '2026-12-01T00:00:00.000Z',
+        amlOnly: false,
+        pageSize: 20,
+        format: 'csv',
+        actor: ACTOR,
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_DATE_RANGE }))
+
+    expect(uow.run).not.toHaveBeenCalled()
+    expect(append).not.toHaveBeenCalled()
+  })
+
+  it('writes no audit row when the cursor is malformed or the repository read fails', async () => {
+    const failing = createService({
+      queryRiskExposure: vi.fn().mockRejectedValue(new Error('reporting pool down')),
+    })
+
+    await expect(
+      failing.service.generateSecurityAudit({
+        ...RANGE,
+        amlOnly: false,
+        cursor: 'not-valid-base64-json',
+        pageSize: 20,
+        format: 'json',
+        actor: ACTOR,
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_VALIDATION_FAILED }))
+    await expect(
+      failing.service.generateRiskExposure({
+        negativeNrpOnly: false,
+        format: 'json',
+        actor: ACTOR,
+      }),
+    ).rejects.toThrowError('reporting pool down')
+
+    expect(failing.append).not.toHaveBeenCalled()
+  })
+
+  it('fails closed: an audit append failure rejects the call and releases no report', async () => {
+    const failure = new Error('outbox insert failed')
+    const { service } = createService({}, async () => {
+      throw failure
+    })
+
+    await expect(
+      service.generateFinancialSummary({ ...RANGE, format: 'json', actor: ACTOR }),
+    ).rejects.toBe(failure)
+    await expect(
+      service.generateSecurityAudit({
+        ...RANGE,
+        amlOnly: false,
+        pageSize: 20,
+        format: 'csv',
+        actor: ACTOR,
+      }),
+    ).rejects.toBe(failure)
+    await expect(
+      service.generateRiskExposure({ negativeNrpOnly: false, format: 'pdf', actor: ACTOR }),
+    ).rejects.toBe(failure)
   })
 })

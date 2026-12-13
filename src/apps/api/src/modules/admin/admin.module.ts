@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common'
 
+import { ADMIN_UNIT_OF_WORK_TOKEN } from '@/modules/admin/application/ports/admin-unit-of-work.port.js'
 import { REPORTING_REPOSITORY_PORT_TOKEN } from '@/modules/admin/application/ports/reporting.repository.port.js'
 import { AdminGovernanceService } from '@/modules/admin/application/services/admin-governance.service.js'
 import { AdminReportsService } from '@/modules/admin/application/services/admin-reports.service.js'
+import { DrizzleAdminUnitOfWork } from '@/modules/admin/infrastructure/adapters/drizzle-admin-unit-of-work.adapter.js'
 import { PgReportingRepository } from '@/modules/admin/infrastructure/repositories/pg-reporting.repository.js'
 import { AdminAccountsController } from '@/modules/admin/presentation/controllers/admin-accounts.controller.js'
 import { AdminGovernanceController } from '@/modules/admin/presentation/controllers/admin-governance.controller.js'
@@ -24,6 +26,7 @@ import {
     { provide: CLOCK_PORT_TOKEN, useValue: systemClock },
     { provide: ID_GENERATOR_PORT_TOKEN, useValue: uuidIdGenerator },
     { provide: REPORTING_REPOSITORY_PORT_TOKEN, useClass: PgReportingRepository },
+    { provide: ADMIN_UNIT_OF_WORK_TOKEN, useClass: DrizzleAdminUnitOfWork },
     AdminGovernanceService,
     AdminReportsService,
   ],

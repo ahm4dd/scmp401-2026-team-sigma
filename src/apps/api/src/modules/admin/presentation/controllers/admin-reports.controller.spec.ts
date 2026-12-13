@@ -16,6 +16,8 @@ const MOCK_REQ = {
   headers: { 'x-request-id': 'req_report_01' },
 } as unknown as Request
 
+const ACTOR = { actorId: ACTOR_ID, actorRole: Role.ADMIN_AUDITOR, requestId: 'req_report_01' }
+
 const FINANCIAL_JSON = {
   reportType: 'FINANCIAL_SUMMARY' as const,
   generatedAt: '2026-12-12T12:00:00.000Z',
@@ -70,7 +72,7 @@ const RISK_JSON = {
 }
 
 describe('admin reports controller', () => {
-  it('validates and returns JSON for all 3 report routes, logs generation, and sets Cache-Control: no-store', async () => {
+  it('validates and returns JSON for all 3 report routes, delegates the audit to the service, and sets Cache-Control: no-store', async () => {
     const loggerSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     const generateFinancialSummary = vi
       .fn()
@@ -98,16 +100,13 @@ describe('admin reports controller', () => {
       res,
     )
     expect(fin).toEqual(FINANCIAL_JSON)
-    expect(loggerSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventType: 'admin.report_generated',
-        reportType: 'FINANCIAL_SUMMARY',
-        format: 'json',
-        actorId: ACTOR_ID,
-        actorRole: Role.ADMIN_AUDITOR,
-        requestId: 'req_report_01',
-      }),
-    )
+    expect(generateFinancialSummary).toHaveBeenCalledWith({
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-12T00:00:00.000Z',
+      format: 'json',
+      actor: ACTOR,
+    })
+    expect(loggerSpy).not.toHaveBeenCalled()
 
     const sec = await controller.getSecurityAuditReport(
       {
@@ -124,6 +123,17 @@ describe('admin reports controller', () => {
       res,
     )
     expect(sec).toEqual(SECURITY_JSON)
+    expect(generateSecurityAudit).toHaveBeenCalledWith({
+      from: '2026-12-01T00:00:00.000Z',
+      to: '2026-12-12T00:00:00.000Z',
+      action: 'payment.completed',
+      outcome: 'SUCCESS',
+      amlOnly: true,
+      cursor: 'cur_1',
+      pageSize: 10,
+      format: 'json',
+      actor: ACTOR,
+    })
 
     const risk = await controller.getRiskExposureReport(
       { tier: 'HIGH', negativeNrpOnly: true, format: 'json' },
@@ -131,11 +141,17 @@ describe('admin reports controller', () => {
       res,
     )
     expect(risk).toEqual(RISK_JSON)
+    expect(generateRiskExposure).toHaveBeenCalledWith({
+      tier: 'HIGH',
+      negativeNrpOnly: true,
+      format: 'json',
+      actor: ACTOR,
+    })
     expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store')
     loggerSpy.mockRestore()
   })
 
-  it('streams binary PDF and CSV exports with Content-Disposition, X-Content-SHA256, and export audit logs', async () => {
+  it('streams binary PDF and CSV exports with Content-Disposition and X-Content-SHA256 without a substitute log line', async () => {
     const loggerSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     const csvBuf = Buffer.from('a,b\r\n1,2\r\n', 'utf8')
     const pdfBuf = Buffer.from('%PDF-1.4\n%%EOF\n', 'latin1')
@@ -179,15 +195,7 @@ describe('admin reports controller', () => {
       'attachment; filename="financial-summary.csv"',
     )
     expect(setHeader).toHaveBeenCalledWith('X-Content-SHA256', shaHex)
-    expect(loggerSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventType: 'admin.report_exported',
-        reportType: 'FINANCIAL_SUMMARY',
-        format: 'csv',
-        contentSha256: shaHex,
-        actorId: ACTOR_ID,
-      }),
-    )
+    expect(loggerSpy).not.toHaveBeenCalled()
 
     const secPdf = await controller.getSecurityAuditReport(
       {

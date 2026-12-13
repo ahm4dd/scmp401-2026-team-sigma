@@ -11475,6 +11475,80 @@ paths:
                   - timestamp
                 additionalProperties: false
                 description: RFC 9457 Problem Details error payload.
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
       summary: Generate Financial Activity Summary report (JSON, CSV, or PDF)
       tags:
         - Admin Reports
@@ -11876,6 +11950,80 @@ paths:
                   - timestamp
                 additionalProperties: false
                 description: RFC 9457 Problem Details error payload.
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
       summary: Generate Security & Recovery Audit report with tamper-evident hashes (JSON, CSV, or PDF)
       tags:
         - Admin Reports
@@ -12155,6 +12303,80 @@ paths:
                 description: RFC 9457 Problem Details error payload.
         '422':
           description: Validation Failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    format: uri
+                    description: Stable problem URI identifying the canonical error code.
+                    example: https://bank.sigma.local/problems/ERR_VALIDATION_FAILED
+                  title:
+                    type: string
+                    description: Standard HTTP reason phrase for the response status.
+                    example: Unprocessable Entity
+                  status:
+                    type: integer
+                    minimum: 400
+                    maximum: 599
+                    description: HTTP status code mapped from the frozen error catalog.
+                    example: 422
+                  detail:
+                    type: string
+                    description: Safe human-readable error description.
+                    example: Request validation failed.
+                  instance:
+                    type: string
+                    description: Request path where the problem occurred.
+                    example: /api/v1/transfers
+                  errorCode:
+                    type: string
+                    description: Canonical Team SIGMA error code from docs/ui-ux/error_catalog.md.
+                    example: ERR_VALIDATION_FAILED
+                  requestId:
+                    type: string
+                    description: Correlation identifier matching the X-Request-Id response header.
+                    example: req_01JFD0K4X7Z9Q2M8N5P3R6T1V0
+                  timestamp:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    description: UTC ISO 8601 timestamp when the problem response was created.
+                    example: 2026-12-10T18:30:00.000Z
+                  errors:
+                    description: Present only on 422 ERR_VALIDATION_FAILED responses.
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        pointer:
+                          type: string
+                          description: RFC 6901 JSON Pointer to the invalid request field.
+                          example: /amount
+                        detail:
+                          type: string
+                          description: Safe constraint message without echoing the submitted value.
+                          example: Amount must be a positive decimal string with at most 2 decimal places.
+                      required:
+                        - pointer
+                        - detail
+                      additionalProperties: false
+                      description: Field-level validation issue item for 422 ERR_VALIDATION_FAILED responses.
+                required:
+                  - type
+                  - title
+                  - status
+                  - detail
+                  - instance
+                  - errorCode
+                  - requestId
+                  - timestamp
+                additionalProperties: false
+                description: RFC 9457 Problem Details error payload.
+        '500':
+          description: Internal Server Error
           content:
             application/json:
               schema:
