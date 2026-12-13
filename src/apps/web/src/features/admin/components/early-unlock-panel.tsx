@@ -134,8 +134,10 @@ export function EarlyUnlockPanel({ initialUserId }: EarlyUnlockPanelProps) {
               </Badge>
             </div>
             <p className="text-body-sm text-on-surface-muted">
-              Clears a 15-minute `LOCKED` authentication status back to `ACTIVE` after staff KYC
-              verification. Authorized for `BANK_STAFF` and `ADMIN_AUDITOR` (ADR 0013).
+              Clears a 15-minute <code className="font-mono">LOCKED</code> authentication status
+              back to <code className="font-mono">ACTIVE</code> after staff KYC verification.
+              Authorized for <code className="font-mono">BANK_STAFF</code> and{' '}
+              <code className="font-mono">ADMIN_AUDITOR</code> (ADR 0013).
             </p>
           </div>
         </div>

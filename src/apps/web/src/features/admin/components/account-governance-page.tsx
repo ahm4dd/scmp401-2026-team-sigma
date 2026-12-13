@@ -1,3 +1,4 @@
+import { accountNumberSchema, uuidV4Schema } from '@workspace/contracts/common'
 import {
   AlertCircleIcon,
   AnimatedCollapse,
@@ -14,6 +15,7 @@ import {
   SlidingTabs,
   SpotlightSurface,
   UnlockIcon,
+  cn,
 } from '@workspace/ui'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -29,6 +31,8 @@ import { ROLES } from '@/lib/rbac.js'
 
 import { EarlyUnlockPanel } from './early-unlock-panel.js'
 import { FreezeAccountDialog } from './freeze-account-dialog.js'
+import { StaffKycReferencePanel } from './staff-kyc-reference-panel.js'
+import { StaffOpenAccountPanel } from './staff-open-account-panel.js'
 import { UnfreezeAccountDialog } from './unfreeze-account-dialog.js'
 
 import type {
@@ -81,21 +85,61 @@ function renderAccountStatusBadge(status: AccountResponse['accountStatus']) {
 export function AccountGovernancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const urlAccountId = searchParams.get('accountId')?.trim() ?? ''
+  const urlAccountNumber = searchParams.get('accountNumber')?.trim() ?? ''
   const urlUserId = searchParams.get('userId')?.trim() ?? ''
+  const urlSignature = `${urlAccountId}|${urlAccountNumber}|${urlUserId}`
 
+  const [syncedUrlSignature, setSyncedUrlSignature] = useState(urlSignature)
   const [lookupMode, setLookupMode] = useState<LookupMode>(() =>
-    !urlAccountId && urlUserId ? 'USER_UUID' : 'ACCOUNT_UUID',
+    urlAccountId
+      ? 'ACCOUNT_UUID'
+      : urlAccountNumber
+        ? 'ACCOUNT_NUMBER'
+        : urlUserId
+          ? 'USER_UUID'
+          : 'ACCOUNT_UUID',
   )
-  const [queryInput, setQueryInput] = useState(() => urlAccountId || urlUserId)
+  const [queryInput, setQueryInput] = useState(() => urlAccountId || urlAccountNumber || urlUserId)
+  const [lookupValidationError, setLookupValidationError] = useState<string | null>(null)
   const [selectedAccountId, setSelectedAccountId] = useState(urlAccountId)
   const [exactSearch, setExactSearch] = useState<{
     readonly accountNumber?: string
     readonly userId?: string
-  }>(() => (!urlAccountId && urlUserId ? { userId: urlUserId } : {}))
+  }>(() =>
+    urlAccountId
+      ? {}
+      : urlAccountNumber
+        ? { accountNumber: urlAccountNumber }
+        : urlUserId
+          ? { userId: urlUserId }
+          : {},
+  )
 
   const [freezeDialogOpen, setFreezeDialogOpen] = useState(false)
   const [unfreezeDialogOpen, setUnfreezeDialogOpen] = useState(false)
   const [lastTransition, setLastTransition] = useState<AccountTransitionResult | null>(null)
+
+  // Keep lookup state synchronized when navigating via URL query params or Back/Forward.
+  if (syncedUrlSignature !== urlSignature) {
+    setSyncedUrlSignature(urlSignature)
+    setLookupValidationError(null)
+    if (urlAccountId) {
+      setLookupMode('ACCOUNT_UUID')
+      setQueryInput(urlAccountId)
+      setSelectedAccountId(urlAccountId)
+      setExactSearch({})
+    } else if (urlAccountNumber) {
+      setLookupMode('ACCOUNT_NUMBER')
+      setQueryInput(urlAccountNumber)
+      setSelectedAccountId('')
+      setExactSearch({ accountNumber: urlAccountNumber })
+    } else if (urlUserId) {
+      setLookupMode('USER_UUID')
+      setQueryInput(urlUserId)
+      setSelectedAccountId('')
+      setExactSearch({ userId: urlUserId })
+    }
+  }
 
   const exactSearchQuery = useAdminAccountsSearchQuery(exactSearch)
   const matchedAccounts = exactSearchQuery.data?.data ?? []
@@ -107,34 +151,64 @@ export function AccountGovernancePage() {
     event.preventDefault()
     const trimmed = queryInput.trim()
     if (!trimmed) {
+      setLookupValidationError('Enter an exact identifier before searching.')
       return
     }
-    setLastTransition(null)
 
     if (lookupMode === 'ACCOUNT_UUID') {
+      if (!uuidV4Schema.safeParse(trimmed).success) {
+        setLookupValidationError('Enter a valid Account UUID v4.')
+        return
+      }
+      setLookupValidationError(null)
+      setLastTransition(null)
       setExactSearch({})
       setSelectedAccountId(trimmed)
       setSearchParams({ accountId: trimmed }, { replace: true })
       return
     }
 
-    setSelectedAccountId('')
     if (lookupMode === 'ACCOUNT_NUMBER') {
-      setExactSearch({ accountNumber: trimmed })
-      setSearchParams({}, { replace: true })
-    } else {
-      setExactSearch({ userId: trimmed })
-      setSearchParams({ userId: trimmed }, { replace: true })
+      const normalizedNumber = trimmed.toUpperCase()
+      if (!accountNumberSchema.safeParse(normalizedNumber).success) {
+        setLookupValidationError('Enter a valid account number (e.g., SIGMA-000001).')
+        return
+      }
+      setLookupValidationError(null)
+      setLastTransition(null)
+      setQueryInput(normalizedNumber)
+      setSelectedAccountId('')
+      setExactSearch({ accountNumber: normalizedNumber })
+      setSearchParams({ accountNumber: normalizedNumber }, { replace: true })
+      return
     }
+
+    if (!uuidV4Schema.safeParse(trimmed).success) {
+      setLookupValidationError('Enter a valid Owner User UUID v4.')
+      return
+    }
+    setLookupValidationError(null)
+    setLastTransition(null)
+    setSelectedAccountId('')
+    setExactSearch({ userId: trimmed })
+    setSearchParams({ userId: trimmed }, { replace: true })
   }
 
   const handleSelectQuickAccount = (accountId: string) => {
     setLookupMode('ACCOUNT_UUID')
     setQueryInput(accountId)
+    setLookupValidationError(null)
     setExactSearch({})
     setLastTransition(null)
     setSelectedAccountId(accountId)
     setSearchParams({ accountId }, { replace: true })
+  }
+
+  const handleReloadAccount = async () => {
+    const result = await accountLookupQuery.refetch({ throwOnError: true })
+    if (result.error) {
+      throw result.error
+    }
   }
 
   const inspected = accountLookupQuery.data ?? null
@@ -143,7 +217,7 @@ export function AccountGovernancePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-screen-xl flex-col gap-6 px-4 py-7 md:px-8">
-      <header className="flex flex-col gap-1.5">
+      <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="font-headline text-headline-lg text-on-surface">
             Account Governance &amp; Containment
@@ -153,9 +227,32 @@ export function AccountGovernancePage() {
           </Badge>
         </div>
         <p className="text-body-sm text-on-surface-muted">
-          Inspect live account state with strong ETag verification, execute step-up MFA freezes or
-          early lockout unlocks, and enforce BANK_STAFF-only unfreeze compliance clearance.
+          Inspect live account state with strong ETag verification, execute step-up MFA freezes,
+          early lockout unlocks, or KYC MFA recovery references, and enforce BANK_STAFF-only
+          unfreeze and staff-assisted account opening.
         </p>
+
+        {/* Page-level ADR 0013 Separation of Duties Boundary Banner for ADMIN_AUDITOR (IA §5.3, §6) */}
+        <RoleGate
+          allowed={[ROLES.BANK_STAFF]}
+          fallback={
+            <div
+              role="status"
+              className="mt-1 inline-flex w-fit items-center gap-2 rounded-md border border-caution-border bg-caution-bg px-3.5 py-2 text-body-sm text-caution"
+            >
+              <ShieldAlertIcon size={16} className="shrink-0" />
+              <span>
+                <strong className="font-medium">ADR 0013 separation of duties:</strong> As{' '}
+                <code className="font-mono">ADMIN_AUDITOR</code>, you may inspect accounts, freeze
+                active accounts, unlock locked users, and issue KYC recovery references. Account
+                Unfreeze and Staff-Assisted Account Opening require{' '}
+                <code className="font-mono">BANK_STAFF</code> compliance clearance.
+              </span>
+            </div>
+          }
+        >
+          {null}
+        </RoleGate>
       </header>
 
       {/* Account Lookup Card */}
@@ -172,6 +269,7 @@ export function AccountGovernancePage() {
             onChange={(nextMode) => {
               setLookupMode(nextMode)
               setQueryInput('')
+              setLookupValidationError(null)
             }}
             options={LOOKUP_MODE_OPTIONS}
           />
@@ -204,7 +302,12 @@ export function AccountGovernancePage() {
               id="governance-lookup-input"
               type="text"
               value={queryInput}
-              onChange={(event) => setQueryInput(event.target.value)}
+              aria-invalid={Boolean(lookupValidationError)}
+              aria-describedby={lookupValidationError ? 'governance-lookup-error' : undefined}
+              onChange={(event) => {
+                setQueryInput(event.target.value)
+                setLookupValidationError(null)
+              }}
               placeholder={
                 lookupMode === 'ACCOUNT_UUID'
                   ? '550e8400-e29b-41d4-a716-446655440000'
@@ -226,6 +329,12 @@ export function AccountGovernancePage() {
           </Button>
         </form>
 
+        {lookupValidationError ? (
+          <p id="governance-lookup-error" role="alert" className="text-body-sm text-error">
+            {lookupValidationError}
+          </p>
+        ) : null}
+
         {exactSearchQuery.error ? <ProblemDetailsBanner problem={exactSearchQuery.error} /> : null}
         {accountLookupQuery.error ? (
           <ProblemDetailsBanner problem={accountLookupQuery.error} />
@@ -243,18 +352,30 @@ export function AccountGovernancePage() {
                 Matched Accounts ({matchedAccounts.length})
               </span>
               <div className="flex flex-wrap gap-2">
-                {matchedAccounts.map((match) => (
-                  <button
-                    key={match.accountId}
-                    type="button"
-                    onClick={() => setSelectedAccountId(match.accountId)}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-outline bg-surface-recessed px-3 py-2 font-mono font-mono-tabular text-mono-sm text-on-surface transition-colors hover:border-primary/40 hover:bg-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    <span>{match.accountNumber}</span>
-                    <span className="text-on-surface-muted">· {match.accountType}</span>
-                    <span className="text-on-surface-muted">· {match.accountStatus}</span>
-                  </button>
-                ))}
+                {matchedAccounts.map((match) => {
+                  const isActiveMatch = match.accountId === effectiveAccountId
+                  return (
+                    <button
+                      key={match.accountId}
+                      type="button"
+                      aria-pressed={isActiveMatch}
+                      onClick={() => {
+                        setSelectedAccountId(match.accountId)
+                        setSearchParams({ accountId: match.accountId }, { replace: true })
+                      }}
+                      className={cn(
+                        'inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 font-mono font-mono-tabular text-mono-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                        isActiveMatch
+                          ? 'border-primary bg-primary-tint text-on-primary-tint'
+                          : 'border-outline bg-surface-recessed text-on-surface hover:border-primary/40 hover:bg-primary-tint',
+                      )}
+                    >
+                      <span>{match.accountNumber}</span>
+                      <span className="text-on-surface-muted">· {match.accountType}</span>
+                      <span className="text-on-surface-muted">· {match.accountStatus}</span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
           )
@@ -275,7 +396,10 @@ export function AccountGovernancePage() {
                 <p className="font-label text-label-sm text-success">
                   Account {lastTransition.transition.accountNumber} transitioned{' '}
                   {lastTransition.transition.previousStatus} →{' '}
-                  {lastTransition.transition.accountStatus} (Owner sessions revoked)
+                  {lastTransition.transition.accountStatus}{' '}
+                  {lastTransition.transition.accountStatus === 'FROZEN'
+                    ? '(Owner sessions revoked · login frozen per ADR 0015)'
+                    : '(Owner sessions revoked · login restored when zero accounts remain frozen)'}
                 </p>
                 <p className="font-mono font-mono-tabular text-mono-sm text-success/90">
                   ETag: {lastTransition.etag} · Reason: {lastTransition.transition.reasonCode}
@@ -411,15 +535,24 @@ export function AccountGovernancePage() {
       {/* Early User Unlock Panel (BANK_STAFF & ADMIN_AUDITOR) */}
       <EarlyUnlockPanel initialUserId={urlUserId || inspectedAccount?.userId} />
 
+      {/* Staff KYC MFA Recovery Reference Panel (BANK_STAFF & ADMIN_AUDITOR, ADR 0013 #125) */}
+      <StaffKycReferencePanel initialUserId={urlUserId || inspectedAccount?.userId} />
+
+      {/* Staff-Assisted Account Opening Panel (BANK_STAFF ONLY via RoleGate, IA §6 / ADR 0013) */}
+      <RoleGate allowed={[ROLES.BANK_STAFF]}>
+        <StaffOpenAccountPanel
+          initialUserId={urlUserId || inspectedAccount?.userId}
+          onAccountCreated={(created) => handleSelectQuickAccount(created.accountId)}
+        />
+      </RoleGate>
+
       {/* Freeze Dialog (BANK_STAFF & ADMIN_AUDITOR) */}
       <FreezeAccountDialog
         open={freezeDialogOpen}
         account={inspectedAccount}
         etag={currentEtag}
         isReloading={accountLookupQuery.isFetching}
-        onReloadAccount={async () => {
-          await accountLookupQuery.refetch()
-        }}
+        onReloadAccount={handleReloadAccount}
         onClose={() => setFreezeDialogOpen(false)}
         onSuccess={(result) => setLastTransition(result)}
       />
@@ -431,9 +564,7 @@ export function AccountGovernancePage() {
           account={inspectedAccount}
           etag={currentEtag}
           isReloading={accountLookupQuery.isFetching}
-          onReloadAccount={async () => {
-            await accountLookupQuery.refetch()
-          }}
+          onReloadAccount={handleReloadAccount}
           onClose={() => setUnfreezeDialogOpen(false)}
           onSuccess={(result) => setLastTransition(result)}
         />

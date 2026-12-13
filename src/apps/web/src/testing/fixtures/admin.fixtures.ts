@@ -9,13 +9,27 @@ type SecurityAuditReportResponse = components['schemas']['SecurityAuditReportRes
 type AuditLogEntry = components['schemas']['AuditLogEntry']
 type AccountStateTransitionResponse = components['schemas']['AccountStateTransitionResponse']
 type UnlockAccountResponse = components['schemas']['UnlockAccountResponse']
+type StaffKycReferenceResponse = components['schemas']['StaffKycReferenceResponse']
 type AdminAccountLookupResponse = components['schemas']['AdminAccountLookupResponse']
 type AccountResponse = components['schemas']['AccountResponse']
 
-export const SAMPLE_EXPORT_SHA256_CSV =
-  'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-export const SAMPLE_EXPORT_SHA256_PDF =
-  'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3'
+export const SAMPLE_EXPORT_PAYLOADS = {
+  riskCsv: 'riskTier,customerCount,totalExpectedLoss\nLOW,28,60.0000\n',
+  riskPdf: '%PDF-1.4 SIGMA RISK REPORT',
+  financialCsv: 'category,count,volume\ndeposits,42,48250.0000\n',
+  financialPdf: '%PDF-1.4 SIGMA FINANCIAL SUMMARY',
+  auditCsv: 'eventId,action,outcome\naa111111,account.frozen,SUCCESS\n',
+  auditPdf: '%PDF-1.4 SIGMA SECURITY AUDIT',
+} as const
+
+export const SAMPLE_EXPORT_SHA256 = {
+  riskCsv: 'fb2c48e2cdcf4452f84cb9851329c95f0aebfd05c20d2c2f0f11477a043e8d47',
+  riskPdf: '5db3d0125ec739b82d6aa5507f11872fc422e2851b5f5141125b907fd4e7f51d',
+  financialCsv: '0d2bcbde8732cd50dd211f00b63c0adec67c6aa98dedadb2bb55adc52ee653b1',
+  financialPdf: 'f09a9b118cd031d420cc5b91c41f201d53fb3e02ebd827d5a5b34b6a82967eca',
+  auditCsv: '41bc0dca915ae68590625ec669673e23c505211f7b18aa478bfe03ef8762d394',
+  auditPdf: 'd2ce4a02c0b734a5f81eb61d19ecc3dd5db1883807a10eebe87d633463c15ca8',
+} as const
 
 export const SAMPLE_PREV_HASH = '0000000000000000000000000000000000000000000000000000000000000000'
 export const SAMPLE_ENTRY_HASH_1 =
@@ -246,6 +260,19 @@ export function createUnlockAccountResponse(
     unlockedBy: SEEDED_USERS.elena.userId,
     reasonCode: 'CUSTOMER_KYC_VERIFIED_UNLOCK',
     unlockedAt: '2026-12-12T18:25:00.000Z',
+    ...overrides,
+  }
+}
+
+export function createStaffKycReferenceResponse(
+  overrides?: Partial<StaffKycReferenceResponse>,
+): StaffKycReferenceResponse {
+  return {
+    userId: SEEDED_USERS.bob.userId,
+    staffVerificationReference: 'KYC-CLR-0123456789ABCDEF0123456789ABCDEF',
+    issuedBy: SEEDED_USERS.elena.userId,
+    reasonCode: 'KYC_REVERIFIED_IN_BRANCH',
+    expiresAt: '2026-12-12T18:40:00.000Z',
     ...overrides,
   }
 }

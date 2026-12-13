@@ -7,7 +7,7 @@ import {
   ShieldAlertIcon,
   SpotlightSurface,
 } from '@workspace/ui'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
 import { MoneyText } from '@/components/money-text.js'
@@ -15,51 +15,27 @@ import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RollingMoney } from '@/components/rolling-money.js'
 import { buildAdminAuditPath } from '@/config/app-paths.js'
 import { useFinancialSummaryQuery } from '@/features/admin/hooks/use-admin-reports.js'
+import {
+  formatUtcTimestamp,
+  getDefaultUtcMonthRange,
+  isValidUtcDateInput,
+  toUtcEndIso,
+  toUtcStartIso,
+} from '@/features/admin/lib/admin-format.js'
 
 import { ReportExportBar } from './report-export-bar.js'
 
 import type { FormEvent } from 'react'
 
-function getDefaultUtcMonthRange(): { readonly fromDate: string; readonly toDate: string } {
-  const now = new Date()
-  const year = now.getUTCFullYear()
-  const month = String(now.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(now.getUTCDate()).padStart(2, '0')
-  return {
-    fromDate: `${year}-${month}-01`,
-    toDate: `${year}-${month}-${day}`,
-  }
-}
-
-function toUtcRangeStart(dateInput: string): string {
-  return `${dateInput}T00:00:00.000Z`
-}
-
-function toUtcRangeEnd(dateInput: string): string {
-  return `${dateInput}T23:59:59.999Z`
-}
-
-function formatUtcTimestamp(isoString: string): string {
-  const parsed = new Date(isoString)
-  if (Number.isNaN(parsed.getTime())) {
-    return isoString
-  }
-  const year = parsed.getUTCFullYear()
-  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getUTCDate()).padStart(2, '0')
-  const hours = String(parsed.getUTCHours()).padStart(2, '0')
-  const minutes = String(parsed.getUTCMinutes()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hours}:${minutes} UTC`
-}
-
 export function FinancialSummaryPage() {
-  const initialRange = getDefaultUtcMonthRange()
-  const [fromInput, setFromInput] = useState(initialRange.fromDate)
-  const [toInput, setToInput] = useState(initialRange.toDate)
-  const [appliedRange, setAppliedRange] = useState(initialRange)
+  const defaultRange = useMemo(() => getDefaultUtcMonthRange(), [])
+  const [fromInput, setFromInput] = useState(defaultRange.fromDate)
+  const [toInput, setToInput] = useState(defaultRange.toDate)
+  const [appliedRange, setAppliedRange] = useState(defaultRange)
+  const [rangeInputError, setRangeInputError] = useState<string | null>(null)
 
-  const fromIso = toUtcRangeStart(appliedRange.fromDate)
-  const toIso = toUtcRangeEnd(appliedRange.toDate)
+  const fromIso = toUtcStartIso(appliedRange.fromDate) ?? ''
+  const toIso = toUtcEndIso(appliedRange.toDate) ?? ''
 
   const summaryQuery = useFinancialSummaryQuery({
     from: fromIso,
@@ -68,13 +44,23 @@ export function FinancialSummaryPage() {
 
   const report = summaryQuery.data ?? null
   const totals = report?.totals
+  const isInvalidDateRangeError = summaryQuery.error?.errorCode === 'ERR_INVALID_DATE_RANGE'
 
   const handleApplyRange = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!fromInput || !toInput) {
+    if (!isValidUtcDateInput(fromInput) || !isValidUtcDateInput(toInput)) {
+      setRangeInputError('Select valid UTC start and end dates in YYYY-MM-DD format.')
       return
     }
+    setRangeInputError(null)
     setAppliedRange({ fromDate: fromInput, toDate: toInput })
+  }
+
+  const handleResetRange = () => {
+    setRangeInputError(null)
+    setFromInput(defaultRange.fromDate)
+    setToInput(defaultRange.toDate)
+    setAppliedRange(defaultRange)
   }
 
   return (
@@ -102,7 +88,7 @@ export function FinancialSummaryPage() {
           aria-label="Financial summary date range and export"
           className="flex flex-col gap-4 rounded-lg border border-outline bg-surface-card p-5 whisper-shadow"
         >
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-col gap-2">
             <form onSubmit={handleApplyRange} className="flex flex-wrap items-end gap-3" noValidate>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="financial-from-date">From (UTC)</Label>
@@ -110,7 +96,12 @@ export function FinancialSummaryPage() {
                   id="financial-from-date"
                   type="date"
                   value={fromInput}
-                  onChange={(event) => setFromInput(event.target.value)}
+                  aria-invalid={Boolean(rangeInputError) || isInvalidDateRangeError}
+                  aria-describedby={rangeInputError ? 'financial-range-error' : undefined}
+                  onChange={(event) => {
+                    setFromInput(event.target.value)
+                    setRangeInputError(null)
+                  }}
                   className="h-9 w-44 font-mono font-mono-tabular text-mono-sm"
                 />
               </div>
@@ -120,7 +111,12 @@ export function FinancialSummaryPage() {
                   id="financial-to-date"
                   type="date"
                   value={toInput}
-                  onChange={(event) => setToInput(event.target.value)}
+                  aria-invalid={Boolean(rangeInputError) || isInvalidDateRangeError}
+                  aria-describedby={rangeInputError ? 'financial-range-error' : undefined}
+                  onChange={(event) => {
+                    setToInput(event.target.value)
+                    setRangeInputError(null)
+                  }}
                   className="h-9 w-44 font-mono font-mono-tabular text-mono-sm"
                 />
               </div>
@@ -133,11 +129,23 @@ export function FinancialSummaryPage() {
               >
                 Apply Range
               </Button>
+              {appliedRange.fromDate !== defaultRange.fromDate ||
+              appliedRange.toDate !== defaultRange.toDate ? (
+                <Button type="button" variant="ghost" size="sm" onClick={handleResetRange}>
+                  Reset Range
+                </Button>
+              ) : null}
             </form>
+            {rangeInputError ? (
+              <p id="financial-range-error" role="alert" className="text-body-sm text-error">
+                {rangeInputError}
+              </p>
+            ) : null}
           </div>
 
           <ReportExportBar
             kind="financial-summary"
+            disabled={isInvalidDateRangeError || fromIso.length === 0 || toIso.length === 0}
             params={{
               from: fromIso,
               to: toIso,
@@ -151,7 +159,11 @@ export function FinancialSummaryPage() {
           <ProblemDetailsBanner
             problem={summaryQuery.error}
             action={
-              summaryQuery.error.errorCode === 'ERR_INVALID_DATE_RANGE' ? undefined : (
+              isInvalidDateRangeError ? (
+                <Button type="button" variant="secondary" size="sm" onClick={handleResetRange}>
+                  Reset Date Range
+                </Button>
+              ) : (
                 <Button
                   type="button"
                   variant="secondary"

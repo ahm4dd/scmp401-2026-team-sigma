@@ -5,13 +5,15 @@ import { queryKeys } from '@/lib/query-keys.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { components } from '@workspace/api-types'
+import type { CreateAccountRequest } from '@workspace/contracts/accounts'
 import type { FreezeAccountRequest, UnfreezeAccountRequest } from '@workspace/contracts/admin'
-import type { UnlockAccountRequest } from '@workspace/contracts/auth'
+import type { StaffKycReferenceRequest, UnlockAccountRequest } from '@workspace/contracts/auth'
 
 export type AccountResponse = components['schemas']['AccountResponse']
 export type AdminAccountLookupResponse = components['schemas']['AdminAccountLookupResponse']
 export type AccountStateTransitionResponse = components['schemas']['AccountStateTransitionResponse']
 export type UnlockAccountResponse = components['schemas']['UnlockAccountResponse']
+export type StaffKycReferenceResponse = components['schemas']['StaffKycReferenceResponse']
 
 export interface AccountLookupResult {
   readonly account: AccountResponse
@@ -46,20 +48,32 @@ export interface UnlockUserMutationInput {
   readonly body: UnlockAccountRequest
 }
 
+export interface IssueStaffKycReferenceMutationInput {
+  readonly stepUpToken: string
+  readonly body: StaffKycReferenceRequest
+}
+
+const STRONG_ETAG_REGEX = /^"[^"]+"$/u
+
 function resolveStrongEtag(response: Response, version: number): string {
   const headerEtag = response.headers.get('ETag')?.trim()
-  return headerEtag && headerEtag.length > 0 ? headerEtag : `"v${version}"`
+  if (headerEtag && STRONG_ETAG_REGEX.test(headerEtag)) {
+    return headerEtag
+  }
+  return `"v${version}"`
 }
 
 /**
  * Fetches a single account by UUID and captures its strong `ETag` header (`"v<version>"`)
  * required for `If-Match` optimistic locking on Freeze and Unfreeze mutations.
+ * Uses a dedicated `queryKeys.admin.accountDetail` cache key so it never collides with
+ * customer `useAccountDetail` (`AccountResponse`).
  */
 export function useLookupAccountQuery(accountId: string) {
   const trimmedId = accountId.trim()
 
   return useQuery<AccountLookupResult, ApiProblem>({
-    queryKey: queryKeys.accounts.detail(trimmedId),
+    queryKey: queryKeys.admin.accountDetail(trimmedId),
     enabled: trimmedId.length > 0,
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/api/v1/accounts/{accountId}', {
@@ -198,6 +212,65 @@ export function useUnlockUserMutation() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
+    },
+  })
+}
+
+/**
+ * Issues a single-use 15-minute `KYC-CLR-<32 hex>` MFA recovery reference for a customer
+ * after staff KYC re-verification (`POST /api/v1/auth/recover/mfa/staff-reference`,
+ * `SR-1.4`, `UC-08`, `ADR 0013` amendment `#125`).
+ */
+export function useIssueStaffKycReferenceMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation<StaffKycReferenceResponse, ApiProblem, IssueStaffKycReferenceMutationInput>({
+    mutationFn: async ({ stepUpToken, body }) => {
+      const { data, error, response } = await apiClient.POST(
+        '/api/v1/auth/recover/mfa/staff-reference',
+        {
+          params: {
+            header: {
+              'X-Step-Up-Token': stepUpToken,
+              'X-CSRF-Token': readCsrfToken() ?? '',
+            },
+          },
+          body,
+        },
+      )
+      if (error || !data) {
+        throw toApiProblem(error, response)
+      }
+      return data
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
+    },
+  })
+}
+
+/**
+ * Staff-assisted customer account opening (`POST /api/v1/accounts` with `ownerUserId`,
+ * `BANK_STAFF` only per `IA §6` / `ADR 0013`, `SR-2.1`–`SR-2.3`, `UC-02`).
+ */
+export function useStaffCreateAccountMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation<AccountResponse, ApiProblem, CreateAccountRequest>({
+    mutationFn: async (body) => {
+      const { data, error, response } = await apiClient.POST('/api/v1/accounts', {
+        body,
+      })
+      if (error || !data) {
+        throw toApiProblem(error, response)
+      }
+      return data
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all }),
+      ])
     },
   })
 }

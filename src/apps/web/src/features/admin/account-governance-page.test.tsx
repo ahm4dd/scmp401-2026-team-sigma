@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_PATHS } from '@/config/app-paths.js'
 import {
   createAccountStateTransitionResponse,
+  createStaffKycReferenceResponse,
   createUnlockAccountResponse,
 } from '@/testing/fixtures/admin.fixtures.js'
 import { SEEDED_USERS, createProblemDetails } from '@/testing/fixtures/auth.fixtures.js'
@@ -28,8 +29,8 @@ async function enterSixDigitOtp(user: ReturnType<typeof userEvent.setup>, code: 
   await user.keyboard(code)
 }
 
-describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and early unlock (SR-1.5, SR-4.4, ADR 0013)', () => {
-  it('looks up an account, handles 412 ERR_PRECONDITION_FAILED with Reload ETag recovery, and freezes via step-up MFA', async () => {
+describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, KYC reference, staff open account, and early unlock (SR-1.4, SR-1.5, SR-4.4, ADR 0013, ADR 0015)', () => {
+  it('looks up an account, handles 412 ERR_PRECONDITION_FAILED with Reload ETag recovery, warns of ADR 0015, and freezes via step-up MFA', async () => {
     const user = userEvent.setup()
     let currentAccount: components['schemas']['AccountResponse'] = {
       ...SEEDED_ACCOUNTS.aliceCurrent,
@@ -93,7 +94,7 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
       ...defaultAdminHandlers,
     )
 
-    const { container } = renderWithProviders(
+    renderWithProviders(
       <Routes>
         <Route path={APP_PATHS.adminAccounts} element={<AccountGovernancePage />} />
       </Routes>,
@@ -104,17 +105,17 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
     await user.click(screen.getByRole('button', { name: /alice · sigma-000001/iu }))
     expect(await screen.findByText('ETag: "v2"')).toBeInTheDocument()
 
-    const pageAxe = await axe.run(container)
-    expect(pageAxe).toHaveNoViolations()
-
-    // Open Freeze dialog, check accessibility, enter notes, and complete Step-Up MFA
+    // Open Freeze alertdialog, verify ADR 0015 operator warning, check accessibility, and complete Step-Up MFA
     await user.click(screen.getByRole('button', { name: /freeze account/iu }))
-    expect(await screen.findByText(/If-Match: "v2"/u)).toBeInTheDocument()
+    const alertDialog = await screen.findByRole('alertdialog')
+    expect(alertDialog).toBeInTheDocument()
+    expect(screen.getByText(/If-Match: "v2"/u)).toBeInTheDocument()
+    expect(screen.getByText(/adr 0015 impact:/iu)).toBeInTheDocument()
 
-    const dialogAxe = await axe.run(document.body)
+    const dialogAxe = await axe.run(alertDialog)
     expect(dialogAxe).toHaveNoViolations()
 
-    await user.type(screen.getByLabelText(/investigation notes/iu), 'Velocity alert #ALT-9021')
+    await user.type(screen.getByLabelText(/investigation notes/iu), 'Velocity alert')
     await user.click(screen.getByRole('button', { name: /continue to step-up mfa/iu }))
 
     await enterSixDigitOtp(user, '482910')
@@ -211,9 +212,65 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
     })
   })
 
-  it('executes exact-match account number lookup and early user unlock with ACCOUNT_UNLOCK step-up MFA', async () => {
+  it('allows BANK_STAFF to open a Savings account for a customer with BigInt $100 floor validation', async () => {
+    const user = userEvent.setup()
+    let observedCreateBody: components['schemas']['CreateAccountRequest'] | null = null
+
+    server.use(
+      createAuthenticatedMeHandler(SEEDED_USERS.marcus),
+      createAccountDetailHandler(SEEDED_ACCOUNTS.aliceCurrent),
+      http.post('*/api/v1/accounts', async ({ request }) => {
+        observedCreateBody = (await request.json()) as components['schemas']['CreateAccountRequest']
+        return HttpResponse.json<components['schemas']['AccountResponse']>(
+          {
+            ...SEEDED_ACCOUNTS.bobSavings,
+            accountId: '990e8400-e29b-41d4-a716-446655440099',
+            accountNumber: 'SIGMA-000099',
+            userId: SEEDED_USERS.alice.userId,
+            accountType: 'SAVINGS',
+            balance: '250.0000',
+            availableBalance: '150.0000',
+            version: 1,
+          },
+          { status: 201, headers: { ETag: '"v1"' } },
+        )
+      }),
+      ...defaultAdminHandlers,
+    )
+
+    const { container } = renderWithProviders(
+      <Routes>
+        <Route path={APP_PATHS.adminAccounts} element={<AccountGovernancePage />} />
+      </Routes>,
+      {
+        initialEntries: [`${APP_PATHS.adminAccounts}?userId=${SEEDED_USERS.alice.userId}`],
+      },
+    )
+
+    await user.selectOptions(await screen.findByLabelText(/^account type$/iu), 'SAVINGS')
+    await user.type(screen.getByLabelText(/opening deposit \(usd\)/iu), '50.00')
+    await user.click(screen.getByRole('button', { name: /open customer account/iu }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/at least \$100\.00/iu)
+
+    await user.clear(screen.getByLabelText(/opening deposit \(usd\)/iu))
+    await user.type(screen.getByLabelText(/opening deposit \(usd\)/iu), '250.00')
+    await user.click(screen.getByRole('button', { name: /open customer account/iu }))
+
+    expect(await screen.findByText(/opened savings account sigma-000099/iu)).toBeInTheDocument()
+    expect(observedCreateBody).toEqual({
+      ownerUserId: SEEDED_USERS.alice.userId,
+      accountType: 'SAVINGS',
+      openingDeposit: '250.00',
+    })
+
+    const pageAxe = await axe.run(container)
+    expect(pageAxe).toHaveNoViolations()
+  })
+
+  it('executes exact-match account number lookup, early user unlock, and staff KYC MFA recovery reference issuance via step-up MFA', async () => {
     const user = userEvent.setup()
     let observedUnlockStepUp: string | null = null
+    let observedKycRefStepUp: string | null = null
 
     server.use(
       createAuthenticatedMeHandler(SEEDED_USERS.elena),
@@ -229,6 +286,17 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
           { status: 200 },
         )
       }),
+      http.post('*/api/v1/auth/recover/mfa/staff-reference', async ({ request }) => {
+        observedKycRefStepUp = request.headers.get('X-Step-Up-Token')
+        const body = (await request.json()) as components['schemas']['StaffKycReferenceRequest']
+        return HttpResponse.json<components['schemas']['StaffKycReferenceResponse']>(
+          createStaffKycReferenceResponse({
+            userId: body.userId,
+            reasonCode: body.reasonCode,
+          }),
+          { status: 201 },
+        )
+      }),
       ...defaultAdminHandlers,
     )
 
@@ -239,6 +307,11 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
       { initialEntries: [APP_PATHS.adminAccounts] },
     )
 
+    // Client-side validation blocks malformed UUID lookup
+    await user.type(screen.getByLabelText(/^account uuid$/iu), 'invalid-uuid')
+    await user.click(screen.getByRole('button', { name: /lookup account/iu }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/valid account uuid v4/iu)
+
     // Lookup by exact Account Number via GET /api/v1/admin/accounts
     await user.click(screen.getByRole('tab', { name: 'Account Number' }))
     await user.type(screen.getByLabelText(/exact account number/iu), 'SIGMA-000001')
@@ -246,7 +319,10 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
     expect(await screen.findByText('ETag: "v2"')).toBeInTheDocument()
 
     // Early User Unlock via Step-Up MFA (ACCOUNT_UNLOCK)
-    await user.click(screen.getByRole('button', { name: 'Bob Mercer' }))
+    const [unlockBobChip, kycBobChip] = screen.getAllByRole('button', { name: 'Bob Mercer' })
+    expect(unlockBobChip).toBeDefined()
+    expect(kycBobChip).toBeDefined()
+    await user.click(unlockBobChip as HTMLElement)
     await user.type(screen.getByLabelText(/compliance verification note/iu), 'KYC video verified')
     await user.click(screen.getByRole('button', { name: /authorize early unlock/iu }))
 
@@ -259,5 +335,25 @@ describe('account governance ETag freeze, 412 reload, BANK_STAFF unfreeze, and e
       ).toBeInTheDocument()
     })
     expect(observedUnlockStepUp).toBe('stp_account_unlock_01')
+
+    // Staff KYC MFA Recovery Reference issuance via Step-Up MFA (MFA_RECOVERY_REFERENCE, ADR 0013 #125)
+    await user.click(kycBobChip as HTMLElement)
+    await user.type(
+      screen.getByLabelText(/identity verification note/iu),
+      'Passport checked desk 4',
+    )
+    await user.click(screen.getByRole('button', { name: /issue kyc recovery reference/iu }))
+
+    await enterSixDigitOtp(user, '777888')
+    await user.click(screen.getByRole('button', { name: /^authorize$/iu }))
+
+    expect(await screen.findByText('KYC-CLR-0123456789ABCDEF0123456789ABCDEF')).toBeInTheDocument()
+    expect(observedKycRefStepUp).toBe('stp_mfa_recovery_reference_01')
+
+    // Clear one-time reference from memory
+    await user.click(screen.getByRole('button', { name: /clear reference/iu }))
+    await waitFor(() => {
+      expect(screen.queryByText('KYC-CLR-0123456789ABCDEF0123456789ABCDEF')).toBeNull()
+    })
   })
 })

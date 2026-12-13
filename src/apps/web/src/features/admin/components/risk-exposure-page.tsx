@@ -3,12 +3,14 @@ import {
   AlertTriangleIcon,
   Badge,
   Button,
+  CheckIcon,
+  CopyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   SlidingTabs,
   SpotlightSurface,
 } from '@workspace/ui'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { MoneyText } from '@/components/money-text.js'
@@ -16,6 +18,7 @@ import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RollingMoney } from '@/components/rolling-money.js'
 import { buildAdminAccountsPath } from '@/config/app-paths.js'
 import { useRiskExposureReportQuery } from '@/features/admin/hooks/use-admin-reports.js'
+import { formatUtcTimestamp } from '@/features/admin/lib/admin-format.js'
 import { compareUsdAmounts, formatInterestRatePercent } from '@/lib/format-money.js'
 
 import { ReportExportBar } from './report-export-bar.js'
@@ -32,19 +35,6 @@ const TIER_FILTER_OPTIONS: readonly { readonly value: TierFilterValue; readonly 
     { value: 'HIGH', label: 'HIGH' },
     { value: 'CRITICAL', label: 'CRITICAL' },
   ]
-
-function formatUtcTimestamp(isoString: string): string {
-  const parsed = new Date(isoString)
-  if (Number.isNaN(parsed.getTime())) {
-    return isoString
-  }
-  const year = parsed.getUTCFullYear()
-  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getUTCDate()).padStart(2, '0')
-  const hours = String(parsed.getUTCHours()).padStart(2, '0')
-  const minutes = String(parsed.getUTCMinutes()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hours}:${minutes} UTC`
-}
 
 function renderTierBadge(tier: RiskTier) {
   if (tier === 'LOW') {
@@ -78,6 +68,16 @@ function renderTierBadge(tier: RiskTier) {
 export function RiskExposurePage() {
   const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL')
   const [negativeNrpOnly, setNegativeNrpOnly] = useState(false)
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   const activeTier: RiskTier | undefined = tierFilter === 'ALL' ? undefined : tierFilter
   const reportQuery = useRiskExposureReportQuery({
@@ -98,8 +98,26 @@ export function RiskExposurePage() {
     setNegativeNrpOnly(false)
   }
 
+  const handleCopyUserId = (userId: string) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(userId).catch(() => {})
+    }
+    setCopiedUserId(userId)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedUserId((current) => (current === userId ? null : current))
+      copyTimerRef.current = null
+    }, 1500)
+  }
+
   return (
     <div className="mx-auto grid w-full max-w-screen-xl grid-cols-12 content-start gap-gutter-lg px-4 py-7 md:px-8">
+      <div role="status" aria-live="polite" className="sr-only">
+        {copiedUserId ? `Copied customer UUID ${copiedUserId}` : ''}
+      </div>
+
       {/* Page Heading & Signed Export Controls */}
       <header className="col-span-12 flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -284,7 +302,12 @@ export function RiskExposurePage() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            tabIndex={0}
+            aria-label="Trust tier cohort summary table"
+            className="overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-surface-recessed text-on-surface-muted">
@@ -413,7 +436,12 @@ export function RiskExposurePage() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            tabIndex={0}
+            aria-label="Flagged customer risk profiles table"
+            className="overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-surface-recessed text-on-surface-muted">
@@ -450,6 +478,7 @@ export function RiskExposurePage() {
                 {flaggedProfiles.map((profile) => {
                   const isNrpNegative =
                     compareUsdAmounts(profile.netRiskAdjustedProfit, '0.0000') < 0
+                  const isCopied = copiedUserId === profile.userId
                   return (
                     <tr
                       key={profile.riskProfileId}
@@ -457,9 +486,27 @@ export function RiskExposurePage() {
                     >
                       <td className="py-3.5 pr-4">
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-mono font-mono-tabular text-mono-sm text-on-surface">
-                            {profile.userId}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-mono-tabular text-mono-sm text-on-surface">
+                              {profile.userId}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyUserId(profile.userId)}
+                              aria-label={
+                                isCopied
+                                  ? `Copied customer UUID ${profile.userId}`
+                                  : `Copy customer UUID ${profile.userId}`
+                              }
+                              className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-on-surface-muted transition-colors hover:bg-surface-recessed hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                              {isCopied ? (
+                                <CheckIcon size={13} className="text-success" />
+                              ) : (
+                                <CopyIcon size={13} />
+                              )}
+                            </button>
+                          </div>
                           <span className="text-body-sm text-on-surface-muted">
                             Evaluated {formatUtcTimestamp(profile.evaluatedAt)}
                           </span>

@@ -89,7 +89,7 @@ describe('admin console RBAC and ADR 0013 separation of duties (SR-4.1, SR-4.4)'
     }
   })
 
-  it('allows ADMIN_AUDITOR to view reports, freeze active accounts, and unlock users, while NEVER showing Unfreeze', async () => {
+  it('allows ADMIN_AUDITOR to view reports, freeze, unlock, and issue KYC reference, while NEVER showing Unfreeze or Staff-Assisted Account Opening', async () => {
     server.use(
       createAuthenticatedMeHandler(SEEDED_USERS.elena),
       ...defaultAdminHandlers,
@@ -107,13 +107,18 @@ describe('admin console RBAC and ADR 0013 separation of duties (SR-4.1, SR-4.4)'
     expect(riskAxe).toHaveNoViolations()
     riskView.unmount()
 
-    // 2. Active account governance: ADMIN_AUDITOR sees Freeze + Early Unlock
+    // 2. Active account governance: ADMIN_AUDITOR sees Freeze + Early Unlock + KYC Reference + page-level ADR 0013 notice, NEVER Staff-Assisted Opening
     const activeGovView = renderAdminApp(
       `${APP_PATHS.adminAccounts}?accountId=${SEEDED_ACCOUNTS.aliceCurrent.accountId}`,
     )
     expect(await screen.findByRole('button', { name: /freeze account/iu })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /authorize early unlock/iu })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /issue kyc recovery reference/iu }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/adr 0013 separation of duties:/iu)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /unfreeze/iu })).toBeNull()
+    expect(screen.queryByRole('button', { name: /open customer account/iu })).toBeNull()
     const activeAxe = await axe.run(activeGovView.container)
     expect(activeAxe).toHaveNoViolations()
     activeGovView.unmount()
@@ -134,12 +139,13 @@ describe('admin console RBAC and ADR 0013 separation of duties (SR-4.1, SR-4.4)'
       await screen.findByText(/adr 0013: unfreeze requires bank_staff compliance clearance/iu),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /unfreeze/iu })).toBeNull()
+    expect(screen.queryByRole('button', { name: /open customer account/iu })).toBeNull()
     const frozenAxe = await axe.run(frozenGovView.container)
     expect(frozenAxe).toHaveNoViolations()
     frozenGovView.unmount()
   })
 
-  it('allows BANK_STAFF to see Freeze on ACTIVE accounts and Unfreeze on FROZEN accounts', async () => {
+  it('allows BANK_STAFF to see Freeze on ACTIVE accounts, Unfreeze on FROZEN accounts, and Staff-Assisted Account Opening', async () => {
     server.use(
       createAuthenticatedMeHandler(SEEDED_USERS.marcus),
       ...defaultAdminHandlers,
@@ -150,6 +156,8 @@ describe('admin console RBAC and ADR 0013 separation of duties (SR-4.1, SR-4.4)'
       `${APP_PATHS.adminAccounts}?accountId=${SEEDED_ACCOUNTS.aliceCurrent.accountId}`,
     )
     expect(await screen.findByRole('button', { name: /freeze account/iu })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /open customer account/iu })).toBeInTheDocument()
+    expect(screen.queryByText(/adr 0013 separation of duties:/iu)).toBeNull()
     activeView.unmount()
 
     server.use(
@@ -164,6 +172,7 @@ describe('admin console RBAC and ADR 0013 separation of duties (SR-4.1, SR-4.4)'
       `${APP_PATHS.adminAccounts}?accountId=${SEEDED_ACCOUNTS.aliceCurrent.accountId}`,
     )
     expect(await screen.findByRole('button', { name: /unfreeze account/iu })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /open customer account/iu })).toBeInTheDocument()
     const frozenAxe = await axe.run(frozenView.container)
     expect(frozenAxe).toHaveNoViolations()
     frozenView.unmount()

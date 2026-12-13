@@ -1,8 +1,8 @@
 import { HttpResponse, http } from 'msw'
 
 import {
-  SAMPLE_EXPORT_SHA256_CSV,
-  SAMPLE_EXPORT_SHA256_PDF,
+  SAMPLE_EXPORT_PAYLOADS,
+  SAMPLE_EXPORT_SHA256,
   SEEDED_AUDIT_ENTRIES_PAGE_1,
   SEEDED_AUDIT_ENTRIES_PAGE_2,
   createAccountStateTransitionResponse,
@@ -10,6 +10,7 @@ import {
   createFinancialSummaryReportResponse,
   createRiskExposureReportResponse,
   createSecurityAuditReportResponse,
+  createStaffKycReferenceResponse,
   createUnlockAccountResponse,
 } from '@/testing/fixtures/admin.fixtures.js'
 import { createProblemDetails } from '@/testing/fixtures/auth.fixtures.js'
@@ -25,23 +26,23 @@ export function createRiskExposureReportHandler() {
     const negativeNrpOnly = url.searchParams.get('negativeNrpOnly') === 'true'
 
     if (format === 'csv') {
-      return new HttpResponse('riskTier,customerCount,totalExpectedLoss\nLOW,28,60.0000\n', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.riskCsv, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': 'attachment; filename="risk-exposure-2026-12.csv"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_CSV,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.riskCsv,
         },
       })
     }
 
     if (format === 'pdf') {
-      return new HttpResponse('%PDF-1.4 SIGMA RISK REPORT', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.riskPdf, {
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
           'Content-Disposition': 'attachment; filename="risk-exposure-2026-12.pdf"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_PDF,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.riskPdf,
         },
       })
     }
@@ -99,23 +100,23 @@ export function createFinancialSummaryReportHandler() {
     }
 
     if (format === 'csv') {
-      return new HttpResponse('category,count,volume\ndeposits,42,48250.0000\n', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.financialCsv, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': 'attachment; filename="financial-summary-2026-12.csv"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_CSV,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.financialCsv,
         },
       })
     }
 
     if (format === 'pdf') {
-      return new HttpResponse('%PDF-1.4 SIGMA FINANCIAL SUMMARY', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.financialPdf, {
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
           'Content-Disposition': 'attachment; filename="financial-summary-2026-12.pdf"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_PDF,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.financialPdf,
         },
       })
     }
@@ -153,23 +154,23 @@ export function createSecurityAuditReportHandler() {
     }
 
     if (format === 'csv') {
-      return new HttpResponse('eventId,action,outcome\naa111111,account.frozen,SUCCESS\n', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.auditCsv, {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': 'attachment; filename="security-audit-2026-12.csv"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_CSV,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.auditCsv,
         },
       })
     }
 
     if (format === 'pdf') {
-      return new HttpResponse('%PDF-1.4 SIGMA SECURITY AUDIT', {
+      return new HttpResponse(SAMPLE_EXPORT_PAYLOADS.auditPdf, {
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
           'Content-Disposition': 'attachment; filename="security-audit-2026-12.pdf"',
-          'X-Content-SHA256': SAMPLE_EXPORT_SHA256_PDF,
+          'X-Content-SHA256': SAMPLE_EXPORT_SHA256.auditPdf,
         },
       })
     }
@@ -344,6 +345,47 @@ export function createUnlockUserHandler() {
   })
 }
 
+export function createStaffKycReferenceHandler() {
+  return http.post('*/api/v1/auth/recover/mfa/staff-reference', async ({ request }) => {
+    const body = (await request.json()) as components['schemas']['StaffKycReferenceRequest']
+    return HttpResponse.json<components['schemas']['StaffKycReferenceResponse']>(
+      createStaffKycReferenceResponse({
+        userId: body.userId,
+        reasonCode: body.reasonCode,
+      }),
+      { status: 201 },
+    )
+  })
+}
+
+export function createStaffOpenAccountHandler() {
+  return http.post('*/api/v1/accounts', async ({ request }) => {
+    const body = (await request.json()) as components['schemas']['CreateAccountRequest']
+    const isSavings = body.accountType === 'SAVINGS'
+    const openingDeposit = body.openingDeposit
+      ? `${body.openingDeposit.includes('.') ? body.openingDeposit.padEnd(body.openingDeposit.indexOf('.') + 5, '0') : `${body.openingDeposit}.0000`}`
+      : '0.0000'
+
+    return HttpResponse.json<components['schemas']['AccountResponse']>(
+      {
+        ...SEEDED_ACCOUNTS.aliceCurrent,
+        accountId: '990e8400-e29b-41d4-a716-446655440099',
+        accountNumber: 'SIGMA-000099',
+        userId: body.ownerUserId ?? SEEDED_ACCOUNTS.aliceCurrent.userId,
+        accountType: body.accountType,
+        accountStatus: 'ACTIVE',
+        balance: openingDeposit,
+        availableBalance: openingDeposit,
+        overdraftLimit: isSavings ? '0.0000' : '500.0000',
+        minBalanceFloor: isSavings ? '100.0000' : '0.0000',
+        interestRate: isSavings ? '0.0250' : '0.0000',
+        version: 1,
+      },
+      { status: 201, headers: { ETag: '"v1"' } },
+    )
+  })
+}
+
 export const defaultAdminHandlers = [
   createRiskExposureReportHandler(),
   createFinancialSummaryReportHandler(),
@@ -353,4 +395,6 @@ export const defaultAdminHandlers = [
   createFreezeAccountHandler(),
   createUnfreezeAccountHandler(),
   createUnlockUserHandler(),
+  createStaffKycReferenceHandler(),
+  createStaffOpenAccountHandler(),
 ]

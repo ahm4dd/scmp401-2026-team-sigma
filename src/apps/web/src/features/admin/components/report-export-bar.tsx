@@ -1,4 +1,5 @@
 import {
+  AlertTriangleIcon,
   AnimatedCollapse,
   Button,
   CheckIcon,
@@ -64,6 +65,7 @@ export function ReportExportBar({ kind, params, disabled = false }: ReportExport
   }
 
   const receipt = exportMutation.data ?? null
+  const displayDigest = receipt?.sha256 ?? receipt?.computedSha256 ?? null
 
   return (
     <div className="flex flex-col gap-3">
@@ -104,33 +106,55 @@ export function ReportExportBar({ kind, params, disabled = false }: ReportExport
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-success-border bg-success-bg px-4 py-3 text-success"
+            className={
+              receipt.verified
+                ? 'flex flex-wrap items-center justify-between gap-3 rounded-md border border-success-border bg-success-bg px-4 py-3 text-success'
+                : 'flex flex-wrap items-center justify-between gap-3 rounded-md border border-caution-border bg-caution-bg px-4 py-3 text-caution'
+            }
           >
             <div className="flex min-w-0 items-start gap-2.5">
-              <ShieldCheckIcon size={18} className="mt-0.5 shrink-0" />
+              {receipt.verified ? (
+                <ShieldCheckIcon size={18} className="mt-0.5 shrink-0" />
+              ) : (
+                <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
+              )}
               <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="font-label text-label-sm text-success">
-                  Signed {receipt.format.toUpperCase()} export verified ·{' '}
+                <p
+                  className={
+                    receipt.verified
+                      ? 'font-label text-label-sm text-success'
+                      : 'font-label text-label-sm text-caution'
+                  }
+                >
+                  {receipt.verified
+                    ? `Signed ${receipt.format.toUpperCase()} export verified · `
+                    : `${receipt.format.toUpperCase()} downloaded (server X-Content-SHA256 absent) · `}
                   <span className="font-mono font-mono-tabular">{receipt.filename}</span>
                 </p>
-                {receipt.sha256 ? (
-                  <p className="break-all font-mono font-mono-tabular text-mono-sm text-success/90">
-                    X-Content-SHA256: {receipt.sha256}
+                {displayDigest ? (
+                  <p
+                    className={
+                      receipt.verified
+                        ? 'break-all font-mono font-mono-tabular text-mono-sm text-success/90'
+                        : 'break-all font-mono font-mono-tabular text-mono-sm text-caution/90'
+                    }
+                  >
+                    {receipt.verified ? 'X-Content-SHA256' : 'Local SHA-256'}: {displayDigest}
                   </p>
                 ) : (
-                  <p className="text-body-sm text-success/90">
-                    Download completed (no SHA-256 header supplied by server).
+                  <p className="text-body-sm text-caution/90">
+                    Download completed without SHA-256 digest verification.
                   </p>
                 )}
               </div>
             </div>
 
-            {receipt.sha256 ? (
+            {displayDigest ? (
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => handleCopyDigest(receipt.sha256 ?? '')}
+                onClick={() => handleCopyDigest(displayDigest)}
                 aria-label={copiedSha ? 'Copied SHA-256 digest' : 'Copy SHA-256 digest'}
               >
                 {copiedSha ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
