@@ -1,0 +1,11 @@
+{
+  "extends": "../src/apps/api/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@/*": ["../src/apps/api/src/*"]
+    }
+  },
+  "include": ["**/*.ts", "../src/apps/api/src/__tests__/setup.ts"],
+  "exclude": ["node_modules"]
+}

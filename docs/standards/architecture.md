@@ -47,6 +47,7 @@ src/apps/api (NestJS 12, :3000) ── openapi:export ──► docs/ui-ux/opena
 - Only `apps/api` connects to PostgreSQL and Redis.
 - `packages/api-types` is generated, never hand-edited.
 - `packages/ui` has no business logic and no API calls.
+- `tests/` (`@workspace/rtm-tests`) holds the SRS RTM and concurrency suites only: no runtime code, and `apps/api`'s `test:e2e` runs it.
 
 The Turborepo workspace lives under `src/` to satisfy Milestone 3's `/src` mandate:
 

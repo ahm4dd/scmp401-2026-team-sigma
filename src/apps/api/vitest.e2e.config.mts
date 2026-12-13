@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 
 import swc from 'unplugin-swc'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   resolve: {
@@ -14,6 +14,9 @@ export default defineConfig({
     environment: 'node',
     root: './',
     include: ['src/__tests__/**/*.e2e-spec.ts', '../../../tests/**/*.spec.ts'],
+    // The `../` include glob is not covered by the default `**/node_modules/**` exclude, so a
+    // dependency of the tests/ package (e.g. a workspace package with its own specs) would be collected.
+    exclude: [...configDefaults.exclude, '../../../tests/node_modules/**'],
     setupFiles: ['./src/__tests__/setup.ts'],
     testTimeout: 30_000,
   },

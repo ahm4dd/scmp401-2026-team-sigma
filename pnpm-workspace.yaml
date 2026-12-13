@@ -3,6 +3,7 @@
 packages:
   - src/apps/*
   - src/packages/*
+  - tests
 
 engineStrict: true
 
