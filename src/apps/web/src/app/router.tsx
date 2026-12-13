@@ -18,82 +18,45 @@ import { ROLES } from '@/lib/rbac.js'
 
 import { AppLayout } from './layout.js'
 
-function CustomerDashboardPlaceholder() {
-  const { data } = useCurrentUser()
-  const logoutMutation = useLogout()
-
-  return (
-    <Card className="mx-auto max-w-2xl">
-      <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <SigmaLogo />
-          <Badge variant="accent">{data?.user.role ?? ROLES.CUSTOMER}</Badge>
-        </div>
-        <CardTitle>Welcome, {data?.user.fullName ?? 'Private Client'}</CardTitle>
-        <CardDescription>
-          Customer dashboard, accounts, transfers, and payments modules are wired in S3-17 (#39).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="pt-4">
-        <ProblemDetailsBanner
-          problem={logoutMutation.error}
-          onDismiss={() => logoutMutation.reset()}
-        />
-        <div className="flex justify-end">
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={logoutMutation.isPending}
-            loadingLabel="Signing out"
-            onClick={() => {
-              logoutMutation.mutate()
-            }}
-          >
-            Sign Out
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
 function AdminConsolePlaceholder() {
   const { data } = useCurrentUser()
   const logoutMutation = useLogout()
 
   return (
-    <Card className="mx-auto max-w-2xl">
-      <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <SigmaLogo />
-          <Badge variant="accent">{data?.user.role ?? ROLES.BANK_STAFF}</Badge>
-        </div>
-        <CardTitle>Risk &amp; Compliance Operations</CardTitle>
-        <CardDescription>
-          Admin risk exposure, financial reports, account freeze/unfreeze, and audit console are
-          wired in S3-18 (#40).
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="pt-4">
-        <ProblemDetailsBanner
-          problem={logoutMutation.error}
-          onDismiss={() => logoutMutation.reset()}
-        />
-        <div className="flex justify-end">
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={logoutMutation.isPending}
-            loadingLabel="Signing out"
-            onClick={() => {
-              logoutMutation.mutate()
-            }}
-          >
-            Sign Out
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="mx-auto w-full max-w-screen-xl px-4 py-7 md:px-8">
+      <Card className="mx-auto max-w-2xl">
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <SigmaLogo />
+            <Badge variant="accent">{data?.user.role ?? ROLES.BANK_STAFF}</Badge>
+          </div>
+          <CardTitle>Risk &amp; Compliance Operations</CardTitle>
+          <CardDescription>
+            Admin risk exposure, financial reports, account freeze/unfreeze, and audit console are
+            wired in S3-18 (#40).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <ProblemDetailsBanner
+            problem={logoutMutation.error}
+            onDismiss={() => logoutMutation.reset()}
+          />
+          <div className="flex justify-end">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={logoutMutation.isPending}
+              loadingLabel="Signing out"
+              onClick={() => {
+                logoutMutation.mutate()
+              }}
+            >
+              Sign Out
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   )
 }
 
@@ -196,7 +159,60 @@ export const router = createBrowserRouter([
         children: [
           {
             element: <RoleRoute allowed={[ROLES.CUSTOMER]} />,
-            children: [{ path: APP_PATHS.dashboard, Component: CustomerDashboardPlaceholder }],
+            children: [
+              {
+                path: APP_PATHS.dashboard,
+                lazy: async () => ({
+                  Component: (await import('@/features/accounts/dashboard-page.js')).DashboardPage,
+                }),
+              },
+              {
+                path: APP_PATHS.accounts,
+                lazy: async () => ({
+                  Component: (await import('@/features/accounts/accounts-page.js')).AccountsPage,
+                }),
+              },
+              {
+                path: APP_PATHS.accountDetail,
+                lazy: async () => ({
+                  Component: (await import('@/features/accounts/account-detail-page.js'))
+                    .AccountDetailPage,
+                }),
+              },
+              {
+                path: APP_PATHS.transactions,
+                lazy: async () => ({
+                  Component: (await import('@/features/accounts/transactions-page.js'))
+                    .TransactionsPage,
+                }),
+              },
+              {
+                path: APP_PATHS.transfers,
+                lazy: async () => ({
+                  Component: (await import('@/features/transfers/transfer-page.js')).TransferPage,
+                }),
+              },
+              {
+                path: APP_PATHS.payments,
+                lazy: async () => ({
+                  Component: (await import('@/features/payments/payment-page.js')).PaymentPage,
+                }),
+              },
+            ],
+          },
+          {
+            path: APP_PATHS.transferReceipt,
+            lazy: async () => ({
+              Component: (await import('@/features/transfers/transfer-receipt-page.js'))
+                .TransferReceiptPage,
+            }),
+          },
+          {
+            path: APP_PATHS.paymentReceipt,
+            lazy: async () => ({
+              Component: (await import('@/features/payments/payment-receipt-page.js'))
+                .PaymentReceiptPage,
+            }),
           },
           {
             element: <RoleRoute allowed={[ROLES.BANK_STAFF, ROLES.ADMIN_AUDITOR]} />,
@@ -206,6 +222,9 @@ export const router = createBrowserRouter([
                 element: <Navigate to={APP_PATHS.adminReportsRisk} replace />,
               },
               { path: APP_PATHS.adminReportsRisk, Component: AdminConsolePlaceholder },
+              { path: APP_PATHS.adminReportsFinance, Component: AdminConsolePlaceholder },
+              { path: APP_PATHS.adminReportsAudit, Component: AdminConsolePlaceholder },
+              { path: APP_PATHS.adminAccounts, Component: AdminConsolePlaceholder },
             ],
           },
         ],
