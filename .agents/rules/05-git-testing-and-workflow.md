@@ -47,12 +47,13 @@ The project board's Status field tracks every issue:
 
 ## Test Strategy
 
-| Layer                                                       | Test type          | Location                                   | Tool                                       |
-| :---------------------------------------------------------- | :----------------- | :----------------------------------------- | :----------------------------------------- |
-| `domain/`, `application/services/`                          | Unit               | Colocated `*.spec.ts`                      | Vitest + `@golevelup/ts-vitest`            |
-| `presentation/controllers/`, `infrastructure/repositories/` | E2E                | `src/apps/api/src/__tests__/*.e2e-spec.ts` | Vitest + Supertest + real PostgreSQL       |
-| SRS RTM / concurrency                                       | Integration        | `/tests/<SuiteName>.spec.ts`               | Vitest + Supertest + real PostgreSQL/Redis |
-| Web features, hooks, `lib/`                                 | Integration / unit | Colocated `*.test.ts(x)` (Rule 08)         | Vitest + Testing Library + MSW             |
+| Layer                                                       | Test type          | Location                                   | Tool                                             |
+| :---------------------------------------------------------- | :----------------- | :----------------------------------------- | :----------------------------------------------- |
+| `domain/`, `application/services/`                          | Unit               | Colocated `*.spec.ts`                      | Vitest + `@golevelup/ts-vitest`                  |
+| `presentation/controllers/`, `infrastructure/repositories/` | E2E                | `src/apps/api/src/__tests__/*.e2e-spec.ts` | Vitest + Supertest + real PostgreSQL             |
+| SRS RTM / concurrency                                       | Integration        | `/tests/<SuiteName>.spec.ts`               | Vitest + Supertest + real PostgreSQL/Redis       |
+| Web features, hooks, `lib/`                                 | Integration / unit | Colocated `*.test.ts(x)` (Rule 08)         | Vitest + Testing Library + MSW                   |
+| Browser critical journeys                                   | E2E                | `src/apps/web/e2e/*.spec.ts`               | Playwright + real API/PostgreSQL/Redis (Rule 08) |
 
 - Controllers and repositories have no unit tests; E2E is their coverage.
 - Domain objects are instantiated directly, never mocked. Ports are mocked with `createMock<T>()`.
@@ -89,13 +90,14 @@ Each suite's top-level `describe` names its UR and SR IDs with a lowercase-first
 
 `.github/workflows/ci.yml` runs on PRs and pushes to `main`/`develop`; `conventions.yml` runs on PRs (including title/body edits) via `.github/scripts/check-conventions.sh`:
 
-| Job           | Checks                                                                                                                                     |
-| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical)                       |
-| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body, linked issue assigned to the PR author; PRs into `main` only from `develop` |
-| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds                                                                |
-| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                                         |
-| `e2e`         | `db:bootstrap` (login roles), `db:migrate` as the migrator (never `db:push`), then `test:e2e`, including RTM suites, as the app login role |
+| Job           | Checks                                                                                                                                      |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| `standards`   | JSON and Compose validity, `pnpm agents:check`, root `oxfmt --check` (docs included), dependency audit (no critical)                        |
+| `conventions` | Branch name, PR title, commit subjects, `Closes #` in PR body, linked issue assigned to the PR author; PRs into `main` only from `develop`  |
+| `quality`     | lint, format, typecheck, `deps`, build, unit tests with coverage thresholds                                                                 |
+| `contract`    | Re-export `openapi.yaml` from code, regenerate `@workspace/api-types`, fail on any diff (ADR 0009)                                          |
+| `e2e`         | `db:bootstrap` (login roles), `db:migrate` as the migrator (never `db:push`), then `test:e2e`, including RTM suites, as the app login role  |
+| `web-e2e`     | `db:bootstrap`, `db:migrate`, `db:seed`, then the Playwright browser journeys (Rule 08) against the built API running as the app login role |
 
 CodeQL (`.github/workflows/codeql.yml`) provides SAST. Dependabot opens weekly `chore(deps)` PRs against `develop`.
 
