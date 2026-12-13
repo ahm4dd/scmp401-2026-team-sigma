@@ -9,7 +9,7 @@ A regulated banking prototype with fixed-point money, deadlock-free ACID transfe
 
 ## Status
 
-**Workspace, database schema/migrations, and API contracts initialized.** Core packages under `src/`, database DDL and migrations (`0000`–`0014`), and the frozen OpenAPI/error contracts are committed. `tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
+**Workspace, database schema/migrations, and API contracts initialized.** Core packages under `src/`, database DDL and migrations (`0000`–`0014`), and the frozen OpenAPI/error contracts are committed. `tests/` is the private `@workspace/rtm-tests` package with the SRS RTM and concurrency suites (**`S3-24`**), run by `pnpm --filter api test:e2e`.
 
 What exists today:
 
@@ -27,7 +27,7 @@ What arrives next:
 | Issue      | Artifact                                                                                               |
 | :--------- | :----------------------------------------------------------------------------------------------------- |
 | **S3-20+** | Remaining feature module implementations (`auth`, `accounts`, `transfers`, `payments`, `admin`, `web`) |
-| **S3-24**  | `/tests` RTM and concurrency suites (replaces `tests/.gitkeep`)                                        |
+| **S3-24**  | `/tests` RTM and concurrency suites (`@workspace/rtm-tests`)                                           |
 
 ---
 
@@ -88,7 +88,7 @@ scmp401-2026-team-sigma/
 │   ├── ui-ux/                      # ui_ux_specification.md, api_contract.md, error_catalog.md, api_specification.md, openapi.yaml
 │   └── database/                   # schema.sql, seed.sql, ERDs
 ├── src/                            # apps/{api,web}, packages/{contracts,database,api-types,ui} (migrations 0000–0014)
-└── tests/                          # .gitkeep placeholder; RTM suites in S3-24
+└── tests/                          # @workspace/rtm-tests: SRS RTM + concurrency suites (S3-24)
 ```
 
 Local-only Claude execution prompts may live under `docs/local/`, which is gitignored and never committed.

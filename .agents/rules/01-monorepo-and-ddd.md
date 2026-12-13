@@ -12,6 +12,7 @@
 | `src/packages/contracts` | `@workspace/contracts` | Zod request/response schemas shared by API presentation and web (ADR 0009)      |
 | `src/packages/api-types` | `@workspace/api-types` | Types generated from `docs/ui-ux/openapi.yaml`; never hand-edited               |
 | `src/packages/ui`        | `@workspace/ui`        | shadcn/Base UI primitives; no business logic, no API calls                      |
+| `tests`                  | `@workspace/rtm-tests` | SRS RTM and concurrency suites; no runtime code; run by `api` `test:e2e`        |
 
 - Internal dependencies use `workspace:*`. Cross-package imports use the package name, never `../../../packages/...`.
 - External dependencies use `catalog:`; versions live only in the `pnpm-workspace.yaml` catalog (ADR 0008).

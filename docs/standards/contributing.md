@@ -21,7 +21,7 @@ The workspace and frozen contracts are initialized (`S3-02`, `S3-11`, `S3-13`, `
 - the version catalog in `pnpm-workspace.yaml` ([ADR 0008](../adr/0008-runtime-and-dependency-baseline.md));
 - the local, untracked `nestjs-boilerplate/` reference clone.
 
-`tests/` still holds a `.gitkeep` placeholder pending **`S3-24`** (RTM and concurrency suites).
+`tests/` is the private `@workspace/rtm-tests` package with the ten SRS RTM and concurrency suites (**`S3-24`**), run by `pnpm --filter api test:e2e`.
 
 Common local checks:
 
@@ -141,7 +141,7 @@ scmp401-2026-team-sigma/
 │   ├── apps/api/
 │   ├── apps/web/
 │   └── packages/{contracts,database,api-types,ui}/
-├── tests/                          # .gitkeep placeholder; RTM suites in S3-24
+├── tests/                          # @workspace/rtm-tests: SRS RTM + concurrency suites (S3-24)
 └── nestjs-boilerplate/             # local reference only; gitignored
 ```
 
@@ -275,7 +275,7 @@ No ad-hoc strings in controllers or services.
 | Web integration/unit      | Colocated `*.test.ts(x)`                   | Vitest + Testing Library + MSW       | See Rule 08                                     |
 | Browser critical journeys | `src/apps/web/e2e/*.spec.ts`               | Playwright (Chromium) + real stack   | Seeded database; see §7.4                       |
 
-`src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL reached as the app login role (`DATABASE_URL`, never the superuser or migrator; [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)) and Redis (`REDIS_URL`). E2E data is isolated with random IDs and `globalThis.e2ePrefix`, never deleted as the app; keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
+`src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL and Redis (`REDIS_URL`). The app under test and the suites' assertion pool both connect as the app login role (`DATABASE_URL` is never the superuser or migrator; [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)). The migrator login (`MIGRATOR_DATABASE_URL`) is used only to apply the idempotent `seed.sql` baseline, as the existing e2e specs do, and for one commented time-travel fixture (ageing a reset token) that the app role cannot write; it is never used for assertions or for the app. E2E data is isolated with random IDs and `globalThis.e2ePrefix`, never deleted as the app; keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
 
 ### 7.2 Mandatory RTM suites
 
