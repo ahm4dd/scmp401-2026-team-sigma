@@ -1,64 +1,12 @@
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  SigmaLogo,
-} from '@workspace/ui'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, SigmaLogo } from '@workspace/ui'
 import { Link, Navigate, createBrowserRouter } from 'react-router'
 
-import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from '@/components/route-guards.js'
 import { APP_PATHS } from '@/config/app-paths.js'
-import { getDefaultHomePathForRole, useCurrentUser, useLogout } from '@/hooks/use-auth-session.js'
+import { getDefaultHomePathForRole, useCurrentUser } from '@/hooks/use-auth-session.js'
 import { ROLES } from '@/lib/rbac.js'
 
 import { AppLayout } from './layout.js'
-
-function AdminConsolePlaceholder() {
-  const { data } = useCurrentUser()
-  const logoutMutation = useLogout()
-
-  return (
-    <div className="mx-auto w-full max-w-screen-xl px-4 py-7 md:px-8">
-      <Card className="mx-auto max-w-2xl">
-        <CardHeader>
-          <div className="flex items-center justify-between gap-3">
-            <SigmaLogo />
-            <Badge variant="accent">{data?.user.role ?? ROLES.BANK_STAFF}</Badge>
-          </div>
-          <CardTitle>Risk &amp; Compliance Operations</CardTitle>
-          <CardDescription>
-            Admin risk exposure, financial reports, account freeze/unfreeze, and audit console are
-            wired in S3-18 (#40).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-4">
-          <ProblemDetailsBanner
-            problem={logoutMutation.error}
-            onDismiss={() => logoutMutation.reset()}
-          />
-          <div className="flex justify-end">
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={logoutMutation.isPending}
-              loadingLabel="Signing out"
-              onClick={() => {
-                logoutMutation.mutate()
-              }}
-            >
-              Sign Out
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
 
 function NotFoundFallback() {
   const { data } = useCurrentUser()
@@ -221,10 +169,35 @@ export const router = createBrowserRouter([
                 path: APP_PATHS.admin,
                 element: <Navigate to={APP_PATHS.adminReportsRisk} replace />,
               },
-              { path: APP_PATHS.adminReportsRisk, Component: AdminConsolePlaceholder },
-              { path: APP_PATHS.adminReportsFinance, Component: AdminConsolePlaceholder },
-              { path: APP_PATHS.adminReportsAudit, Component: AdminConsolePlaceholder },
-              { path: APP_PATHS.adminAccounts, Component: AdminConsolePlaceholder },
+              {
+                path: APP_PATHS.adminReportsRisk,
+                lazy: async () => ({
+                  Component: (await import('@/features/admin/components/risk-exposure-page.js'))
+                    .RiskExposurePage,
+                }),
+              },
+              {
+                path: APP_PATHS.adminReportsFinance,
+                lazy: async () => ({
+                  Component: (await import('@/features/admin/components/financial-summary-page.js'))
+                    .FinancialSummaryPage,
+                }),
+              },
+              {
+                path: APP_PATHS.adminReportsAudit,
+                lazy: async () => ({
+                  Component: (await import('@/features/admin/components/audit-log-page.js'))
+                    .AuditLogPage,
+                }),
+              },
+              {
+                path: APP_PATHS.adminAccounts,
+                lazy: async () => ({
+                  Component: (
+                    await import('@/features/admin/components/account-governance-page.js')
+                  ).AccountGovernancePage,
+                }),
+              },
             ],
           },
         ],
