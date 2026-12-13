@@ -225,6 +225,7 @@ Minimum coverage is **85%** across `*/domain/` and `*/application/`. CI runs the
 | [`docs/architecture/software_architecture_specification.md`](docs/architecture/software_architecture_specification.md) | Milestone 2 architecture                         |
 | [`docs/adr/`](docs/adr/)                                                                                               | Architecture decision records (binding)          |
 | [`docs/audit/sprint3-repository-audit.md`](docs/audit/sprint3-repository-audit.md)                                     | Sprint 3 commit, diagram and PR-review audit     |
+| [`docs/release/defense-rehearsal.md`](docs/release/defense-rehearsal.md)                                               | Release runbook, 10-minute demo script, Q&A      |
 | [`docs/ui-ux/personas.md`](docs/ui-ux/personas.md)                                                                     | Seeded demo personas and acceptance scenarios    |
 | [`docs/standards/architecture.md`](docs/standards/architecture.md)                                                     | Implementation architecture and DDD              |
 | [`docs/standards/api-conventions.md`](docs/standards/api-conventions.md)                                               | `/api/v1`, RFC 9457, idempotency, ETag, auth     |
