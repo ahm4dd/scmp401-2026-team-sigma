@@ -15,6 +15,11 @@ branch_re='^(feature|fix|docs|test|chore|ci|refactor|perf)/[a-z0-9]+(-[a-z0-9]+)
 max_len=72
 # AI co-author trailers and "Generated with" lines (Rule 00). Human co-authors stay allowed.
 ai_re='^(co-authored-by:.*(claude|anthropic|openai|codex|chatgpt|gemini|google-labs|copilot|opencode|cursor|devin|aider|windsurf|codeium)|.*generated (with|by) \[?(claude|codex|gemini|copilot|opencode|cursor|chatgpt))'
+# Six commits from 2026-12-09/10 carry a Claude co-author trailer. They were merged into develop
+# before the ban (PR #56, merge commit below) and cannot be rewritten without changing every later
+# SHA on a protected branch. Only commits that are ancestors of that merge are exempt, so every
+# commit made after it, including all new work, is still scanned.
+ai_ban_commit='9d9ba4feeec50095bf47974db34878a29d481882'
 status=0
 
 error() {
@@ -47,8 +52,11 @@ while IFS= read -r subject; do
   [[ -n ${subject} ]] && check_subject "${subject}" 'Commit subject'
 done < <(git log --no-merges --format=%s "${BASE_SHA}..${HEAD_SHA}")
 
-# No AI attribution in any commit message (merges included)
+# No AI attribution in any commit message (merges included), except history that predates the ban
 while IFS= read -r sha; do
+  if git merge-base --is-ancestor "${sha}" "${ai_ban_commit}" 2>/dev/null; then
+    continue
+  fi
   # Read the message first: with pipefail, grep -q closing the pipe early would mask a match.
   message="$(git show -s --format=%B "${sha}")"
   if grep -Eiq "${ai_re}" <<<"${message}"; then
