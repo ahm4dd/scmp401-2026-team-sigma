@@ -1,9 +1,11 @@
 import { ModalDepthStage } from '@workspace/ui'
 import { Outlet } from 'react-router'
 
+import { AppShell } from '@/components/app-shell.js'
+
 /**
- * Structural application shell with iOS depth-receding viewport stage.
- * Full authenticated customer/admin shells are added in S3-17 (#39) and S3-18 (#40).
+ * Authenticated application shell with iOS depth-receding viewport stage (`ModalDepthStage`),
+ * keyboard skip link, and RBAC-gated sidebar + top bar (`AppShell`).
  */
 export function AppLayout() {
   return (
@@ -14,14 +16,9 @@ export function AppLayout() {
       >
         Skip to main content
       </a>
-      <div className="min-h-screen bg-surface text-on-surface">
-        <header className="border-b border-outline bg-surface-card px-page-margin py-4">
-          <h1 className="font-title text-title-md text-on-surface">Team SIGMA Banking</h1>
-        </header>
-        <main id="main-content" tabIndex={-1} className="p-page-margin">
-          <Outlet />
-        </main>
-      </div>
+      <AppShell>
+        <Outlet />
+      </AppShell>
     </ModalDepthStage>
   )
 }
