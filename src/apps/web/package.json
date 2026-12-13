@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "deps": "depcruise src --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
+    "deps": "depcruise src e2e --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "catalog:",
