@@ -137,7 +137,7 @@ This document defines the canonical seeded demo personas, synthetic ephemeral te
 
 These ephemeral user/account states MUST be provisioned dynamically inside `S3-24` integration suites (`tests/*.spec.ts`) using `globalThis.e2ePrefix` / isolated UUIDs and MUST NOT be hardcoded into production fixtures.
 
-**Fixture isolation (Rule 05):** the seeded personas in §2 are **read-only** in RTM suites. Only `S1` (sign-in) and the reads in `S5` and `S14` may use them directly. Every scenario that changes state (`S2`, `S3`, `S6`–`S13`, `S15`, `S16`) MUST provision its own throwaway fixture of the same shape: an **Alice-shaped** (Low tier, Current, `"1250.0000"`, `L_max = "500.0000"`) or **Bob-shaped** (High tier, Savings, `"500.0000"`, `B_min = "100.0000"`) clone with fresh IDs, credentials and backup codes. Seeded IDs and values in §4 are shown for readability; suites use the fixture's own. Otherwise `S12` changes Alice's password (breaking `S1`), `S13` consumes `ALICE2026A`, `S6`–`S11` move Alice's balance and `version` (breaking `S5`), and runs become order-dependent.
+**Fixture isolation (Rule 05):** the seeded personas in §2 are **read-only** in RTM suites. Only `S1` (sign-in) and the reads in `S5` and `S14` may use them directly. Every scenario that changes state (`S2`, `S3`, `S6`–`S13`, `S15`, `S16`) MUST provision its own throwaway fixture of the same shape: an **Alice-shaped** (Low tier, Current, `"1250.0000"`, `L_max = "500.0000"`) or **Bob-shaped** (High tier, Savings, `"500.0000"`, `B_min = "100.0000"`) clone with fresh IDs, credentials and backup codes. Seeded IDs and values in §4 are shown for readability; suites use the fixture's own. Otherwise `S12` changes Alice's password (breaking `S1`), `S13` consumes `ALICE2026A`, `S6`–`S11` move Alice's balance and `version` (breaking `S5`), and runs become order-dependent. The CI e2e job runs with its own `MFA_ENCRYPTION_KEY` and `BACKUP_CODE_PEPPER`, so the seeded personas' encrypted TOTP secrets and hashed backup codes cannot be used there; the RTM suites therefore use ephemeral clones for `S1`, `S5` and `S14` too.
 
 | Ephemeral Fixture                       | Target State / Score Breakdown                                                                                                                                                    | Used In Scenarios              | Purpose                                                                                                                                                                  |
 | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,18 +156,18 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### RTM Suite Coverage Summary
 
-| SRS §8 RTM Suite                 | Covered Scenarios                               | Primary `UR` / `SR` / `DR` / `UC` Focus                                 |
-| :------------------------------- | :---------------------------------------------- | :---------------------------------------------------------------------- |
-| `AuthenticationLogic.spec.ts`    | `S1`, `S2`, `S3`                                | `UR-1`, `SR-1.1`, `SR-1.2`, `DR-4`, `UC-01`                             |
-| `AccountCreationAndRisk.spec.ts` | `S4`                                            | `UR-2`, `SR-2.1`–`SR-2.3`, `DR-3`, `UC-02`                              |
-| `BalanceInquiry.spec.ts`         | `S5`                                            | `UR-3`, `SR-3.3`, `DR-1`, `UC-04`                                       |
-| `DepositAtomic.spec.ts`          | `S6`                                            | `UR-4`, `SR-3.2`, `DR-1`, `DR-3`, `UC-05`                               |
-| `WithdrawalAtomic.spec.ts`       | `S7`, `S8`, `S16` (`S16` blocked on #118)       | `UR-5`, `SR-2.2`, `SR-2.3`, `SR-3.1`, `DR-1`, `UC-03`                   |
-| `TransferAtomic.spec.ts`         | `S9`, `S10`                                     | `UR-6`, `SR-3.4`, `DR-1`, `DR-2`, `UC-06`                               |
-| `PaymentGatewayAtomic.spec.ts`   | `S11`                                           | `UR-7`, `SR-3.5`, `DR-1`, `DR-2`, `UC-07`                               |
-| `CredentialRecovery.spec.ts`     | `S12`, `S13`                                    | `UR-8`, `SR-1.3`, `SR-1.4`, `SR-1.5`, `UC-08`                           |
-| `AdminRiskReporting.spec.ts`     | `S14`, `S15` (`S14` suspension blocked on #118) | `UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `DR-4`, `UC-09`, `UC-10` |
-| `SecurityAndResilience.spec.ts`  | `S8`, `S10`, `S17`                              | SRS §6 NFRs, `DR-4`, ADR 0004, ADR 0005, ADR 0007                       |
+| SRS §8 RTM Suite                 | Covered Scenarios                                                                                                                                        | Primary `UR` / `SR` / `DR` / `UC` Focus                                 |
+| :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| `AuthenticationLogic.spec.ts`    | `S1`, `S2`, `S3`                                                                                                                                         | `UR-1`, `SR-1.1`, `SR-1.2`, `DR-4`, `UC-01`                             |
+| `AccountCreationAndRisk.spec.ts` | `S4`                                                                                                                                                     | `UR-2`, `SR-2.1`–`SR-2.3`, `DR-3`, `UC-02`                              |
+| `BalanceInquiry.spec.ts`         | `S5`                                                                                                                                                     | `UR-3`, `SR-3.3`, `DR-1`, `UC-04`                                       |
+| `DepositAtomic.spec.ts`          | `S6`                                                                                                                                                     | `UR-4`, `SR-3.2`, `DR-1`, `DR-3`, `UC-05`                               |
+| `WithdrawalAtomic.spec.ts`       | `S7`, `S8`, `S16` (formula and ledger posting verified through the accounts repository ports; no posting service or month-end trigger exists until #118) | `UR-5`, `SR-2.2`, `SR-2.3`, `SR-3.1`, `DR-1`, `UC-03`                   |
+| `TransferAtomic.spec.ts`         | `S9`, `S10`                                                                                                                                              | `UR-6`, `SR-3.4`, `DR-1`, `DR-2`, `UC-06`                               |
+| `PaymentGatewayAtomic.spec.ts`   | `S11`                                                                                                                                                    | `UR-7`, `SR-3.5`, `DR-1`, `DR-2`, `UC-07`                               |
+| `CredentialRecovery.spec.ts`     | `S12`, `S13`                                                                                                                                             | `UR-8`, `SR-1.3`, `SR-1.4`, `SR-1.5`, `UC-08`                           |
+| `AdminRiskReporting.spec.ts`     | `S14`, `S15` (`S14` suspension tested via ports; trigger #118)                                                                                           | `UR-9`, `SR-1.5`, `SR-2.4`, `SR-4.1`–`SR-4.4`, `DR-4`, `UC-09`, `UC-10` |
+| `SecurityAndResilience.spec.ts`  | `S8`, `S10`, `S17`                                                                                                                                       | SRS §6 NFRs, `DR-4`, ADR 0004, ADR 0005, ADR 0007                       |
 
 ---
 
@@ -418,7 +418,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 - **Expected Success Path:**
   - JSON (`200 OK`) executed on isolated read-only `sigma_reporting_login` pool (`ADR 0003`, `ADR 0013`): returns exact 4-dp aggregates (`deposits`, `withdrawals`, `transfers`, `payments.feeVolume`, `failedTransactions`, `amlFlaggedCount`; security audit chain entries; risk cohorts `LOW`/`MEDIUM`/`HIGH`/`CRITICAL` with `EL = PD × EAD × LGD`, `NRP = GP - EL`).
   - CSV/PDF (`200 OK`): `Content-Type: text/csv; charset=utf-8` or `application/pdf`, `Content-Disposition`, and **`X-Content-SHA256`** matching SHA-256 of exported bytes.
-  - **Blocked on #118 (no production scheduler yet):** profile with `consecutiveNegativeCycles >= 2`: automatically suspends overdraft (`overdraftLimit -> "0.0000"`, `overdraftSuspended: true`) and appears in `flaggedProfiles` even if account was already overdrawn (no static balance `CHECK` violation, Rule 03).
+  - **Tested via ports; the scheduled trigger remains #118 (no production scheduler yet):** profile with `consecutiveNegativeCycles >= 2`: automatically suspends overdraft (`overdraftLimit -> "0.0000"`, `overdraftSuspended: true`) and appears in `flaggedProfiles` even if account was already overdrawn (no static balance `CHECK` violation, Rule 03).
 - **Expected Error / Boundary Path:**
   - `from > to` → **`422 ERR_INVALID_DATE_RANGE`**.
   - Alice (`CUSTOMER`) → **`403 ERR_FORBIDDEN_ROLE`**.
@@ -446,7 +446,7 @@ Every scenario below covers all 6 verification dimensions required for `S3-24` (
 
 ### S16 — Savings Monthly Interest (`SR-2.3`)
 
-> **Blocked on #118:** interest crediting runs only from tests today; no month-end trigger exists. Write this suite once #118 adds the scheduler.
+> **Formula and ledger posting verified through the accounts repository ports; no posting service or month-end trigger exists until #118.**
 
 - **Preconditions & Persona:** Bob-shaped clone (§3; seeded equivalent `SIGMA-000002`, `SAVINGS`, `balance: "500.0000"`, `interestRate: "0.0250"`, `account_daily_balances.min_daily_balance: "500.0000"` across the UTC calendar month).
 - **Exact HTTP Request / UI Action:** Month-end interest posting batch / service execution on the last calendar day of the UTC month (`I = B_min_daily × (0.0250 / 12)` computed with `Money` at 34-digit precision and rounded once via `ROUND_HALF_EVEN` to 4 decimal places).
