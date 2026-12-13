@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiClient, toApiProblem } from '@/lib/api-client.js'
 import { queryKeys } from '@/lib/query-keys.js'
+import { markReceiptReplayed } from '@/lib/receipt-replay-store.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { components } from '@workspace/api-types'
@@ -69,6 +70,9 @@ export function useCreateTransferMutation() {
       }
     },
     onSuccess: async (result) => {
+      if (result.replayed) {
+        markReceiptReplayed(result.data.transferId)
+      }
       queryClient.setQueryData(queryKeys.transfers.detail(result.data.transferId), result.data)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all }),
@@ -78,11 +82,11 @@ export function useCreateTransferMutation() {
   })
 }
 
-export function useTransferReceipt(transferId: string, initialData?: TransferResponse) {
+export function useTransferReceipt(transferId: string) {
   return useQuery<TransferResponse, ApiProblem>({
     queryKey: queryKeys.transfers.detail(transferId),
     enabled: transferId.length > 0,
-    initialData,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/api/v1/transfers/{transferId}', {
         params: {

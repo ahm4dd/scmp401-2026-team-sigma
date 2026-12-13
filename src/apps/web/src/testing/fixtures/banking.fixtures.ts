@@ -122,7 +122,7 @@ export const SEEDED_TRANSACTIONS: readonly TransactionHistoryItem[] = [
     settledAt: '2026-12-10T15:30:00.000Z',
   },
   {
-    transactionId: '880e8400-e29b-41d4-a716-446655440003',
+    transactionId: 'aa0e8400-e29b-41d4-a716-446655440005',
     fromAccountId: SEEDED_ACCOUNTS.aliceCurrent.accountId,
     toAccountId: null,
     merchantId: SEEDED_MERCHANTS.sigmaFiber.merchantId,

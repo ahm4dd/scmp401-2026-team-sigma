@@ -1,23 +1,24 @@
-import { useLocation, useParams } from 'react-router'
+import { ArrowBackIcon, Button } from '@workspace/ui'
+import { Link, useParams } from 'react-router'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { ReceiptCard } from '@/components/receipt-card.js'
+import { APP_PATHS } from '@/config/app-paths.js'
+import { useCurrentUser } from '@/hooks/use-auth-session.js'
+import { ROLES } from '@/lib/rbac.js'
+import { isReceiptReplayed } from '@/lib/receipt-replay-store.js'
 
 import { usePaymentReceipt } from './hooks/use-payments.js'
 
-import type { PaymentResponse } from './hooks/use-payments.js'
-
-interface PaymentReceiptLocationState {
-  readonly replayed?: boolean
-  readonly receipt?: PaymentResponse
-}
-
 export function PaymentReceiptPage() {
   const { paymentId = '' } = useParams<{ paymentId: string }>()
-  const location = useLocation()
-  const state = (location.state as PaymentReceiptLocationState | null) ?? null
+  const { data: session } = useCurrentUser()
+  const receiptQuery = usePaymentReceipt(paymentId)
 
-  const receiptQuery = usePaymentReceipt(paymentId, state?.receipt)
+  const isStaffOrAuditor =
+    session?.user.role === ROLES.BANK_STAFF || session?.user.role === ROLES.ADMIN_AUDITOR
+  const fallbackHref = isStaffOrAuditor ? APP_PATHS.adminReportsAudit : APP_PATHS.dashboard
+  const fallbackLabel = isStaffOrAuditor ? 'Back to Audit Trail' : 'Back to Overview'
 
   if (receiptQuery.isPending) {
     return (
@@ -35,8 +36,37 @@ export function PaymentReceiptPage() {
 
   if (receiptQuery.error || !receiptQuery.data) {
     return (
-      <div className="mx-auto w-full max-w-[560px] px-4 py-10 md:px-8">
-        <ProblemDetailsBanner problem={receiptQuery.error ?? null} />
+      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 px-4 py-10 md:px-8">
+        <ProblemDetailsBanner
+          problem={receiptQuery.error ?? null}
+          action={
+            <div className="flex flex-wrap items-center gap-2.5">
+              {receiptQuery.error &&
+              receiptQuery.error.status !== 403 &&
+              receiptQuery.error.status !== 404 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={receiptQuery.isFetching}
+                  loadingLabel="Retrying"
+                  onClick={() => {
+                    void receiptQuery.refetch()
+                  }}
+                >
+                  Retry
+                </Button>
+              ) : null}
+              <Link
+                to={fallbackHref}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-outline bg-surface-card px-3 font-label text-label-sm text-on-surface transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <ArrowBackIcon size={16} />
+                <span>{fallbackLabel}</span>
+              </Link>
+            </div>
+          }
+        />
       </div>
     )
   }
@@ -58,7 +88,7 @@ export function PaymentReceiptPage() {
       balanceAfter={receipt.balanceAfter}
       status={receipt.status}
       amlFlagged={receipt.amlFlagged}
-      idempotentReplayed={Boolean(state?.replayed)}
+      idempotentReplayed={isReceiptReplayed(receipt.paymentId)}
     />
   )
 }

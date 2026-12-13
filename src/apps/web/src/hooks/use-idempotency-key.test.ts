@@ -67,4 +67,19 @@ describe('useIdempotencyKey (ADR 0004, Rule 04)', () => {
     expect(secondKey).toMatch(UUID_V4_PATTERN)
     expect(secondKey).not.toBe(firstKey)
   })
+
+  it('rotates synchronously when called with a changed overrideSignature before effects flush', () => {
+    const { result } = renderHook(() => useIdempotencyKey('acc1|acc2|100.00'))
+
+    let keyA = ''
+    let keyB = ''
+    act(() => {
+      keyA = result.current.getOrCreateKey('acc1|acc2|100.00')
+      keyB = result.current.getOrCreateKey('acc1|acc2|200.00')
+    })
+
+    expect(keyA).toMatch(UUID_V4_PATTERN)
+    expect(keyB).toMatch(UUID_V4_PATTERN)
+    expect(keyB).not.toBe(keyA)
+  })
 })

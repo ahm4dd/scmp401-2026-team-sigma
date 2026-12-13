@@ -15,7 +15,7 @@ import {
 import { useEffect, useState } from 'react'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
-import { apiClient, readCsrfToken, toApiProblem } from '@/lib/api-client.js'
+import { apiClient, asApiProblem, readCsrfToken, toApiProblem } from '@/lib/api-client.js'
 import { formatUsdAmount } from '@/lib/format-money.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
@@ -131,22 +131,32 @@ function StepUpMfaContent({
   const [secondsLeft, setSecondsLeft] = useState(STEP_UP_WINDOW_SECONDS)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
+  const [retrySecondsLeft, setRetrySecondsLeft] = useState(0)
+  const [isAccountLocked, setIsAccountLocked] = useState(false)
   const [shakeTrigger, setShakeTrigger] = useState(0)
 
   useEffect(() => {
-    if (secondsLeft <= 0) {
-      return
-    }
+    const deadlineMs = Date.now() + STEP_UP_WINDOW_SECONDS * 1000
     const intervalId = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0))
+      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000))
+      setSecondsLeft(next)
+      if (next === 0) {
+        window.clearInterval(intervalId)
+      }
     }, 1000)
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [secondsLeft])
+  }, [])
+
+  const isSubmitBlocked = secondsLeft === 0 || isAccountLocked || retrySecondsLeft > 0
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+
+    if (isSubmitBlocked) {
+      return
+    }
 
     setValidationError(null)
     setApiProblem(null)
@@ -172,7 +182,11 @@ function StepUpMfaContent({
     try {
       await onSubmitPayload(payloadCheck.data)
     } catch (error) {
-      setApiProblem(error as ApiProblem)
+      const problem = asApiProblem(error)
+      setApiProblem(problem)
+      if (problem.status === 423) {
+        setIsAccountLocked(true)
+      }
       setShakeTrigger((count) => count + 1)
     }
   }
@@ -190,6 +204,8 @@ function StepUpMfaContent({
     intent.action === 'TRANSFER'
       ? 'Enter your 6-digit authenticator code to authorize this high-value transfer.'
       : 'Enter your 6-digit authenticator code to issue a single-use step-up proof.'
+
+  const canDismissBanner = apiProblem !== null && apiProblem.status !== 423
 
   return (
     <>
@@ -238,7 +254,11 @@ function StepUpMfaContent({
         </div>
       </div>
 
-      <ProblemDetailsBanner problem={apiProblem} onDismiss={() => setApiProblem(null)} />
+      <ProblemDetailsBanner
+        problem={apiProblem}
+        onDismiss={canDismissBanner ? () => setApiProblem(null) : undefined}
+        onRetryCountdownChange={setRetrySecondsLeft}
+      />
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
         <div className="flex flex-col gap-2">
@@ -250,7 +270,12 @@ function StepUpMfaContent({
               if (validationError && nextDigits.join('').length === 6) {
                 setValidationError(null)
               }
-              if (apiProblem && nextDigits.join('').length === 6) {
+              if (
+                apiProblem &&
+                apiProblem.status !== 423 &&
+                apiProblem.status !== 429 &&
+                nextDigits.join('').length === 6
+              ) {
                 setApiProblem(null)
               }
             }}
@@ -258,7 +283,7 @@ function StepUpMfaContent({
             ariaInvalid={Boolean(validationError)}
             ariaDescribedBy={validationError ? 'stepup-otp-error' : undefined}
             shakeTrigger={shakeTrigger}
-            disabled={isPending}
+            disabled={isPending || isAccountLocked}
           />
           {validationError ? (
             <p id="stepup-otp-error" role="alert" className="text-body-sm text-error">
@@ -276,7 +301,7 @@ function StepUpMfaContent({
             variant="primary"
             loading={isPending}
             loadingLabel="Verifying"
-            disabled={secondsLeft === 0 || apiProblem?.status === 423}
+            disabled={isSubmitBlocked}
           >
             {intent.action === 'TRANSFER' ? 'Confirm & Send' : 'Authorize'}
           </Button>

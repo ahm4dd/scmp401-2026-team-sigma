@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
-import { APP_PATHS } from '@/config/app-paths.js'
+import { APP_PATHS, buildPaymentReceiptPath } from '@/config/app-paths.js'
 import { SEEDED_USERS, createProblemDetails } from '@/testing/fixtures/auth.fixtures.js'
 import {
   SEEDED_ACCOUNTS,
@@ -25,19 +25,20 @@ import type { components } from '@workspace/api-types'
 
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 
-function renderPayments() {
+function renderPayments(initialEntry: string = APP_PATHS.payments) {
   return renderWithProviders(
     <Routes>
       <Route path={APP_PATHS.payments} element={<PaymentPage />} />
       <Route path={APP_PATHS.paymentReceipt} element={<PaymentReceiptPage />} />
       <Route path={APP_PATHS.transfers} element={<h1>Transfers Route</h1>} />
+      <Route path={APP_PATHS.transactions} element={<h1>Transactions Route</h1>} />
       <Route path={APP_PATHS.dashboard} element={<h1>Dashboard Route</h1>} />
     </Routes>,
-    { initialEntries: [APP_PATHS.payments] },
+    { initialEntries: [initialEntry] },
   )
 }
 
-describe('payment page (UR-7, SR-3.5, UC-07)', () => {
+describe('payment page & receipts (UR-7, SR-3.5, UC-07)', () => {
   it('loads all 3 seeded merchants, computes exact P + Fee ($101.50), submits strict 4-field body (no gatewayMode), and renders receipt with zero axe violations', async () => {
     const user = userEvent.setup()
     let capturedBody: Record<string, unknown> = {}
@@ -110,7 +111,7 @@ describe('payment page (UR-7, SR-3.5, UC-07)', () => {
     expect(receiptAxe).toHaveNoViolations()
   })
 
-  it('handles 422 ERR_PAYMENT_DECLINED and 504 ERR_PAYMENT_GATEWAY_TIMEOUT hold-release UX with safe idempotent retry', async () => {
+  it('handles 422 DECLINED, 504 TIMEOUT (reconciliation notice with NO immediate retry), and 409 CONFLICT safe idempotent retry', async () => {
     const user = userEvent.setup()
     const seenKeys: (string | null)[] = []
 
@@ -154,6 +155,25 @@ describe('payment page (UR-7, SR-3.5, UC-07)', () => {
         },
         { once: true },
       ),
+      http.post(
+        '*/api/v1/payments',
+        ({ request }) => {
+          seenKeys.push(request.headers.get('X-Idempotency-Key'))
+          return HttpResponse.json<components['schemas']['ProblemDetails']>(
+            createProblemDetails({
+              status: 409,
+              title: 'Conflict',
+              errorCode: 'ERR_CONCURRENT_TX_CONFLICT',
+              detail:
+                'Transaction conflicted with a concurrent update. Retry with the same idempotency key.',
+              instance: '/api/v1/payments',
+              requestId: 'req_pay_conflict_409',
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          )
+        },
+        { once: true },
+      ),
       http.post('*/api/v1/payments', ({ request }) => {
         seenKeys.push(request.headers.get('X-Idempotency-Key'))
         return HttpResponse.json<components['schemas']['PaymentResponse']>(
@@ -182,24 +202,59 @@ describe('payment page (UR-7, SR-3.5, UC-07)', () => {
     expect(declinedAlert).toHaveTextContent('ERR_PAYMENT_DECLINED · req_pay_declined_422')
     expect(declinedAlert).toHaveTextContent(/zero balance debit/iu)
 
-    // 2. Gateway timeout (504 ERR_PAYMENT_GATEWAY_TIMEOUT)
+    // 2. Gateway timeout (504 ERR_PAYMENT_GATEWAY_TIMEOUT) — MUST NOT offer immediate retry (IA §6)
     await user.click(screen.getByRole('button', { name: /review payment/iu }))
     await user.click(await screen.findByRole('button', { name: /confirm & pay/iu }))
 
     const timeoutAlert = await screen.findByRole('alert')
     expect(timeoutAlert).toHaveTextContent('ERR_PAYMENT_GATEWAY_TIMEOUT · req_pay_timeout_504')
-    expect(timeoutAlert).toHaveTextContent(/5s timeout/iu)
+    expect(timeoutAlert).toHaveTextContent(/do not immediately retry the same invoice/iu)
+    expect(
+      screen.queryByRole('button', { name: /retry with same idempotency key/iu }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /monitor transaction activity/iu })).toHaveAttribute(
+      'href',
+      APP_PATHS.transactions,
+    )
 
     const errorAxe = await axe.run(container)
     expect(errorAxe).toHaveNoViolations()
 
-    // 3. Safe retry reuses identical X-Idempotency-Key and settles to receipt
+    // 3. Concurrent conflict (409 ERR_CONCURRENT_TX_CONFLICT) -> safe retry reuses identical X-Idempotency-Key
+    await user.click(screen.getByRole('button', { name: /review payment/iu }))
+    await user.click(await screen.findByRole('button', { name: /confirm & pay/iu }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ERR_CONCURRENT_TX_CONFLICT · req_pay_conflict_409',
+    )
     await user.click(screen.getByRole('button', { name: /retry with same idempotency key/iu }))
     expect(await screen.findByText(/payment completed/iu)).toBeInTheDocument()
 
-    expect(seenKeys).toHaveLength(3)
+    expect(seenKeys).toHaveLength(4)
     expect(seenKeys[0]).toMatch(UUID_V4_PATTERN)
-    expect(seenKeys[1]).toBe(seenKeys[0])
     expect(seenKeys[2]).toBe(seenKeys[0])
+    expect(seenKeys[3]).toBe(seenKeys[2])
+  })
+
+  it('renders distinct pending settlement visual state on PaymentReceiptPage (never "Payment completed")', async () => {
+    const paymentId = '880e8400-e29b-41d4-a716-446655440003'
+    server.use(
+      createAuthenticatedMeHandler(SEEDED_USERS.alice),
+      http.get('*/api/v1/payments/:paymentId', () =>
+        HttpResponse.json<components['schemas']['PaymentResponse']>(
+          createPaymentResponse({
+            status: 'PENDING_SETTLEMENT',
+            balanceAfter: null,
+            settledAt: null,
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderPayments(buildPaymentReceiptPath(paymentId))
+
+    expect(await screen.findByText(/payment pending settlement/iu)).toBeInTheDocument()
+    expect(screen.queryByText(/payment completed/iu)).not.toBeInTheDocument()
   })
 })

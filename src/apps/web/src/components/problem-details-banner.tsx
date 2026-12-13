@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 
 export interface ProblemDetailsBannerProps {
   readonly problem: ApiProblem | null
+  readonly variant?: 'danger' | 'caution'
   readonly onDismiss?: () => void
   readonly onRetryCountdownChange?: (remainingSeconds: number) => void
   readonly action?: ReactNode
@@ -70,6 +71,7 @@ function RetryCountdown({
 
 export function ProblemDetailsBanner({
   problem,
+  variant = 'danger',
   onDismiss,
   onRetryCountdownChange,
   action,
@@ -80,6 +82,8 @@ export function ProblemDetailsBanner({
     hasCountdownStatus && problem.retryAfterSeconds !== undefined
       ? problem.retryAfterSeconds
       : undefined
+  const detailTextColor = variant === 'caution' ? 'text-caution' : 'text-error'
+  const metaTextColor = variant === 'caution' ? 'text-caution/85' : 'text-error/85'
 
   useEffect(() => {
     if (retryAfterSeconds === undefined) {
@@ -91,7 +95,7 @@ export function ProblemDetailsBanner({
     <AnimatedCollapse open={problem !== null} className={className}>
       {problem ? (
         <AlertBanner
-          variant="danger"
+          variant={variant}
           role="alert"
           title={problem.detail}
           onDismiss={onDismiss}
@@ -107,14 +111,14 @@ export function ProblemDetailsBanner({
             )}
 
             {problem.errors && problem.errors.length > 0 ? (
-              <ul className="list-disc space-y-0.5 pl-4 text-body-sm text-error">
+              <ul className={`list-disc space-y-0.5 pl-4 text-body-sm ${detailTextColor}`}>
                 {problem.errors.map((issue) => (
                   <li key={`${issue.pointer}-${issue.detail}`}>{issue.detail}</li>
                 ))}
               </ul>
             ) : null}
 
-            <p className="font-mono font-mono-tabular text-mono-sm text-error/85">
+            <p className={`font-mono font-mono-tabular text-mono-sm ${metaTextColor}`}>
               {problem.errorCode} · {problem.requestId}
             </p>
 

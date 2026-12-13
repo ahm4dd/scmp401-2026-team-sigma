@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiClient, toApiProblem } from '@/lib/api-client.js'
 import { queryKeys } from '@/lib/query-keys.js'
+import { markReceiptReplayed } from '@/lib/receipt-replay-store.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { components } from '@workspace/api-types'
@@ -97,6 +98,9 @@ export function useCreatePaymentMutation() {
       }
     },
     onSuccess: async (result) => {
+      if (result.replayed) {
+        markReceiptReplayed(result.data.paymentId)
+      }
       queryClient.setQueryData(queryKeys.payments.detail(result.data.paymentId), result.data)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.accounts.all }),
@@ -106,11 +110,11 @@ export function useCreatePaymentMutation() {
   })
 }
 
-export function usePaymentReceipt(paymentId: string, initialData?: PaymentResponse) {
+export function usePaymentReceipt(paymentId: string) {
   return useQuery<PaymentResponse, ApiProblem>({
     queryKey: queryKeys.payments.detail(paymentId),
     enabled: paymentId.length > 0,
-    initialData,
+    staleTime: 30_000,
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET('/api/v1/payments/{paymentId}', {
         params: {

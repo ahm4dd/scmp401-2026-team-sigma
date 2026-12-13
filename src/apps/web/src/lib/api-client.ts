@@ -122,6 +122,32 @@ export function toApiProblem(error: unknown, response?: Response): ApiProblem {
 }
 
 /**
+ * Safely narrows an unknown thrown value into an `ApiProblem` without unchecked casts (Rule 00).
+ * Preserves `retryAfterSeconds` if already parsed by `toApiProblem`, and falls back cleanly on
+ * network/runtime errors (e.g., `TypeError: Failed to fetch`).
+ */
+export function asApiProblem(error: unknown): ApiProblem {
+  const parsed = parseApiProblem(error)
+  if (parsed) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'retryAfterSeconds' in error &&
+      typeof error.retryAfterSeconds === 'number'
+    ) {
+      return { ...parsed, retryAfterSeconds: error.retryAfterSeconds }
+    }
+    return parsed
+  }
+  return toApiProblem(error)
+}
+
+export function isUnauthorizedProblem(error: unknown): boolean {
+  const parsed = parseApiProblem(error)
+  return parsed !== null && parsed.status === 401 && parsed.errorCode === 'ERR_UNAUTHORIZED_ACCESS'
+}
+
+/**
  * Single typed REST API client (Rule 04):
  * - credentials: 'include' sends HttpOnly session cookies
  * - automatically echoes sigma_csrf cookie in X-CSRF-Token on unsafe methods

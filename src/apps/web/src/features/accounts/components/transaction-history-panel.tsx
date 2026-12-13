@@ -12,16 +12,19 @@ import { Link } from 'react-router'
 
 import { MoneyText } from '@/components/money-text.js'
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
-import { buildPaymentReceiptPath, buildTransferReceiptPath } from '@/config/app-paths.js'
+import { buildTransferReceiptPath } from '@/config/app-paths.js'
 import { useTransactionHistory } from '@/features/accounts/hooks/use-accounts.js'
+import { compareUsdAmounts, formatUsdAmount } from '@/lib/format-money.js'
 
 import type {
   AccountResponse,
   TransactionHistoryItem,
+  TransactionStatus,
   TransactionType,
 } from '@/features/accounts/hooks/use-accounts.js'
 
-type TypeFilterValue = 'ALL' | 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER' | 'PAYMENT'
+type TypeFilterValue = 'ALL' | 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER' | 'PAYMENT' | 'INTEREST'
+type StatusFilterValue = 'ALL' | TransactionStatus
 
 const TYPE_FILTER_OPTIONS: readonly { readonly value: TypeFilterValue; readonly label: string }[] =
   [
@@ -30,6 +33,7 @@ const TYPE_FILTER_OPTIONS: readonly { readonly value: TypeFilterValue; readonly 
     { value: 'WITHDRAWAL', label: 'Withdrawals' },
     { value: 'TRANSFER', label: 'Transfers' },
     { value: 'PAYMENT', label: 'Payments' },
+    { value: 'INTEREST', label: 'Interest' },
   ]
 
 function formatShortUtcDate(isoString: string): string {
@@ -107,11 +111,15 @@ function describeTransaction(
       }
     }
     case 'PAYMENT': {
+      const feeSuffix =
+        compareUsdAmounts(tx.feeAmount, '0.0000') > 0
+          ? ` · Fee ${formatUsdAmount(tx.feeAmount)}`
+          : ''
       return {
         title: tx.invoiceReference
           ? `Merchant Payment · ${tx.invoiceReference}`
           : 'Merchant Payment',
-        subtitle: fromLabel ? `From ${fromLabel}` : 'Bill payment',
+        subtitle: fromLabel ? `From ${fromLabel}${feeSuffix}` : `Bill payment${feeSuffix}`,
         isCredit: false,
       }
     }
@@ -139,8 +147,13 @@ export interface TransactionHistoryPanelProps {
 }
 
 /**
- * Filterable, cursor-paginated transaction ledger table shared by Dashboard, Activity,
- * and Account Detail views within `features/accounts/`.
+ * Filterable, cursor-paginated transaction ledger table + mobile card list shared by
+ * Dashboard, Activity, and Account Detail views within `features/accounts/`.
+ *
+ * Note: Only `TRANSFER` rows link to `/receipts/transfer/:transferId` because `transferId`
+ * aliases `ledger_transactions.transaction_id`. `PAYMENT` rows render inline invoice/fee
+ * details because `GET /api/v1/payments/:paymentId` expects `payment_holds.payment_id`
+ * which is not exposed on `TransactionHistoryItem` in the frozen v1 contract.
  */
 export function TransactionHistoryPanel({
   title,
@@ -149,6 +162,7 @@ export function TransactionHistoryPanel({
   pageSize = 20,
 }: TransactionHistoryPanelProps) {
   const [typeFilter, setTypeFilter] = useState<TypeFilterValue>('ALL')
+  const [statusFilter, setStatusFilter] = useState<StatusFilterValue>('ALL')
   const [accountFilter, setAccountFilter] = useState<string>('ALL')
   const [fromDate, setFromDate] = useState<string>('')
   const [toDate, setToDate] = useState<string>('')
@@ -156,10 +170,13 @@ export function TransactionHistoryPanel({
 
   const activeAccountId = fixedAccountId ?? (accountFilter === 'ALL' ? undefined : accountFilter)
   const activeType: TransactionType | undefined = typeFilter === 'ALL' ? undefined : typeFilter
+  const activeStatus: TransactionStatus | undefined =
+    statusFilter === 'ALL' ? undefined : statusFilter
 
   const historyQuery = useTransactionHistory({
     accountId: activeAccountId,
     transactionType: activeType,
+    status: activeStatus,
     from: toUtcStartIso(fromDate),
     to: toUtcEndIso(toDate),
     cursor,
@@ -170,6 +187,7 @@ export function TransactionHistoryPanel({
 
   const handleResetFilters = () => {
     setTypeFilter('ALL')
+    setStatusFilter('ALL')
     setAccountFilter('ALL')
     setFromDate('')
     setToDate('')
@@ -199,6 +217,22 @@ export function TransactionHistoryPanel({
             options={TYPE_FILTER_OPTIONS}
           />
 
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as StatusFilterValue)
+              setCursor(undefined)
+            }}
+            className="h-9 rounded-md border border-input-border bg-surface-card pr-8 pl-3 font-label text-label-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+          >
+            <option value="ALL">All statuses</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="PENDING_SETTLEMENT">Pending Settlement</option>
+            <option value="FAILED">Failed</option>
+            <option value="REVERSED">Reversed</option>
+          </select>
+
           {fixedAccountId ? null : (
             <select
               aria-label="Filter by account"
@@ -207,7 +241,7 @@ export function TransactionHistoryPanel({
                 setAccountFilter(event.target.value)
                 setCursor(undefined)
               }}
-              className="h-9 rounded-md border border-outline bg-surface-card pr-8 pl-3 font-label text-label-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+              className="h-9 rounded-md border border-input-border bg-surface-card pr-8 pl-3 font-label text-label-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
             >
               <option value="ALL">All accounts</option>
               {accounts.map((account) => (
@@ -233,7 +267,7 @@ export function TransactionHistoryPanel({
               setFromDate(event.target.value)
               setCursor(undefined)
             }}
-            className="h-9 rounded-md border border-outline bg-surface-card px-3 font-mono font-mono-tabular text-mono-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+            className="h-9 rounded-md border border-input-border bg-surface-card px-3 font-mono font-mono-tabular text-mono-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
           />
         </label>
 
@@ -247,11 +281,12 @@ export function TransactionHistoryPanel({
               setToDate(event.target.value)
               setCursor(undefined)
             }}
-            className="h-9 rounded-md border border-outline bg-surface-card px-3 font-mono font-mono-tabular text-mono-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+            className="h-9 rounded-md border border-input-border bg-surface-card px-3 font-mono font-mono-tabular text-mono-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
           />
         </label>
 
         {typeFilter !== 'ALL' ||
+        statusFilter !== 'ALL' ||
         (!fixedAccountId && accountFilter !== 'ALL') ||
         fromDate !== '' ||
         toDate !== '' ||
@@ -262,7 +297,25 @@ export function TransactionHistoryPanel({
         ) : null}
       </div>
 
-      <ProblemDetailsBanner problem={historyQuery.error ?? null} />
+      <ProblemDetailsBanner
+        problem={historyQuery.error ?? null}
+        action={
+          historyQuery.error ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={historyQuery.isFetching}
+              loadingLabel="Retrying"
+              onClick={() => {
+                void historyQuery.refetch()
+              }}
+            >
+              Retry
+            </Button>
+          ) : undefined
+        }
+      />
 
       {historyQuery.isPending ? (
         <div role="status" aria-live="polite" className="flex flex-col gap-3 py-4">
@@ -282,7 +335,74 @@ export function TransactionHistoryPanel({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          {/* Mobile Stacked Activity Cards (< md, annotations.md §2.2) */}
+          <ul className="flex flex-col divide-y divide-surface-recessed md:hidden">
+            {transactions.map((tx) => {
+              const summary = describeTransaction(tx, accountNumberById)
+              const isNonPosted = tx.status === 'FAILED' || tx.status === 'REVERSED'
+              const receiptHref =
+                tx.transactionType === 'TRANSFER'
+                  ? buildTransferReceiptPath(tx.transactionId)
+                  : null
+              const amountPrefix = isNonPosted ? '' : summary.isCredit ? '+' : '-'
+
+              return (
+                <li key={tx.transactionId} className="flex flex-col gap-2 py-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      {receiptHref ? (
+                        <Link
+                          to={receiptHref}
+                          className="w-fit rounded-sm text-body-md font-medium text-on-surface underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          {summary.title}
+                        </Link>
+                      ) : (
+                        <span className="text-body-md font-medium text-on-surface">
+                          {summary.title}
+                        </span>
+                      )}
+                      <span className="text-body-sm text-on-surface-muted">
+                        {summary.subtitle}
+                        {tx.amlFlagged ? ' · AML Flagged' : ''}
+                      </span>
+                    </div>
+                    <span
+                      className={`shrink-0 text-right text-mono-md whitespace-nowrap ${
+                        isNonPosted
+                          ? 'text-on-surface-muted line-through'
+                          : summary.isCredit
+                            ? 'text-success'
+                            : 'text-on-surface'
+                      }`}
+                    >
+                      <MoneyText amount={tx.totalAmount} prefix={amountPrefix} />
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-mono-tabular text-mono-sm text-on-surface-muted">
+                      {formatShortUtcDate(tx.createdAt)}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {renderStatusBadge(tx.status)}
+                      {tx.balanceAfter === null ? null : (
+                        <span className="text-mono-sm text-on-surface-muted">
+                          Bal <MoneyText amount={tx.balanceAfter} />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          {/* Desktop Ledger Table (>= md) */}
+          <div
+            tabIndex={0}
+            aria-label="Transaction history table"
+            className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
+          >
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-surface-recessed text-on-surface-muted">
@@ -312,12 +432,12 @@ export function TransactionHistoryPanel({
               <tbody className="divide-y divide-surface-recessed">
                 {transactions.map((tx) => {
                   const summary = describeTransaction(tx, accountNumberById)
+                  const isNonPosted = tx.status === 'FAILED' || tx.status === 'REVERSED'
                   const receiptHref =
                     tx.transactionType === 'TRANSFER'
                       ? buildTransferReceiptPath(tx.transactionId)
-                      : tx.transactionType === 'PAYMENT'
-                        ? buildPaymentReceiptPath(tx.transactionId)
-                        : null
+                      : null
+                  const amountPrefix = isNonPosted ? '' : summary.isCredit ? '+' : '-'
 
                   return (
                     <tr
@@ -350,10 +470,14 @@ export function TransactionHistoryPanel({
                       <td className="px-4 py-3.5">{renderStatusBadge(tx.status)}</td>
                       <td
                         className={`px-4 py-3.5 text-right text-mono-md whitespace-nowrap ${
-                          summary.isCredit ? 'text-success' : 'text-on-surface'
+                          isNonPosted
+                            ? 'text-on-surface-muted line-through'
+                            : summary.isCredit
+                              ? 'text-success'
+                              : 'text-on-surface'
                         }`}
                       >
-                        <MoneyText amount={tx.totalAmount} prefix={summary.isCredit ? '+' : '-'} />
+                        <MoneyText amount={tx.totalAmount} prefix={amountPrefix} />
                       </td>
                       <td className="py-3.5 pl-4 text-right text-mono-md whitespace-nowrap text-on-surface">
                         {tx.balanceAfter === null ? '—' : <MoneyText amount={tx.balanceAfter} />}

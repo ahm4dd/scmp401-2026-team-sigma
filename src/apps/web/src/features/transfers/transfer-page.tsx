@@ -18,13 +18,15 @@ import { z } from 'zod'
 
 import { ConfirmationDialog } from '@/components/confirmation-dialog.js'
 import { InsufficientFundsDialog } from '@/components/insufficient-funds-dialog.js'
+import { MoneyText } from '@/components/money-text.js'
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RollingMoney } from '@/components/rolling-money.js'
 import { StepUpMfaDialog } from '@/components/step-up-mfa-dialog.js'
 import { APP_PATHS, buildTransferReceiptPath } from '@/config/app-paths.js'
 import { useIdempotencyKey } from '@/hooks/use-idempotency-key.js'
+import { asApiProblem } from '@/lib/api-client.js'
+import { applyProblemFieldErrors } from '@/lib/apply-problem-field-errors.js'
 import {
-  absUsdAmount,
   compareUsdAmounts,
   formatUsdAmount,
   isDecimalMoneyString,
@@ -39,18 +41,39 @@ import type { CreateTransferRequest } from '@workspace/contracts/transfers'
 
 const STEP_UP_THRESHOLD = '2500.00'
 
+function normalizeDestinationValue(rawDestination: string): {
+  readonly normalized: string
+  readonly isAccountNumber: boolean
+} {
+  const trimmed = rawDestination.trim()
+  const upper = trimmed.toUpperCase()
+  const isAccountNumber = ACCOUNT_NUMBER_REGEX.test(upper)
+  return {
+    normalized: isAccountNumber ? upper : trimmed,
+    isAccountNumber,
+  }
+}
+
 function buildTransferPayload(values: TransferFormValues): CreateTransferRequest {
-  const trimmedDest = values.destination.trim()
-  const normalizedUpper = trimmedDest.toUpperCase()
-  const isAccountNumber = ACCOUNT_NUMBER_REGEX.test(normalizedUpper)
+  const { normalized, isAccountNumber } = normalizeDestinationValue(values.destination)
   const trimmedNote = values.referenceNote.trim()
 
   return {
     fromAccountId: values.fromAccountId,
-    ...(isAccountNumber ? { toAccountNumber: normalizedUpper } : { toAccountId: trimmedDest }),
+    ...(isAccountNumber ? { toAccountNumber: normalized } : { toAccountId: normalized }),
     amount: values.amount.trim(),
     ...(trimmedNote.length > 0 ? { referenceNote: trimmedNote } : {}),
   }
+}
+
+function computeTransferSignature(values: {
+  readonly fromAccountId: string
+  readonly destination: string
+  readonly amount: string
+  readonly referenceNote: string
+}): string {
+  const { normalized } = normalizeDestinationValue(values.destination)
+  return `${values.fromAccountId}|${normalized}|${values.amount.trim()}|${values.referenceNote.trim()}`
 }
 
 const transferFormSchema = z
@@ -91,7 +114,16 @@ const transferFormSchema = z
 
 type TransferFormValues = z.infer<typeof transferFormSchema>
 
+const POINTER_MAP: Readonly<Record<string, keyof TransferFormValues>> = {
+  '/fromAccountId': 'fromAccountId',
+  '/toAccountId': 'destination',
+  '/toAccountNumber': 'destination',
+  '/amount': 'amount',
+  '/referenceNote': 'referenceNote',
+}
+
 interface PendingTransferIntent {
+  readonly signature: string
   readonly payload: CreateTransferRequest
   readonly fromAccountLabel: string
   readonly destinationLabel: string
@@ -116,6 +148,8 @@ export function TransferPage() {
     register,
     control,
     setValue,
+    setError,
+    setFocus,
     handleSubmit,
     formState: { errors },
   } = useForm<TransferFormValues>({
@@ -146,8 +180,16 @@ export function TransferPage() {
     }
   }, [accounts, initialFromParam, setValue, watchedFromAccountId])
 
-  const intentSignature = `${watchedFromAccountId}|${watchedDestination.trim()}|${watchedAmount.trim()}|${watchedNote.trim()}`
+  const intentSignature = computeTransferSignature({
+    fromAccountId: watchedFromAccountId,
+    destination: watchedDestination,
+    amount: watchedAmount,
+    referenceNote: watchedNote,
+  })
   const { getOrCreateKey, resetKey } = useIdempotencyKey(intentSignature)
+
+  const activePendingIntent =
+    pendingIntent && pendingIntent.signature === intentSignature ? pendingIntent : null
 
   const selectedAccount =
     accounts.find((acc) => acc.accountId === watchedFromAccountId) ?? accounts[0]
@@ -162,16 +204,15 @@ export function TransferPage() {
   const requiresStepUp =
     hasValidPreviewAmount && compareUsdAmounts(trimmedAmount, STEP_UP_THRESHOLD) > 0
 
-  const remainingAfter = selectedAccount
-    ? subtractUsdAmounts(selectedAccount.balance, previewAmount)
-    : '0.0000'
-  const exceedsAvailable = selectedAccount
-    ? compareUsdAmounts(previewAmount, selectedAccount.availableBalance) > 0
-    : false
+  const exceedsAvailable =
+    hasValidPreviewAmount && selectedAccount
+      ? compareUsdAmounts(previewAmount, selectedAccount.availableBalance) > 0
+      : false
   const usesOverdraft =
+    hasValidPreviewAmount &&
     !exceedsAvailable &&
     selectedAccount?.accountType === 'CURRENT' &&
-    compareUsdAmounts(remainingAfter, '0.0000') < 0
+    compareUsdAmounts(subtractUsdAmounts(selectedAccount.balance, previewAmount), '0.0000') < 0
 
   const openStepUpForIntent = (intent: PendingTransferIntent) => {
     setStepUpIntent({
@@ -189,7 +230,7 @@ export function TransferPage() {
   const executeTransfer = async (intent: PendingTransferIntent, stepUpToken?: string) => {
     setApiProblem(null)
     setInsufficientFundsProblem(null)
-    const idempotencyKey = getOrCreateKey()
+    const idempotencyKey = getOrCreateKey(intent.signature)
 
     try {
       const result = await createTransferMutation.mutateAsync({
@@ -202,14 +243,10 @@ export function TransferPage() {
       setPendingIntent(null)
       resetKey()
 
-      await navigate(buildTransferReceiptPath(result.data.transferId), {
-        state: {
-          replayed: result.replayed,
-          receipt: result.data,
-        },
-      })
+      // Never pass financial receipts or balances through React Router location.state / history.state (Rule 04).
+      await navigate(buildTransferReceiptPath(result.data.transferId))
     } catch (error) {
-      const problem = error as ApiProblem
+      const problem = asApiProblem(error)
       setConfirmOpen(false)
       setStepUpIntent(null)
 
@@ -221,6 +258,7 @@ export function TransferPage() {
         setInsufficientFundsProblem(problem)
         return
       }
+      applyProblemFieldErrors(problem, setError, POINTER_MAP)
       setApiProblem(problem)
     }
   }
@@ -235,6 +273,7 @@ export function TransferPage() {
       payload.toAccountNumber ?? payload.toAccountId ?? values.destination.trim()
 
     setPendingIntent({
+      signature: computeTransferSignature(values),
       payload,
       fromAccountLabel: sourceLabel,
       destinationLabel,
@@ -243,19 +282,19 @@ export function TransferPage() {
   })
 
   const handleConfirmTransfer = () => {
-    if (!pendingIntent) {
+    if (!activePendingIntent) {
       return
     }
-    if (compareUsdAmounts(pendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0) {
+    if (compareUsdAmounts(activePendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0) {
       setConfirmOpen(false)
-      openStepUpForIntent(pendingIntent)
+      openStepUpForIntent(activePendingIntent)
       return
     }
-    void executeTransfer(pendingIntent)
+    void executeTransfer(activePendingIntent)
   }
 
   const retryConflictAction =
-    apiProblem?.errorCode === 'ERR_CONCURRENT_TX_CONFLICT' && pendingIntent ? (
+    apiProblem?.errorCode === 'ERR_CONCURRENT_TX_CONFLICT' && activePendingIntent ? (
       <Button
         type="button"
         variant="secondary"
@@ -263,10 +302,10 @@ export function TransferPage() {
         loading={createTransferMutation.isPending}
         loadingLabel="Retrying"
         onClick={() => {
-          if (compareUsdAmounts(pendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0) {
-            openStepUpForIntent(pendingIntent)
+          if (compareUsdAmounts(activePendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0) {
+            openStepUpForIntent(activePendingIntent)
           } else {
-            void executeTransfer(pendingIntent)
+            void executeTransfer(activePendingIntent)
           }
         }}
       >
@@ -302,7 +341,25 @@ export function TransferPage() {
         >
           <h1 className="font-headline text-headline-md text-on-surface">New account transfer</h1>
 
-          <ProblemDetailsBanner problem={accountsQuery.error ?? null} />
+          <ProblemDetailsBanner
+            problem={accountsQuery.error ?? null}
+            action={
+              accountsQuery.error ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={accountsQuery.isFetching}
+                  loadingLabel="Retrying"
+                  onClick={() => {
+                    void accountsQuery.refetch()
+                  }}
+                >
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          />
           <ProblemDetailsBanner
             problem={apiProblem}
             onDismiss={() => setApiProblem(null)}
@@ -340,6 +397,7 @@ export function TransferPage() {
               <Input
                 id="transfer-destination"
                 type="text"
+                autoComplete="off"
                 placeholder="SIGMA-000002 or account UUID"
                 disabled={createTransferMutation.isPending}
                 aria-invalid={Boolean(errors.destination)}
@@ -375,6 +433,7 @@ export function TransferPage() {
                   id="transfer-amount"
                   type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   placeholder="0.00"
                   disabled={createTransferMutation.isPending}
                   aria-invalid={Boolean(errors.amount)}
@@ -448,7 +507,7 @@ export function TransferPage() {
           </form>
         </SpotlightSurface>
 
-        {/* Right Live Summary Card (5 cols, Warm Oat #F2EEE8) */}
+        {/* Right Live Summary Card (5 cols, Warm Oat #F2EEE8 — server-authoritative capacity, zero projected balances) */}
         <SpotlightSurface
           as="aside"
           aria-label="Transfer summary"
@@ -456,7 +515,7 @@ export function TransferPage() {
         >
           <div className="flex items-center justify-between">
             <h2 className="font-title text-title-md text-on-surface">Transfer Summary</h2>
-            <span className="font-label text-label-sm text-on-surface-muted">Live preview</span>
+            <span className="font-label text-label-sm text-on-surface-muted">Server limits</span>
           </div>
 
           <dl className="divide-y divide-outline border-y border-outline">
@@ -464,6 +523,13 @@ export function TransferPage() {
               <dt className="text-body-sm text-on-surface-muted">From</dt>
               <dd className="font-mono font-mono-tabular text-mono-md text-on-surface">
                 {selectedAccount?.accountNumber ?? '—'}
+              </dd>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-3">
+              <dt className="text-body-sm text-on-surface-muted">Available Balance</dt>
+              <dd className="text-mono-md text-on-surface">
+                {selectedAccount ? <MoneyText amount={selectedAccount.availableBalance} /> : '—'}
               </dd>
             </div>
 
@@ -487,25 +553,23 @@ export function TransferPage() {
             </div>
 
             <div className="flex items-center justify-between gap-3 py-3">
-              <dt className="text-body-sm text-on-surface-muted">Overdraft Impact</dt>
+              <dt className="text-body-sm text-on-surface-muted">
+                {selectedAccount?.accountType === 'SAVINGS'
+                  ? 'Balance Floor Check'
+                  : 'Overdraft Check'}
+              </dt>
               <dd
                 className={`text-right text-body-sm font-medium tabular-nums ${
                   exceedsAvailable ? 'text-error' : usesOverdraft ? 'text-caution' : 'text-success'
                 }`}
               >
-                {selectedAccount === undefined ? (
-                  '—'
-                ) : exceedsAvailable ? (
-                  'Exceeds available limit'
-                ) : usesOverdraft ? (
-                  <>
-                    Uses <RollingMoney amount={absUsdAmount(remainingAfter)} /> overdraft
-                  </>
-                ) : (
-                  <>
-                    None (<RollingMoney amount={remainingAfter} /> remaining)
-                  </>
-                )}
+                {selectedAccount === undefined || !hasValidPreviewAmount
+                  ? '—'
+                  : exceedsAvailable
+                    ? 'Exceeds available limit'
+                    : usesOverdraft
+                      ? 'Uses authorized overdraft'
+                      : 'Within posted balance'}
               </dd>
             </div>
           </dl>
@@ -524,39 +588,45 @@ export function TransferPage() {
 
       {/* Confirmation Dialog */}
       <ConfirmationDialog
-        open={confirmOpen && pendingIntent !== null}
+        open={confirmOpen && activePendingIntent !== null}
         title="Review transfer details"
         description="Verify the recipient and amount before committing this double-entry transfer."
         rows={
-          pendingIntent
+          activePendingIntent
             ? [
-                { label: 'From Account', value: pendingIntent.fromAccountLabel, monospace: true },
+                {
+                  label: 'From Account',
+                  value: activePendingIntent.fromAccountLabel,
+                  monospace: true,
+                },
                 {
                   label: 'Destination',
-                  value: pendingIntent.destinationLabel,
+                  value: activePendingIntent.destinationLabel,
                   monospace: true,
                 },
                 {
                   label: 'Amount',
-                  value: `${formatUsdAmount(pendingIntent.payload.amount)} USD`,
+                  value: `${formatUsdAmount(activePendingIntent.payload.amount)} USD`,
                   monospace: true,
                   emphasize: true,
                 },
                 { label: 'Fee', value: '$0.00', monospace: true },
                 {
                   label: 'Reference Note',
-                  value: pendingIntent.payload.referenceNote ?? '—',
+                  value: activePendingIntent.payload.referenceNote ?? '—',
                 },
               ]
             : []
         }
         notice={
-          pendingIntent && compareUsdAmounts(pendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0
+          activePendingIntent &&
+          compareUsdAmounts(activePendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0
             ? 'Transfers above $2,500.00 require 6-digit TOTP step-up verification in the next step.'
             : undefined
         }
         confirmLabel={
-          pendingIntent && compareUsdAmounts(pendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0
+          activePendingIntent &&
+          compareUsdAmounts(activePendingIntent.payload.amount, STEP_UP_THRESHOLD) > 0
             ? 'Continue to Step-Up MFA'
             : 'Confirm & Send'
         }
@@ -572,18 +642,23 @@ export function TransferPage() {
         intent={stepUpIntent}
         onClose={() => setStepUpIntent(null)}
         onVerified={(proof) => {
-          if (pendingIntent) {
-            void executeTransfer(pendingIntent, proof.stepUpToken)
+          if (activePendingIntent) {
+            void executeTransfer(activePendingIntent, proof.stepUpToken)
           }
         }}
       />
 
-      {/* Insufficient Funds Dialog */}
+      {/* Insufficient Funds Dialog (restores focus to amount input on close, T8) */}
       <InsufficientFundsDialog
         open={insufficientFundsProblem !== null}
         problem={insufficientFundsProblem}
         actionLabel="Edit Transfer Amount"
-        onClose={() => setInsufficientFundsProblem(null)}
+        onClose={() => {
+          setInsufficientFundsProblem(null)
+          window.requestAnimationFrame(() => {
+            setFocus('amount')
+          })
+        }}
       />
     </div>
   )

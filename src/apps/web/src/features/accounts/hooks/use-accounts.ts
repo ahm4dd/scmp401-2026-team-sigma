@@ -18,10 +18,12 @@ export type TransactionHistoryResponse = components['schemas']['TransactionHisto
 export type DepositResponse = components['schemas']['DepositResponse']
 export type WithdrawalResponse = components['schemas']['WithdrawalResponse']
 export type TransactionType = components['schemas']['TransactionType']
+export type TransactionStatus = components['schemas']['TransactionStatus']
 
 export interface TransactionHistoryFilters {
   readonly accountId?: string
   readonly transactionType?: TransactionType
+  readonly status?: TransactionStatus
   readonly from?: string
   readonly to?: string
   readonly cursor?: string
@@ -89,6 +91,7 @@ export function useTransactionHistory(filters: TransactionHistoryFilters = {}) {
   const normalizedFilters: Record<string, string | number | undefined> = {
     accountId: filters.accountId,
     transactionType: filters.transactionType,
+    status: filters.status,
     from: filters.from,
     to: filters.to,
     cursor: filters.cursor,
@@ -103,6 +106,7 @@ export function useTransactionHistory(filters: TransactionHistoryFilters = {}) {
           query: {
             ...(filters.accountId ? { accountId: filters.accountId } : {}),
             ...(filters.transactionType ? { transactionType: filters.transactionType } : {}),
+            ...(filters.status ? { status: filters.status } : {}),
             ...(filters.from ? { from: filters.from } : {}),
             ...(filters.to ? { to: filters.to } : {}),
             ...(filters.cursor ? { cursor: filters.cursor } : {}),

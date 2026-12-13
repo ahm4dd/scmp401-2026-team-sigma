@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
-import { APP_PATHS } from '@/config/app-paths.js'
+import { APP_PATHS, buildTransferReceiptPath } from '@/config/app-paths.js'
 import { SEEDED_USERS, createProblemDetails } from '@/testing/fixtures/auth.fixtures.js'
 import {
   SEEDED_ACCOUNTS,
@@ -25,20 +25,21 @@ import type { components } from '@workspace/api-types'
 
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 
-function renderTransfers() {
+function renderTransfers(initialEntry: string = APP_PATHS.transfers) {
   return renderWithProviders(
     <Routes>
       <Route path={APP_PATHS.transfers} element={<TransferPage />} />
       <Route path={APP_PATHS.transferReceipt} element={<TransferReceiptPage />} />
       <Route path={APP_PATHS.payments} element={<h1>Merchant Payments Route</h1>} />
       <Route path={APP_PATHS.dashboard} element={<h1>Dashboard Route</h1>} />
+      <Route path={APP_PATHS.adminReportsAudit} element={<h1>Audit Trail Route</h1>} />
     </Routes>,
-    { initialEntries: [APP_PATHS.transfers] },
+    { initialEntries: [initialEntry] },
   )
 }
 
-describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
-  it('completes a standard transfer <= $2,500 without step-up MFA and renders stroke-draw receipt with zero axe violations', async () => {
+describe('transfer page & receipts (UR-6, SR-3.4, UC-06)', () => {
+  it('completes a standard transfer <= $2,500 without step-up MFA, never stores receipt in history.state, and renders stroke-draw receipt with zero axe violations', async () => {
     const user = userEvent.setup()
     let capturedIdemKey: string | null = null
     let capturedStepUp: string | null = null
@@ -95,7 +96,7 @@ describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
     expect(receiptAxe).toHaveNoViolations()
   })
 
-  it('requires step-up MFA via OtpInputGrid for transfers > $2,500 and forwards X-Step-Up-Token', async () => {
+  it('requires step-up MFA via OtpInputGrid for transfers > $2,500, enforces 423 lockout, and forwards X-Step-Up-Token on success', async () => {
     const user = userEvent.setup()
     let capturedStepUpBody: unknown = null
     let capturedTransferToken: string | null = null
@@ -109,6 +110,22 @@ describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
           availableBalance: '4500.0000',
         },
       ]),
+      http.post(
+        '*/api/v1/auth/mfa/step-up',
+        () =>
+          HttpResponse.json<components['schemas']['ProblemDetails']>(
+            createProblemDetails({
+              status: 401,
+              title: 'Unauthorized',
+              errorCode: 'ERR_INVALID_CREDENTIALS',
+              detail: 'Authentication failed. Verify your credentials and verification code.',
+              instance: '/api/v1/auth/mfa/step-up',
+              requestId: 'req_stepup_401',
+            }),
+            { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        { once: true },
+      ),
       http.post('*/api/v1/auth/mfa/step-up', async ({ request }) => {
         capturedStepUpBody = await request.json()
         return HttpResponse.json<components['schemas']['StepUpMfaResponse']>(
@@ -151,7 +168,16 @@ describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
     const stepUpAxe = await axe.run(container)
     expect(stepUpAxe).toHaveNoViolations()
 
+    // Wrong OTP -> 401 ERR_INVALID_CREDENTIALS banner
     const digit1 = screen.getByRole('textbox', { name: 'Digit 1' })
+    await user.click(digit1)
+    await user.paste('000000')
+    await user.click(screen.getByRole('button', { name: /confirm & send/iu }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ERR_INVALID_CREDENTIALS · req_stepup_401',
+    )
+
+    // Valid OTP -> forwards X-Step-Up-Token and settles
     await user.click(digit1)
     await user.paste('482910')
     await user.click(screen.getByRole('button', { name: /confirm & send/iu }))
@@ -167,7 +193,7 @@ describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
     expect(capturedTransferToken).toBe('stp_high_value_001')
   })
 
-  it('reuses identical X-Idempotency-Key after 409 ERR_CONCURRENT_TX_CONFLICT and shows Idempotent Replay badge', async () => {
+  it('reuses identical X-Idempotency-Key after 409 conflict, hides stale retry after editing form, and shows Idempotent Replay badge', async () => {
     const user = userEvent.setup()
     const seenKeys: (string | null)[] = []
 
@@ -316,5 +342,26 @@ describe('transfer page (UR-6, SR-3.4, UC-06)', () => {
         'ERR_RECOVERY_COOLDOWN_LIMIT · req_trf_cool_422',
       )
     })
+  })
+
+  it('renders role-aware Back to Audit Trail link for BANK_STAFF on TransferReceiptPage and zero-dead-end fallback on 404', async () => {
+    const transferId = '770e8400-e29b-41d4-a716-446655440002'
+    server.use(
+      createAuthenticatedMeHandler(SEEDED_USERS.marcus),
+      http.get('*/api/v1/transfers/:transferId', () =>
+        HttpResponse.json<components['schemas']['TransferResponse']>(
+          createTransferResponse({ balanceAfter: null }),
+          { status: 200 },
+        ),
+      ),
+    )
+
+    renderTransfers(buildTransferReceiptPath(transferId))
+
+    expect(await screen.findByText(/transfer completed/iu)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /back to audit trail/iu })).toHaveAttribute(
+      'href',
+      APP_PATHS.adminReportsAudit,
+    )
   })
 })

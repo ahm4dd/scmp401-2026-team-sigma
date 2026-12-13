@@ -6,6 +6,7 @@ import { apiClient, readCsrfToken, toApiProblem } from '@/lib/api-client.js'
 import { clearMfaChallenge } from '@/lib/mfa-challenge-store.js'
 import { queryKeys } from '@/lib/query-keys.js'
 import { ROLES } from '@/lib/rbac.js'
+import { clearReplayedReceipts } from '@/lib/receipt-replay-store.js'
 
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { Role } from '@/lib/rbac.js'
@@ -65,6 +66,7 @@ export function useLogout() {
     },
     onSuccess: async () => {
       clearMfaChallenge()
+      clearReplayedReceipts()
       queryClient.clear()
       queryClient.setQueryData(queryKeys.auth.me(), null)
       await navigate(APP_PATHS.login, { replace: true })

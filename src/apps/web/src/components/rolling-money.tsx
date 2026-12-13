@@ -73,7 +73,7 @@ export function RollingMoney({ amount, prefix = '', suffix = '', className }: Ro
               className="relative inline-flex h-[1.15em] w-[1ch] justify-center overflow-hidden leading-[1.15em] align-baseline"
             >
               <span
-                key={`${char}-${rollState.revision}`}
+                key={char}
                 className={cn('inline-flex items-center justify-center', animationClass)}
               >
                 {char}

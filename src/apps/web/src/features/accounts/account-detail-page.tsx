@@ -1,4 +1,4 @@
-import { ArrowBackIcon, SpotlightSurface } from '@workspace/ui'
+import { ArrowBackIcon, Button, SpotlightSurface } from '@workspace/ui'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
@@ -38,7 +38,33 @@ export function AccountDetailPage() {
 
       {detailQuery.error ? (
         <div className="col-span-12">
-          <ProblemDetailsBanner problem={detailQuery.error} />
+          <ProblemDetailsBanner
+            problem={detailQuery.error}
+            action={
+              <div className="flex flex-wrap items-center gap-2.5">
+                {detailQuery.error.status !== 403 && detailQuery.error.status !== 404 ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={detailQuery.isFetching}
+                    loadingLabel="Retrying"
+                    onClick={() => {
+                      void detailQuery.refetch()
+                    }}
+                  >
+                    Retry
+                  </Button>
+                ) : null}
+                <Link
+                  to={detailQuery.error.status === 403 ? APP_PATHS.dashboard : APP_PATHS.accounts}
+                  className="inline-flex h-9 items-center rounded-md border border-outline bg-surface-card px-3 font-label text-label-sm text-on-surface transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  {detailQuery.error.status === 403 ? 'Back to Dashboard' : 'Back to Accounts'}
+                </Link>
+              </div>
+            }
+          />
         </div>
       ) : null}
 
@@ -98,9 +124,9 @@ export function AccountDetailPage() {
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className="text-body-sm text-on-surface-muted">Interest Rate (APY)</dt>
+                <dt className="text-body-sm text-on-surface-muted">Nominal Annual Rate</dt>
                 <dd className="text-right font-mono font-mono-tabular text-mono-md text-on-surface">
-                  {formatInterestRatePercent(account.interestRate)}
+                  {formatInterestRatePercent(account.interestRate)} (credited monthly)
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-2.5">

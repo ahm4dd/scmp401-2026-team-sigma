@@ -1,8 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangleIcon,
+  AnimatedCollapse,
   Badge,
   Button,
   ClockIcon,
   CloseIcon,
+  DialogBackdrop,
+  DialogPopup,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
   FileTextIcon,
   HistoryIcon,
   HomeIcon,
@@ -24,7 +32,11 @@ import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RoleGate } from '@/components/role-gate.js'
 import { APP_PATHS } from '@/config/app-paths.js'
 import { useCurrentUser, useLogout } from '@/hooks/use-auth-session.js'
+import { isUnauthorizedProblem } from '@/lib/api-client.js'
+import { clearMfaChallenge } from '@/lib/mfa-challenge-store.js'
+import { queryKeys } from '@/lib/query-keys.js'
 import { ROLES } from '@/lib/rbac.js'
+import { clearReplayedReceipts } from '@/lib/receipt-replay-store.js'
 
 import type { Role } from '@/lib/rbac.js'
 import type { IconProps } from '@workspace/ui'
@@ -55,13 +67,19 @@ const CUSTOMER_NAV_ITEMS: readonly NavItemConfig[] = [
   },
   {
     id: 'transfers',
-    label: 'Transfers & Payments',
+    label: 'Transfers',
     to: APP_PATHS.transfers,
     icon: SwapHorizIcon,
     isActive: (pathname) =>
-      pathname === APP_PATHS.transfers ||
-      pathname === APP_PATHS.payments ||
-      pathname.startsWith('/receipts/'),
+      pathname === APP_PATHS.transfers || pathname.startsWith('/receipts/transfer/'),
+  },
+  {
+    id: 'payments',
+    label: 'Payments',
+    to: APP_PATHS.payments,
+    icon: FileTextIcon,
+    isActive: (pathname) =>
+      pathname === APP_PATHS.payments || pathname.startsWith('/receipts/payment/'),
   },
   {
     id: 'activity',
@@ -92,7 +110,8 @@ const OPERATIONS_NAV_ITEMS: readonly NavItemConfig[] = [
     label: 'Audit Trail',
     to: APP_PATHS.adminReportsAudit,
     icon: HistoryIcon,
-    isActive: (pathname) => pathname === APP_PATHS.adminReportsAudit,
+    isActive: (pathname) =>
+      pathname === APP_PATHS.adminReportsAudit || pathname.startsWith('/receipts/'),
   },
   {
     id: 'governance',
@@ -114,7 +133,7 @@ function resolveHeaderTitle(pathname: string): string {
     return 'Account Details'
   }
   if (pathname === APP_PATHS.transfers) {
-    return 'Transfers & Payments'
+    return 'Account Transfers'
   }
   if (pathname === APP_PATHS.payments) {
     return 'Merchant Payments'
@@ -140,15 +159,30 @@ function resolveHeaderTitle(pathname: string): string {
   return 'Team SIGMA Banking'
 }
 
+const MAX_IDLE_MINUTES = 15
+
 function computeIdleMinutes(expiresAtIso: string | undefined, nowMs: number): number {
   if (!expiresAtIso) {
-    return 15
+    return MAX_IDLE_MINUTES
   }
   const expiresMs = Date.parse(expiresAtIso)
   if (Number.isNaN(expiresMs)) {
-    return 15
+    return MAX_IDLE_MINUTES
   }
-  return Math.max(0, Math.ceil((expiresMs - nowMs) / 60_000))
+  return Math.min(MAX_IDLE_MINUTES, Math.max(0, Math.ceil((expiresMs - nowMs) / 60_000)))
+}
+
+function formatUtcDateTime(isoString: string): string {
+  const parsed = new Date(isoString)
+  if (Number.isNaN(parsed.getTime())) {
+    return isoString
+  }
+  const year = parsed.getUTCFullYear()
+  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(parsed.getUTCDate()).padStart(2, '0')
+  const hours = String(parsed.getUTCHours()).padStart(2, '0')
+  const minutes = String(parsed.getUTCMinutes()).padStart(2, '0')
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`
 }
 
 function formatRolePill(role: Role, kycVerified: boolean): string {
@@ -272,10 +306,14 @@ export interface AppShellProps {
 
 /**
  * RBAC-aware production application shell porting `CustomerShell` and `OpsShell`.
- * Preserves the 232px serene left sidebar, gliding active nav pill, sticky blur-fade topbar,
- * live server-derived idle timeout pill, and slide-in mobile drawer with ZERO role switchers.
+ * - 232px serene left sidebar (`hidden lg:flex`, `no-print`) with gliding active nav pill
+ * - `@base-ui/react` `Dialog` mobile navigation drawer (focus trap, Escape, focus restore)
+ * - Global Customer 24h MFA Recovery Cooldown banner (`$200.00/day` cap, SR-1.4, IA §5.2)
+ * - Global `401 ERR_UNAUTHORIZED_ACCESS` session-expiry redirect to `/session-expired` (IA §4, ADR 0015)
+ * - ZERO role switchers
  */
 export function AppShell({ children }: AppShellProps) {
+  const queryClient = useQueryClient()
   const { data: session } = useCurrentUser()
   const logoutMutation = useLogout()
   const location = useLocation()
@@ -283,38 +321,66 @@ export function AppShell({ children }: AppShellProps) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const redirectingExpiryRef = useRef(false)
 
   const headerTitle = resolveHeaderTitle(location.pathname)
   const user = session?.user
   const role = user?.role
   const idleMinutes = computeIdleMinutes(session?.sessionIdleExpiresAt, nowMs)
 
+  const recoveryCooldownUntil = user?.recoveryCooldownUntil ?? null
+  const isCooldownActive =
+    role === ROLES.CUSTOMER &&
+    recoveryCooldownUntil !== null &&
+    !Number.isNaN(Date.parse(recoveryCooldownUntil)) &&
+    Date.parse(recoveryCooldownUntil) > nowMs
+
   useEffect(() => {
-    if (!session?.sessionIdleExpiresAt) {
-      return
+    const handleUnauthorized = () => {
+      if (redirectingExpiryRef.current) {
+        return
+      }
+      redirectingExpiryRef.current = true
+      clearMfaChallenge()
+      clearReplayedReceipts()
+      queryClient.clear()
+      queryClient.setQueryData(queryKeys.auth.me(), null)
+      void navigate(APP_PATHS.sessionExpired, { replace: true })
     }
+
+    const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') {
+        const keyRoot = event.query.queryKey[0]
+        if (keyRoot !== 'auth' && isUnauthorizedProblem(event.action.error)) {
+          handleUnauthorized()
+        }
+      }
+    })
+
+    const unsubscribeMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'error' &&
+        isUnauthorizedProblem(event.action.error)
+      ) {
+        handleUnauthorized()
+      }
+    })
+
+    return () => {
+      unsubscribeQueries()
+      unsubscribeMutations()
+    }
+  }, [navigate, queryClient])
+
+  useEffect(() => {
     const intervalId = window.setInterval(() => {
       setNowMs(Date.now())
     }, 30_000)
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [session?.sessionIdleExpiresAt])
-
-  useEffect(() => {
-    if (!mobileMenuOpen) {
-      return
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMobileMenuOpen(false)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [mobileMenuOpen])
+  }, [])
 
   const handleOpenAccountAction = () => {
     const targetPath =
@@ -359,7 +425,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div className="flex min-h-screen w-full bg-surface text-on-surface">
       {/* Desktop Serene 232px Left Sidebar */}
-      <aside className="sticky top-0 hidden h-screen min-h-screen w-[232px] shrink-0 flex-col justify-between border-r border-outline bg-surface p-5 md:flex">
+      <aside className="no-print sticky top-0 hidden h-screen min-h-screen w-[232px] shrink-0 flex-col justify-between border-r border-outline bg-surface p-5 lg:flex">
         <div className="flex flex-col gap-7">
           <div className="px-2 pt-1">
             <SigmaLogo />
@@ -392,84 +458,67 @@ export function AppShell({ children }: AppShellProps) {
         {renderProfileCard()}
       </aside>
 
-      {/* Slide-In Mobile Drawer */}
-      <div
-        className={cn(
-          'fixed inset-0 z-50 flex md:hidden',
-          mobileMenuOpen ? 'pointer-events-auto' : 'pointer-events-none',
-        )}
-        aria-hidden={!mobileMenuOpen}
-      >
-        <div
-          onClick={() => setMobileMenuOpen(false)}
-          className={cn(
-            'fixed inset-0 bg-[#1C1917]/26 backdrop-blur-[2px] transition-opacity duration-200 ease-tactile',
-            mobileMenuOpen ? 'opacity-100' : 'opacity-0',
-          )}
-        />
-        <aside
-          aria-label="Mobile navigation drawer"
-          className={cn(
-            'relative z-10 flex min-h-screen w-64 flex-col justify-between border-r border-outline bg-surface p-5 transition-transform duration-[280ms] ease-tactile',
-            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full',
-          )}
-        >
-          <div className="flex flex-col gap-6">
-            <div className="flex items-center justify-between">
-              <SigmaLogo />
-              <button
-                type="button"
-                tabIndex={mobileMenuOpen ? 0 : -1}
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation"
-                className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-on-surface-muted transition-colors hover:bg-surface-recessed hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <CloseIcon size={18} />
-              </button>
-            </div>
+      {/* Accessible Base UI Mobile Navigation Drawer (focus trap, Escape, focus restore) */}
+      <DialogRoot open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+        <DialogPortal>
+          <DialogBackdrop className="no-print lg:hidden" />
+          <DialogPopup
+            aria-label="Mobile navigation drawer"
+            className="no-print top-0 left-0 h-screen w-64 max-w-[260px] translate-x-0 translate-y-0 justify-between rounded-none border-y-0 border-r border-l-0 border-outline bg-surface p-5 transition-[transform,opacity] duration-[280ms] ease-tactile data-[ending-style]:-translate-x-full data-[ending-style]:scale-100 data-[ending-style]:opacity-100 data-[ending-style]:blur-none data-[starting-style]:-translate-x-full data-[starting-style]:scale-100 data-[starting-style]:opacity-100 data-[starting-style]:blur-none lg:hidden"
+          >
+            <DialogTitle className="sr-only">Navigation menu</DialogTitle>
+            <div className="flex flex-col gap-6">
+              <div className="flex items-center justify-between">
+                <SigmaLogo />
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close navigation"
+                  className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-on-surface-muted transition-colors hover:bg-surface-recessed hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <CloseIcon size={18} />
+                </button>
+              </div>
 
-            {mobileMenuOpen ? (
-              <>
-                <RoleGate allowed={[ROLES.CUSTOMER]} role={role}>
+              <RoleGate allowed={[ROLES.CUSTOMER]} role={role}>
+                <SidebarNavList
+                  items={CUSTOMER_NAV_ITEMS}
+                  ariaLabel="Mobile primary navigation"
+                  pathname={location.pathname}
+                  onNavigate={() => setMobileMenuOpen(false)}
+                />
+              </RoleGate>
+
+              <RoleGate allowed={[ROLES.BANK_STAFF, ROLES.ADMIN_AUDITOR]} role={role}>
+                <div className="flex flex-col gap-2">
+                  <span className="px-3 font-label text-label-sm text-on-surface-muted">
+                    Operations &amp; Compliance
+                  </span>
                   <SidebarNavList
-                    items={CUSTOMER_NAV_ITEMS}
-                    ariaLabel="Mobile primary navigation"
+                    items={OPERATIONS_NAV_ITEMS}
+                    ariaLabel="Mobile operations navigation"
                     pathname={location.pathname}
                     onNavigate={() => setMobileMenuOpen(false)}
                   />
-                </RoleGate>
+                </div>
+              </RoleGate>
+            </div>
 
-                <RoleGate allowed={[ROLES.BANK_STAFF, ROLES.ADMIN_AUDITOR]} role={role}>
-                  <div className="flex flex-col gap-2">
-                    <span className="px-3 font-label text-label-sm text-on-surface-muted">
-                      Operations &amp; Compliance
-                    </span>
-                    <SidebarNavList
-                      items={OPERATIONS_NAV_ITEMS}
-                      ariaLabel="Mobile operations navigation"
-                      pathname={location.pathname}
-                      onNavigate={() => setMobileMenuOpen(false)}
-                    />
-                  </div>
-                </RoleGate>
-              </>
-            ) : null}
-          </div>
-
-          {mobileMenuOpen ? renderProfileCard(() => setMobileMenuOpen(false)) : null}
-        </aside>
-      </div>
+            {renderProfileCard(() => setMobileMenuOpen(false))}
+          </DialogPopup>
+        </DialogPortal>
+      </DialogRoot>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-outline bg-surface/95 px-4 backdrop-blur-sm md:px-8">
+        <header className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-outline bg-surface/95 px-4 backdrop-blur-sm md:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation"
               aria-expanded={mobileMenuOpen}
-              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-on-surface transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:hidden"
+              className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-md text-on-surface transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
             >
               <MenuIcon size={20} />
             </button>
@@ -502,8 +551,30 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
+        {/* Global Customer 24-Hour MFA Recovery Cooldown Banner (SR-1.4, IA §5.2) */}
+        <AnimatedCollapse open={isCooldownActive} className="no-print">
+          {isCooldownActive && recoveryCooldownUntil ? (
+            <div className="mx-auto w-full max-w-screen-xl px-4 pt-4 md:px-8">
+              <div
+                role="status"
+                className="flex w-full items-center gap-2.5 rounded-full border border-caution-border bg-caution-bg px-4 py-2.5 text-caution"
+              >
+                <AlertTriangleIcon size={18} className="shrink-0" />
+                <p className="text-body-sm text-caution tabular-nums">
+                  Recovery cooldown active · Outbound transfers &amp; payments limited to{' '}
+                  <span className="font-mono font-mono-tabular font-medium">$200.00/day</span> until{' '}
+                  <span className="font-mono font-mono-tabular font-medium">
+                    {formatUtcDateTime(recoveryCooldownUntil)}
+                  </span>
+                  .
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </AnimatedCollapse>
+
         {logoutMutation.error ? (
-          <div className="mx-auto w-full max-w-screen-xl px-4 pt-4 md:px-8">
+          <div className="no-print mx-auto w-full max-w-screen-xl px-4 pt-4 md:px-8">
             <ProblemDetailsBanner
               problem={logoutMutation.error}
               onDismiss={() => logoutMutation.reset()}

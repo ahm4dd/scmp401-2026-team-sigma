@@ -1,18 +1,16 @@
 import {
   AlertTriangleIcon,
-  AnimatedCollapse,
   Badge,
   Button,
   PlusIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
 } from '@workspace/ui'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RollingMoney } from '@/components/rolling-money.js'
-import { useCurrentUser } from '@/hooks/use-auth-session.js'
 import { formatUsdAmount, sumUsdAmounts } from '@/lib/format-money.js'
 
 import { AccountCard } from './components/account-card.js'
@@ -24,39 +22,29 @@ import { useMyAccounts } from './hooks/use-accounts.js'
 
 import type { AccountResponse } from './hooks/use-accounts.js'
 
-function formatUtcDateTime(isoString: string): string {
-  const parsed = new Date(isoString)
-  if (Number.isNaN(parsed.getTime())) {
-    return isoString
-  }
-  const year = parsed.getUTCFullYear()
-  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getUTCDate()).padStart(2, '0')
-  const hours = String(parsed.getUTCHours()).padStart(2, '0')
-  const minutes = String(parsed.getUTCMinutes()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hours}:${minutes} UTC`
-}
-
 function renderTrustTierBadge(accounts: readonly AccountResponse[]) {
   const trustTier = accounts[0]?.trustTier
   if (!trustTier) {
     return null
   }
   const currentAccount = accounts.find((acc) => acc.accountType === 'CURRENT')
-  const overdraftLabel = currentAccount ? formatUsdAmount(currentAccount.overdraftLimit) : '$0.00'
 
   switch (trustTier) {
     case 'LOW': {
       return (
         <Badge variant="accent" icon={<ShieldCheckIcon size={15} />}>
-          Low Risk · {overdraftLabel} Overdraft Available
+          {currentAccount
+            ? `Low Risk · ${formatUsdAmount(currentAccount.overdraftLimit)} Overdraft Available`
+            : 'Low Risk · Current Account Eligible'}
         </Badge>
       )
     }
     case 'MEDIUM': {
       return (
         <Badge variant="accent" icon={<ShieldCheckIcon size={15} />}>
-          Medium Risk · {overdraftLabel} Overdraft Available
+          {currentAccount
+            ? `Medium Risk · ${formatUsdAmount(currentAccount.overdraftLimit)} Overdraft Available`
+            : 'Medium Risk · Current Account Eligible'}
         </Badge>
       )
     }
@@ -78,23 +66,12 @@ function renderTrustTierBadge(accounts: readonly AccountResponse[]) {
 }
 
 export function DashboardPage() {
-  const { data: session } = useCurrentUser()
   const accountsQuery = useMyAccounts()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [openAccountLocal, setOpenAccountLocal] = useState(false)
   const [depositAccount, setDepositAccount] = useState<AccountResponse | null>(null)
   const [withdrawAccount, setWithdrawAccount] = useState<AccountResponse | null>(null)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-
-  useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      setNowMs(Date.now())
-    }, 30_000)
-    return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [])
 
   const openAccountOpen = openAccountLocal || searchParams.get('openAccount') === '1'
 
@@ -110,35 +87,9 @@ export function DashboardPage() {
   const accounts = accountsQuery.data?.data ?? []
   const totalBalance = sumUsdAmounts(accounts.map((acc) => acc.balance))
 
-  const recoveryCooldownUntil = session?.user.recoveryCooldownUntil ?? null
-  const isCooldownActive =
-    recoveryCooldownUntil !== null &&
-    !Number.isNaN(Date.parse(recoveryCooldownUntil)) &&
-    Date.parse(recoveryCooldownUntil) > nowMs
-
   return (
     <div className="mx-auto grid w-full max-w-screen-xl grid-cols-12 content-start gap-gutter-lg px-4 py-7 md:px-8">
-      {/* 1. Conditional Recovery Cooldown Notice (SR-1.4) */}
-      <AnimatedCollapse open={isCooldownActive} className="col-span-12">
-        {isCooldownActive && recoveryCooldownUntil ? (
-          <div
-            role="status"
-            className="flex w-full items-center gap-2.5 rounded-full border border-caution-border bg-caution-bg px-4 py-2.5 text-caution"
-          >
-            <AlertTriangleIcon size={18} className="shrink-0" />
-            <p className="text-body-sm text-caution tabular-nums">
-              Recovery cooldown active · Outbound transfers &amp; payments limited to{' '}
-              <span className="font-mono font-mono-tabular font-medium">$200.00/day</span> until{' '}
-              <span className="font-mono font-mono-tabular font-medium">
-                {formatUtcDateTime(recoveryCooldownUntil)}
-              </span>
-              .
-            </p>
-          </div>
-        ) : null}
-      </AnimatedCollapse>
-
-      {/* 2. Portfolio Overview & Account Cards */}
+      {/* 1. Portfolio Overview & Account Cards */}
       <section aria-label="Portfolio overview" className="col-span-12 flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
@@ -163,7 +114,25 @@ export function DashboardPage() {
           </Button>
         </div>
 
-        <ProblemDetailsBanner problem={accountsQuery.error ?? null} />
+        <ProblemDetailsBanner
+          problem={accountsQuery.error ?? null}
+          action={
+            accountsQuery.error ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={accountsQuery.isFetching}
+                loadingLabel="Retrying"
+                onClick={() => {
+                  void accountsQuery.refetch()
+                }}
+              >
+                Retry
+              </Button>
+            ) : undefined
+          }
+        />
 
         {accountsQuery.isPending ? (
           <div role="status" aria-live="polite" className="grid grid-cols-12 gap-gutter-lg">
@@ -175,7 +144,7 @@ export function DashboardPage() {
           <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-outline bg-surface-recessed/60 p-7">
             <h2 className="font-title text-title-md text-on-surface">No accounts yet</h2>
             <p className="text-body-sm text-on-surface-muted">
-              Open a risk-evaluated Current or 2.50% APY Savings account to start banking.
+              Open a risk-evaluated Current or 2.50% annual rate Savings account to start banking.
             </p>
             <Button
               type="button"
@@ -200,7 +169,7 @@ export function DashboardPage() {
         )}
       </section>
 
-      {/* 3. Recent Transactions Feed */}
+      {/* 2. Recent Transactions Feed */}
       <TransactionHistoryPanel title="Recent Activity" accounts={accounts} pageSize={10} />
 
       {/* Modals */}

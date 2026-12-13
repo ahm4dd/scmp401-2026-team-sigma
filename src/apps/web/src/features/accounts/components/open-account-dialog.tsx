@@ -14,12 +14,17 @@ import {
 } from '@workspace/ui'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
+import { useNavigate } from 'react-router'
 import { z } from 'zod'
 
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
+import { buildAccountDetailPath } from '@/config/app-paths.js'
 import { useCreateAccountMutation } from '@/features/accounts/hooks/use-accounts.js'
+import { asApiProblem } from '@/lib/api-client.js'
+import { applyProblemFieldErrors } from '@/lib/apply-problem-field-errors.js'
 import { compareUsdAmounts, isDecimalMoneyString } from '@/lib/format-money.js'
 
+import type { AccountResponse } from '@/features/accounts/hooks/use-accounts.js'
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { CreateAccountRequest } from '@workspace/contracts/accounts'
 
@@ -63,6 +68,11 @@ const openAccountFormSchema = z
 
 type OpenAccountFormValues = z.infer<typeof openAccountFormSchema>
 
+const POINTER_MAP: Readonly<Record<string, keyof OpenAccountFormValues>> = {
+  '/accountType': 'accountType',
+  '/openingDeposit': 'openingDeposit',
+}
+
 export interface OpenAccountDialogProps {
   readonly open: boolean
   readonly onClose: () => void
@@ -71,10 +81,12 @@ export interface OpenAccountDialogProps {
 function OpenAccountFormContent({
   isPending,
   onSubmitPayload,
+  onSuccessCreated,
   onClose,
 }: {
   readonly isPending: boolean
-  readonly onSubmitPayload: (payload: CreateAccountRequest) => Promise<void>
+  readonly onSubmitPayload: (payload: CreateAccountRequest) => Promise<AccountResponse>
+  readonly onSuccessCreated: (account: AccountResponse) => void
   readonly onClose: () => void
 }) {
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
@@ -82,6 +94,7 @@ function OpenAccountFormContent({
   const {
     register,
     control,
+    setError,
     handleSubmit,
     formState: { errors },
   } = useForm<OpenAccountFormValues>({
@@ -103,10 +116,12 @@ function OpenAccountFormContent({
     }
 
     try {
-      await onSubmitPayload(payload)
-      onClose()
+      const created = await onSubmitPayload(payload)
+      onSuccessCreated(created)
     } catch (error) {
-      setApiProblem(error as ApiProblem)
+      const problem = asApiProblem(error)
+      applyProblemFieldErrors(problem, setError, POINTER_MAP)
+      setApiProblem(problem)
     }
   })
 
@@ -150,7 +165,7 @@ function OpenAccountFormContent({
               type="radio"
               value="CURRENT"
               disabled={isPending}
-              className="mt-0.5 border-outline text-primary focus:ring-primary"
+              className="mt-0.5 border-input-border text-primary focus:ring-primary"
               {...register('accountType')}
             />
             <div className="flex flex-col gap-0.5">
@@ -172,13 +187,13 @@ function OpenAccountFormContent({
               type="radio"
               value="SAVINGS"
               disabled={isPending}
-              className="mt-0.5 border-outline text-primary focus:ring-primary"
+              className="mt-0.5 border-input-border text-primary focus:ring-primary"
               {...register('accountType')}
             />
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-lg text-on-surface">Savings Account</span>
               <span className="text-body-sm text-on-surface-muted tabular-nums">
-                2.50% APY interest-bearing · $100.00 minimum opening deposit &amp; floor
+                2.50% annual rate (credited monthly) · $100.00 minimum opening deposit &amp; floor
               </span>
             </div>
           </label>
@@ -202,6 +217,7 @@ function OpenAccountFormContent({
               id="opening-deposit-input"
               type="text"
               inputMode="decimal"
+              autoComplete="off"
               placeholder={selectedType === 'SAVINGS' ? '100.00' : '0.00'}
               disabled={isPending}
               aria-invalid={Boolean(errors.openingDeposit)}
@@ -242,11 +258,11 @@ function OpenAccountFormContent({
 
 /**
  * Accessible Open Account dialog built on `@base-ui/react` `Dialog` and RHF + `createAccountRequestSchema`.
- * Enforces Savings `openingDeposit >= $100.00` (SR-2.3) using pure BigInt comparison and surfaces
- * server risk/floor/ceiling errors (`ERR_RISK_THRESHOLD_EXCEEDED`, `ERR_KYC_MANUAL_REVIEW_REQUIRED`,
- * `ERR_MIN_BALANCE_FLOOR`, `ERR_DEPOSIT_CEILING_EXCEEDED`).
+ * Enforces Savings `openingDeposit >= $100.00` (SR-2.3) using pure BigInt comparison, surfaces
+ * server risk/floor/ceiling errors, and navigates to `/accounts/:accountId` on `201 Created` (IA §6).
  */
 export function OpenAccountDialog({ open, onClose }: OpenAccountDialogProps) {
+  const navigate = useNavigate()
   const createAccountMutation = useCreateAccountMutation()
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -263,8 +279,10 @@ export function OpenAccountDialog({ open, onClose }: OpenAccountDialogProps) {
           {open ? (
             <OpenAccountFormContent
               isPending={createAccountMutation.isPending}
-              onSubmitPayload={async (payload) => {
-                await createAccountMutation.mutateAsync(payload)
+              onSubmitPayload={(payload) => createAccountMutation.mutateAsync(payload)}
+              onSuccessCreated={(created) => {
+                onClose()
+                void navigate(buildAccountDetailPath(created.accountId))
               }}
               onClose={onClose}
             />

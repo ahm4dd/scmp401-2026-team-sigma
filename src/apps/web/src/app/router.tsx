@@ -193,26 +193,26 @@ export const router = createBrowserRouter([
                 }),
               },
               {
-                path: APP_PATHS.transferReceipt,
-                lazy: async () => ({
-                  Component: (await import('@/features/transfers/transfer-receipt-page.js'))
-                    .TransferReceiptPage,
-                }),
-              },
-              {
                 path: APP_PATHS.payments,
                 lazy: async () => ({
                   Component: (await import('@/features/payments/payment-page.js')).PaymentPage,
                 }),
               },
-              {
-                path: APP_PATHS.paymentReceipt,
-                lazy: async () => ({
-                  Component: (await import('@/features/payments/payment-receipt-page.js'))
-                    .PaymentReceiptPage,
-                }),
-              },
             ],
+          },
+          {
+            path: APP_PATHS.transferReceipt,
+            lazy: async () => ({
+              Component: (await import('@/features/transfers/transfer-receipt-page.js'))
+                .TransferReceiptPage,
+            }),
+          },
+          {
+            path: APP_PATHS.paymentReceipt,
+            lazy: async () => ({
+              Component: (await import('@/features/payments/payment-receipt-page.js'))
+                .PaymentReceiptPage,
+            }),
           },
           {
             element: <RoleRoute allowed={[ROLES.BANK_STAFF, ROLES.ADMIN_AUDITOR]} />,

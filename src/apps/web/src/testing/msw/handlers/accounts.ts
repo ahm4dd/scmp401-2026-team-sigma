@@ -39,10 +39,14 @@ export function createTransactionHistoryHandler(
   return http.get('*/api/v1/transactions/history', ({ request }) => {
     const url = new URL(request.url)
     const typeFilter = url.searchParams.get('transactionType')
+    const statusFilter = url.searchParams.get('status')
     const accountIdFilter = url.searchParams.get('accountId')
 
     const filtered = items.filter((item) => {
       if (typeFilter && item.transactionType !== typeFilter) {
+        return false
+      }
+      if (statusFilter && item.status !== statusFilter) {
         return false
       }
       if (

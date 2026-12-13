@@ -75,7 +75,7 @@ export function AccountCard({
           <span className="text-body-sm text-on-surface-muted tabular-nums">
             {account.accountType === 'CURRENT'
               ? `Overdraft limit: ${formatUsdAmount(account.overdraftLimit)} · Available: ${formatUsdAmount(account.availableBalance)}`
-              : `${formatInterestRatePercent(account.interestRate)} APY · Min floor: ${formatUsdAmount(account.minBalanceFloor)} · Available: ${formatUsdAmount(account.availableBalance)}`}
+              : `${formatInterestRatePercent(account.interestRate)} annual rate · Min floor: ${formatUsdAmount(account.minBalanceFloor)} · Available: ${formatUsdAmount(account.availableBalance)}`}
           </span>
         </div>
       </div>
@@ -99,12 +99,22 @@ export function AccountCard({
           Withdraw
         </button>
 
-        <Link
-          to={`${APP_PATHS.transfers}?fromAccountId=${encodeURIComponent(account.accountId)}`}
-          className="rounded-full bg-surface-recessed px-3.5 py-1.5 font-label text-label-sm text-on-surface transition-colors duration-tactile ease-tactile hover:bg-primary-tint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          Transfer
-        </Link>
+        {isInactive ? (
+          <button
+            type="button"
+            disabled
+            className="rounded-full bg-surface-recessed px-3.5 py-1.5 font-label text-label-sm text-on-surface opacity-50"
+          >
+            Transfer
+          </button>
+        ) : (
+          <Link
+            to={`${APP_PATHS.transfers}?fromAccountId=${encodeURIComponent(account.accountId)}`}
+            className="rounded-full bg-surface-recessed px-3.5 py-1.5 font-label text-label-sm text-on-surface transition-colors duration-tactile ease-tactile hover:bg-primary-tint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Transfer
+          </Link>
+        )}
 
         {showDetailsLink ? (
           <Link

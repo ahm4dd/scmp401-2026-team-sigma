@@ -86,7 +86,25 @@ export function AccountsPage() {
           </div>
         </div>
 
-        <ProblemDetailsBanner problem={accountsQuery.error ?? null} />
+        <ProblemDetailsBanner
+          problem={accountsQuery.error ?? null}
+          action={
+            accountsQuery.error ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={accountsQuery.isFetching}
+                loadingLabel="Retrying"
+                onClick={() => {
+                  void accountsQuery.refetch()
+                }}
+              >
+                Retry
+              </Button>
+            ) : undefined
+          }
+        />
 
         {accountsQuery.isPending ? (
           <div role="status" aria-live="polite" className="grid grid-cols-12 gap-gutter-lg">
@@ -114,8 +132,8 @@ export function AccountsPage() {
                   Open another SIGMA account
                 </h2>
                 <p className="text-body-sm text-on-surface-muted">
-                  Add a risk-tiered Current account or a 2.50% APY Savings account ($100.00 minimum
-                  opening deposit, $50,000.00 ceiling).
+                  Add a risk-tiered Current account or a 2.50% annual rate Savings account ($100.00
+                  minimum opening deposit, $50,000.00 ceiling).
                 </p>
               </div>
               <Button

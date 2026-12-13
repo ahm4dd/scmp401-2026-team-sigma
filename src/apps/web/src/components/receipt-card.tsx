@@ -1,10 +1,12 @@
 import {
   AlertCircleIcon,
+  AlertTriangleIcon,
   ArrowBackIcon,
   Badge,
   Button,
   CheckCircleIcon,
   ClockIcon,
+  HistoryIcon,
   PrinterIcon,
   SpotlightSurface,
 } from '@workspace/ui'
@@ -13,6 +15,8 @@ import { Link } from 'react-router'
 import { MoneyText } from '@/components/money-text.js'
 import { RollingMoney } from '@/components/rolling-money.js'
 import { APP_PATHS } from '@/config/app-paths.js'
+import { useCurrentUser } from '@/hooks/use-auth-session.js'
+import { ROLES } from '@/lib/rbac.js'
 
 import type { components } from '@workspace/api-types'
 
@@ -73,10 +77,24 @@ function renderStatusBadge(status: TransactionStatus) {
   )
 }
 
+function resolveActionHeading(kind: 'TRANSFER' | 'PAYMENT', status: TransactionStatus): string {
+  if (status === 'PENDING_SETTLEMENT') {
+    return kind === 'PAYMENT' ? 'Payment pending settlement' : 'Transfer pending settlement'
+  }
+  if (status === 'FAILED' || status === 'REVERSED') {
+    if (kind === 'PAYMENT') {
+      return status === 'REVERSED' ? 'Payment reversed' : 'Payment failed — hold released'
+    }
+    return status === 'REVERSED' ? 'Transfer reversed' : 'Transfer failed'
+  }
+  return kind === 'PAYMENT' ? 'Payment completed' : 'Transfer completed'
+}
+
 /**
  * Centered 560px SpotlightSurface transaction receipt card porting `TransactionReceiptScreen`.
  * Features a 3px Deep Pine accent bar, Apple Pay-inspired SVG stroke-drawing confirmation icon
- * (`.animate-receipt-stroke-draw`), `RollingMoney` hero amount, and print-friendly layout.
+ * (`.animate-receipt-stroke-draw`), distinct `PENDING_SETTLEMENT` / `FAILED` visual states,
+ * `RollingMoney` hero amount, role-aware Back CTA, and print-friendly layout.
  */
 export function ReceiptCard({
   kind,
@@ -96,16 +114,22 @@ export function ReceiptCard({
   amlFlagged,
   idempotentReplayed = false,
 }: ReceiptCardProps) {
+  const { data: session } = useCurrentUser()
+  const isStaffOrAuditor =
+    session?.user.role === ROLES.BANK_STAFF || session?.user.role === ROLES.ADMIN_AUDITOR
+  const backHref = isStaffOrAuditor ? APP_PATHS.adminReportsAudit : APP_PATHS.dashboard
+  const backLabel = isStaffOrAuditor ? 'Back to Audit Trail' : 'Back to Overview'
+
   const isFailed = status === 'FAILED' || status === 'REVERSED'
+  const isPendingSettlement = status === 'PENDING_SETTLEMENT'
   const heroAmount = totalAmount ?? amount
-  const actionHeading =
-    kind === 'PAYMENT'
-      ? isFailed
-        ? 'Payment failed — hold released'
-        : 'Payment completed'
-      : isFailed
-        ? 'Transfer failed'
-        : 'Transfer completed'
+  const actionHeading = resolveActionHeading(kind, status)
+
+  const iconContainerClass = isFailed
+    ? 'flex h-12 w-12 items-center justify-center rounded-full border border-error-border bg-error-bg text-error'
+    : isPendingSettlement
+      ? 'flex h-12 w-12 items-center justify-center rounded-full border border-caution-border bg-caution-bg text-caution'
+      : 'flex h-12 w-12 items-center justify-center rounded-full border border-success-border bg-success-bg text-success'
 
   return (
     <div className="flex flex-1 items-start justify-center px-4 py-10 md:px-8">
@@ -118,43 +142,40 @@ export function ReceiptCard({
 
         <div className="flex flex-col gap-6 p-gutter-xl">
           <header className="flex flex-col items-center gap-2.5 pt-2 text-center">
-            <div
-              className={
-                isFailed
-                  ? 'flex h-12 w-12 items-center justify-center rounded-full border border-error-border bg-error-bg text-error'
-                  : 'flex h-12 w-12 items-center justify-center rounded-full border border-success-border bg-success-bg text-success'
-              }
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none">
-                {isFailed ? (
-                  <>
+            <div className={iconContainerClass} aria-hidden="true">
+              {isPendingSettlement ? (
+                <ClockIcon size={24} />
+              ) : (
+                <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none">
+                  {isFailed ? (
+                    <>
+                      <path
+                        d="M7 7L17 17"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        className="animate-receipt-stroke-draw"
+                      />
+                      <path
+                        d="M17 7L7 17"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        className="animate-receipt-stroke-draw"
+                      />
+                    </>
+                  ) : (
                     <path
-                      d="M7 7L17 17"
+                      d="M5.5 12.5L10 17L18.5 7.5"
                       stroke="currentColor"
                       strokeWidth="2.2"
                       strokeLinecap="round"
+                      strokeLinejoin="round"
                       className="animate-receipt-stroke-draw"
                     />
-                    <path
-                      d="M17 7L7 17"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      className="animate-receipt-stroke-draw"
-                    />
-                  </>
-                ) : (
-                  <path
-                    d="M5.5 12.5L10 17L18.5 7.5"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="animate-receipt-stroke-draw"
-                  />
-                )}
-              </svg>
+                  )}
+                </svg>
+              )}
             </div>
 
             <span className="font-label text-label-lg text-on-surface-muted">{actionHeading}</span>
@@ -164,9 +185,15 @@ export function ReceiptCard({
 
             {idempotentReplayed || amlFlagged ? (
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {idempotentReplayed ? <Badge variant="neutral">Idempotent Replay</Badge> : null}
+                {idempotentReplayed ? (
+                  <Badge variant="neutral" icon={<HistoryIcon size={14} />}>
+                    Idempotent Replay
+                  </Badge>
+                ) : null}
                 {amlFlagged ? (
-                  <Badge variant="caution">AML Review Flagged (≥ $10,000)</Badge>
+                  <Badge variant="caution" icon={<AlertTriangleIcon size={14} />}>
+                    AML Review Flagged (≥ $10,000)
+                  </Badge>
                 ) : null}
               </div>
             ) : null}
@@ -276,11 +303,11 @@ export function ReceiptCard({
 
           <footer className="no-print flex items-center justify-between gap-3 pt-1">
             <Link
-              to={APP_PATHS.dashboard}
+              to={backHref}
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-md border border-outline bg-surface-card px-4 font-label text-label-lg text-on-surface transition-colors duration-tactile ease-tactile hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <ArrowBackIcon size={18} />
-              <span>Back to Overview</span>
+              <span>{backLabel}</span>
             </Link>
 
             <Button

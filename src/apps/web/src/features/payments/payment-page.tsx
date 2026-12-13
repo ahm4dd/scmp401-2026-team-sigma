@@ -3,7 +3,7 @@ import { createPaymentRequestSchema } from '@workspace/contracts/payments'
 import { Button, Input, Label, LockIcon, SlidingTabs, SpotlightSurface } from '@workspace/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { ConfirmationDialog } from '@/components/confirmation-dialog.js'
 import { InsufficientFundsDialog } from '@/components/insufficient-funds-dialog.js'
@@ -12,8 +12,9 @@ import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { RollingMoney } from '@/components/rolling-money.js'
 import { APP_PATHS, buildPaymentReceiptPath } from '@/config/app-paths.js'
 import { useIdempotencyKey } from '@/hooks/use-idempotency-key.js'
+import { asApiProblem } from '@/lib/api-client.js'
+import { applyProblemFieldErrors } from '@/lib/apply-problem-field-errors.js'
 import {
-  absUsdAmount,
   compareUsdAmounts,
   formatUsdAmount,
   isDecimalMoneyString,
@@ -30,7 +31,24 @@ import {
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { CreatePaymentRequest } from '@workspace/contracts/payments'
 
+const POINTER_MAP: Readonly<Record<string, keyof CreatePaymentRequest>> = {
+  '/fromAccountId': 'fromAccountId',
+  '/merchantId': 'merchantId',
+  '/invoiceReference': 'invoiceReference',
+  '/amount': 'amount',
+}
+
+function computePaymentSignature(values: {
+  readonly fromAccountId: string
+  readonly merchantId: string
+  readonly invoiceReference: string
+  readonly amount: string
+}): string {
+  return `${values.fromAccountId}|${values.merchantId}|${values.invoiceReference.trim()}|${values.amount.trim()}`
+}
+
 interface PendingPaymentIntent {
+  readonly signature: string
   readonly payload: CreatePaymentRequest
   readonly fromAccountLabel: string
   readonly merchantName: string
@@ -56,6 +74,8 @@ export function PaymentPage() {
     register,
     control,
     setValue,
+    setError,
+    setFocus,
     handleSubmit,
     formState: { errors },
   } = useForm<CreatePaymentRequest>({
@@ -91,8 +111,16 @@ export function PaymentPage() {
     }
   }, [merchants, setValue, watchedMerchantId])
 
-  const intentSignature = `${watchedFromAccountId}|${watchedMerchantId}|${watchedInvoiceReference.trim()}|${watchedAmount.trim()}`
+  const intentSignature = computePaymentSignature({
+    fromAccountId: watchedFromAccountId,
+    merchantId: watchedMerchantId,
+    invoiceReference: watchedInvoiceReference,
+    amount: watchedAmount,
+  })
   const { getOrCreateKey, resetKey } = useIdempotencyKey(intentSignature)
+
+  const activePendingIntent =
+    pendingIntent && pendingIntent.signature === intentSignature ? pendingIntent : null
 
   const selectedAccount =
     accounts.find((acc) => acc.accountId === watchedFromAccountId) ?? accounts[0]
@@ -107,23 +135,22 @@ export function PaymentPage() {
   const merchantFee = selectedMerchant?.feeAmount ?? '0.0000'
   const previewTotalDebit = hasValidAmount
     ? sumUsdAmounts([previewPrincipal, merchantFee])
-    : merchantFee
-
-  const remainingAfter = selectedAccount
-    ? subtractUsdAmounts(selectedAccount.balance, previewTotalDebit)
     : '0.0000'
-  const exceedsAvailable = selectedAccount
-    ? compareUsdAmounts(previewTotalDebit, selectedAccount.availableBalance) > 0
-    : false
+
+  const exceedsAvailable =
+    hasValidAmount && selectedAccount
+      ? compareUsdAmounts(previewTotalDebit, selectedAccount.availableBalance) > 0
+      : false
   const usesOverdraft =
+    hasValidAmount &&
     !exceedsAvailable &&
     selectedAccount?.accountType === 'CURRENT' &&
-    compareUsdAmounts(remainingAfter, '0.0000') < 0
+    compareUsdAmounts(subtractUsdAmounts(selectedAccount.balance, previewTotalDebit), '0.0000') < 0
 
   const executePayment = async (intent: PendingPaymentIntent) => {
     setApiProblem(null)
     setInsufficientFundsProblem(null)
-    const idempotencyKey = getOrCreateKey()
+    const idempotencyKey = getOrCreateKey(intent.signature)
 
     try {
       const result = await createPaymentMutation.mutateAsync({
@@ -134,20 +161,17 @@ export function PaymentPage() {
       setPendingIntent(null)
       resetKey()
 
-      await navigate(buildPaymentReceiptPath(result.data.paymentId), {
-        state: {
-          replayed: result.replayed,
-          receipt: result.data,
-        },
-      })
+      // Never pass financial receipts or balances through React Router location.state / history.state (Rule 04).
+      await navigate(buildPaymentReceiptPath(result.data.paymentId))
     } catch (error) {
-      const problem = error as ApiProblem
+      const problem = asApiProblem(error)
       setConfirmOpen(false)
 
       if (problem.errorCode === 'ERR_INSUFFICIENT_FUNDS') {
         setInsufficientFundsProblem(problem)
         return
       }
+      applyProblemFieldErrors(problem, setError, POINTER_MAP)
       setApiProblem(problem)
     }
   }
@@ -160,6 +184,7 @@ export function PaymentPage() {
     const total = sumUsdAmounts([values.amount.trim(), fee])
 
     setPendingIntent({
+      signature: computePaymentSignature(values),
       payload: {
         fromAccountId: values.fromAccountId,
         merchantId: values.merchantId,
@@ -176,48 +201,43 @@ export function PaymentPage() {
     setConfirmOpen(true)
   })
 
-  const recoveryAction =
-    apiProblem?.errorCode === 'ERR_PAYMENT_GATEWAY_TIMEOUT' && pendingIntent ? (
-      <div className="flex flex-col gap-2">
-        <p className="text-body-sm text-error">
-          External gateway did not respond within the 5s timeout / circuit breaker window. Any
-          pending hold was atomically released with zero debit — safe to retry with the same
-          idempotency key.
-        </p>
-        <div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            loading={createPaymentMutation.isPending}
-            loadingLabel="Retrying payment"
-            onClick={() => {
-              void executePayment(pendingIntent)
-            }}
-          >
-            Retry with same idempotency key
-          </Button>
-        </div>
-      </div>
-    ) : apiProblem?.errorCode === 'ERR_PAYMENT_DECLINED' ? (
-      <p className="text-body-sm text-error">
-        Any pending settlement hold was atomically released with zero balance debit. Verify your
-        invoice reference or contact the merchant before resubmitting.
+  const isTimeoutProblem = apiProblem?.errorCode === 'ERR_PAYMENT_GATEWAY_TIMEOUT'
+
+  const recoveryAction = isTimeoutProblem ? (
+    <div className="flex flex-col gap-2">
+      <p className="text-body-sm text-caution">
+        External gateway did not respond within the 5-second timeout or circuit breaker window. Any
+        pending hold was atomically released, but the gateway outcome is uncertain and may still
+        settle during bank reconciliation. Do not immediately retry the same invoice.
       </p>
-    ) : apiProblem?.errorCode === 'ERR_CONCURRENT_TX_CONFLICT' && pendingIntent ? (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        loading={createPaymentMutation.isPending}
-        loadingLabel="Retrying payment"
-        onClick={() => {
-          void executePayment(pendingIntent)
-        }}
-      >
-        Retry with same idempotency key
-      </Button>
-    ) : undefined
+      <div>
+        <Link
+          to={APP_PATHS.transactions}
+          className="inline-flex h-9 items-center rounded-md border border-caution-border bg-surface-card px-3 font-label text-label-sm text-caution transition-colors hover:bg-caution-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          Monitor Transaction Activity
+        </Link>
+      </div>
+    </div>
+  ) : apiProblem?.errorCode === 'ERR_PAYMENT_DECLINED' ? (
+    <p className="text-body-sm text-error">
+      Any pending settlement hold was atomically released with zero balance debit. Verify your
+      invoice reference or contact the merchant before resubmitting.
+    </p>
+  ) : apiProblem?.errorCode === 'ERR_CONCURRENT_TX_CONFLICT' && activePendingIntent ? (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      loading={createPaymentMutation.isPending}
+      loadingLabel="Retrying payment"
+      onClick={() => {
+        void executePayment(activePendingIntent)
+      }}
+    >
+      Retry with same idempotency key
+    </Button>
+  ) : undefined
 
   return (
     <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col gap-6 px-4 py-7 md:px-8">
@@ -247,9 +267,33 @@ export function PaymentPage() {
         >
           <h1 className="font-headline text-headline-md text-on-surface">New merchant payment</h1>
 
-          <ProblemDetailsBanner problem={accountsQuery.error ?? merchantsQuery.error ?? null} />
+          <ProblemDetailsBanner
+            problem={accountsQuery.error ?? merchantsQuery.error ?? null}
+            action={
+              accountsQuery.error || merchantsQuery.error ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={accountsQuery.isFetching || merchantsQuery.isFetching}
+                  loadingLabel="Retrying"
+                  onClick={() => {
+                    if (accountsQuery.error) {
+                      void accountsQuery.refetch()
+                    }
+                    if (merchantsQuery.error) {
+                      void merchantsQuery.refetch()
+                    }
+                  }}
+                >
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          />
           <ProblemDetailsBanner
             problem={apiProblem}
+            variant={isTimeoutProblem ? 'caution' : 'danger'}
             onDismiss={() => setApiProblem(null)}
             action={recoveryAction}
           />
@@ -308,6 +352,7 @@ export function PaymentPage() {
               <Input
                 id="payment-invoice"
                 type="text"
+                autoComplete="off"
                 placeholder="INV-2026-12-88412"
                 disabled={createPaymentMutation.isPending}
                 aria-invalid={Boolean(errors.invoiceReference)}
@@ -336,6 +381,7 @@ export function PaymentPage() {
                   id="payment-amount"
                   type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   placeholder="0.00"
                   disabled={createPaymentMutation.isPending}
                   aria-invalid={Boolean(errors.amount)}
@@ -378,7 +424,7 @@ export function PaymentPage() {
           </form>
         </SpotlightSurface>
 
-        {/* Right Live Summary Card (5 cols, Warm Oat #F2EEE8) */}
+        {/* Right Live Summary Card (5 cols, Warm Oat #F2EEE8 — server-authoritative capacity, zero projected balances) */}
         <SpotlightSurface
           as="aside"
           aria-label="Payment summary"
@@ -386,7 +432,7 @@ export function PaymentPage() {
         >
           <div className="flex items-center justify-between">
             <h2 className="font-title text-title-md text-on-surface">Payment Summary</h2>
-            <span className="font-label text-label-sm text-on-surface-muted">Live preview</span>
+            <span className="font-label text-label-sm text-on-surface-muted">Server limits</span>
           </div>
 
           <dl className="divide-y divide-outline border-y border-outline">
@@ -394,6 +440,13 @@ export function PaymentPage() {
               <dt className="text-body-sm text-on-surface-muted">From</dt>
               <dd className="font-mono font-mono-tabular text-mono-md text-on-surface">
                 {selectedAccount?.accountNumber ?? '—'}
+              </dd>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 py-3">
+              <dt className="text-body-sm text-on-surface-muted">Available Balance</dt>
+              <dd className="text-mono-md text-on-surface">
+                {selectedAccount ? <MoneyText amount={selectedAccount.availableBalance} /> : '—'}
               </dd>
             </div>
 
@@ -442,25 +495,23 @@ export function PaymentPage() {
             </div>
 
             <div className="flex items-center justify-between gap-3 py-3">
-              <dt className="text-body-sm text-on-surface-muted">Balance Impact</dt>
+              <dt className="text-body-sm text-on-surface-muted">
+                {selectedAccount?.accountType === 'SAVINGS'
+                  ? 'Balance Floor Check'
+                  : 'Capacity Check'}
+              </dt>
               <dd
                 className={`text-right text-body-sm font-medium tabular-nums ${
                   exceedsAvailable ? 'text-error' : usesOverdraft ? 'text-caution' : 'text-success'
                 }`}
               >
-                {selectedAccount === undefined ? (
-                  '—'
-                ) : exceedsAvailable ? (
-                  'Exceeds available limit'
-                ) : usesOverdraft ? (
-                  <>
-                    Uses <RollingMoney amount={absUsdAmount(remainingAfter)} /> overdraft
-                  </>
-                ) : (
-                  <>
-                    None (<RollingMoney amount={remainingAfter} /> remaining)
-                  </>
-                )}
+                {selectedAccount === undefined || !hasValidAmount
+                  ? '—'
+                  : exceedsAvailable
+                    ? 'Exceeds available limit'
+                    : usesOverdraft
+                      ? 'Uses authorized overdraft'
+                      : 'Within posted balance'}
               </dd>
             </div>
           </dl>
@@ -479,32 +530,36 @@ export function PaymentPage() {
 
       {/* Confirmation Dialog */}
       <ConfirmationDialog
-        open={confirmOpen && pendingIntent !== null}
+        open={confirmOpen && activePendingIntent !== null}
         title="Review merchant payment"
         description="Confirm principal, merchant processing fee, and total debit before settlement."
         rows={
-          pendingIntent
+          activePendingIntent
             ? [
-                { label: 'From Account', value: pendingIntent.fromAccountLabel, monospace: true },
-                { label: 'Merchant', value: pendingIntent.merchantName },
+                {
+                  label: 'From Account',
+                  value: activePendingIntent.fromAccountLabel,
+                  monospace: true,
+                },
+                { label: 'Merchant', value: activePendingIntent.merchantName },
                 {
                   label: 'Invoice Reference',
-                  value: pendingIntent.payload.invoiceReference,
+                  value: activePendingIntent.payload.invoiceReference,
                   monospace: true,
                 },
                 {
                   label: 'Principal Amount',
-                  value: `${formatUsdAmount(pendingIntent.payload.amount)} USD`,
+                  value: `${formatUsdAmount(activePendingIntent.payload.amount)} USD`,
                   monospace: true,
                 },
                 {
                   label: 'Merchant Fee',
-                  value: `${formatUsdAmount(pendingIntent.feeAmount)} USD`,
+                  value: `${formatUsdAmount(activePendingIntent.feeAmount)} USD`,
                   monospace: true,
                 },
                 {
                   label: 'Total Debit',
-                  value: `${formatUsdAmount(pendingIntent.totalAmount)} USD`,
+                  value: `${formatUsdAmount(activePendingIntent.totalAmount)} USD`,
                   monospace: true,
                   emphasize: true,
                 },
@@ -515,19 +570,24 @@ export function PaymentPage() {
         loadingLabel="Settling payment"
         isPending={createPaymentMutation.isPending}
         onConfirm={() => {
-          if (pendingIntent) {
-            void executePayment(pendingIntent)
+          if (activePendingIntent) {
+            void executePayment(activePendingIntent)
           }
         }}
         onCancel={() => setConfirmOpen(false)}
       />
 
-      {/* Insufficient Funds Dialog */}
+      {/* Insufficient Funds Dialog (restores focus to amount input on close, T8) */}
       <InsufficientFundsDialog
         open={insufficientFundsProblem !== null}
         problem={insufficientFundsProblem}
         actionLabel="Edit Payment Amount"
-        onClose={() => setInsufficientFundsProblem(null)}
+        onClose={() => {
+          setInsufficientFundsProblem(null)
+          window.requestAnimationFrame(() => {
+            setFocus('amount')
+          })
+        }}
       />
     </div>
   )

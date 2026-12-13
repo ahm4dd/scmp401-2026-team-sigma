@@ -1,7 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createDepositRequestSchema } from '@workspace/contracts/accounts'
 import {
+  AlertTriangleIcon,
+  Badge,
   Button,
+  CheckCircleIcon,
   CloseIcon,
   DialogBackdrop,
   DialogDescription,
@@ -9,6 +12,7 @@ import {
   DialogPortal,
   DialogRoot,
   DialogTitle,
+  HistoryIcon,
   Input,
   Label,
 } from '@workspace/ui'
@@ -16,12 +20,19 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 
+import { MoneyText } from '@/components/money-text.js'
 import { ProblemDetailsBanner } from '@/components/problem-details-banner.js'
 import { useDepositMutation } from '@/features/accounts/hooks/use-accounts.js'
 import { useIdempotencyKey } from '@/hooks/use-idempotency-key.js'
+import { asApiProblem } from '@/lib/api-client.js'
+import { applyProblemFieldErrors } from '@/lib/apply-problem-field-errors.js'
 import { formatUsdAmount } from '@/lib/format-money.js'
 
-import type { AccountResponse } from '@/features/accounts/hooks/use-accounts.js'
+import type {
+  AccountResponse,
+  DepositResponse,
+  IdempotentMutationResult,
+} from '@/features/accounts/hooks/use-accounts.js'
 import type { ApiProblem } from '@/lib/api-client.js'
 import type { CreateDepositRequest } from '@workspace/contracts/accounts'
 
@@ -50,6 +61,11 @@ const depositFormSchema = z
 
 type DepositFormValues = z.infer<typeof depositFormSchema>
 
+const POINTER_MAP: Readonly<Record<string, keyof DepositFormValues>> = {
+  '/amount': 'amount',
+  '/referenceNote': 'referenceNote',
+}
+
 export interface DepositDialogProps {
   readonly account: AccountResponse | null
   readonly onClose: () => void
@@ -66,14 +82,17 @@ function DepositFormContent({
   readonly onSubmitDeposit: (args: {
     readonly idempotencyKey: string
     readonly body: CreateDepositRequest
-  }) => Promise<void>
+  }) => Promise<IdempotentMutationResult<DepositResponse>>
   readonly onClose: () => void
 }) {
   const [apiProblem, setApiProblem] = useState<ApiProblem | null>(null)
+  const [settledReceipt, setSettledReceipt] =
+    useState<IdempotentMutationResult<DepositResponse> | null>(null)
 
   const {
     register,
     control,
+    setError,
     handleSubmit,
     formState: { errors },
   } = useForm<DepositFormValues>({
@@ -98,16 +117,102 @@ function DepositFormContent({
     }
 
     try {
-      await onSubmitDeposit({
-        idempotencyKey: getOrCreateKey(),
+      const result = await onSubmitDeposit({
+        idempotencyKey: getOrCreateKey(
+          `${account.accountId}|${body.amount}|${body.referenceNote ?? ''}`,
+        ),
         body,
       })
       resetKey()
-      onClose()
+      setSettledReceipt(result)
     } catch (error) {
-      setApiProblem(error as ApiProblem)
+      const problem = asApiProblem(error)
+      applyProblemFieldErrors(problem, setError, POINTER_MAP)
+      setApiProblem(problem)
     }
   })
+
+  if (settledReceipt) {
+    const receipt = settledReceipt.data
+    return (
+      <>
+        <header className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-success-border bg-success-bg text-success"
+              aria-hidden="true"
+            >
+              <CheckCircleIcon size={20} />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <DialogTitle className="font-headline text-headline-lg text-on-surface">
+                Deposit confirmed
+              </DialogTitle>
+              <DialogDescription className="font-mono font-mono-tabular text-mono-sm">
+                {account.accountNumber}
+              </DialogDescription>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close deposit receipt"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-on-surface-muted transition-colors hover:bg-surface-recessed hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </header>
+
+        {settledReceipt.replayed || receipt.amlFlagged ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {settledReceipt.replayed ? (
+              <Badge variant="neutral" icon={<HistoryIcon size={14} />}>
+                Idempotent Replay
+              </Badge>
+            ) : null}
+            {receipt.amlFlagged ? (
+              <Badge variant="caution" icon={<AlertTriangleIcon size={14} />}>
+                AML Review Flagged (≥ $10,000)
+              </Badge>
+            ) : null}
+          </div>
+        ) : null}
+
+        <dl className="divide-y divide-outline rounded-md border border-outline bg-surface-recessed px-4">
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="text-body-sm text-on-surface-muted">Transaction ID</dt>
+            <dd className="break-all text-right font-mono font-mono-tabular text-mono-sm text-on-surface">
+              {receipt.transactionId}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="text-body-sm text-on-surface-muted">Amount Credited</dt>
+            <dd className="text-right text-mono-md font-semibold text-success">
+              <MoneyText amount={receipt.amount} prefix="+" />
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <dt className="text-body-sm text-on-surface-muted">Balance After</dt>
+            <dd className="text-right text-mono-md font-semibold text-on-surface">
+              <MoneyText amount={receipt.balanceAfter} />
+            </dd>
+          </div>
+          {receipt.referenceNote ? (
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-body-sm text-on-surface-muted">Reference Note</dt>
+              <dd className="text-right text-body-sm text-on-surface">{receipt.referenceNote}</dd>
+            </div>
+          ) : null}
+        </dl>
+
+        <footer className="flex justify-end border-t border-outline pt-3">
+          <Button type="button" variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </footer>
+      </>
+    )
+  }
 
   return (
     <>
@@ -148,6 +253,7 @@ function DepositFormContent({
               id="deposit-amount-input"
               type="text"
               inputMode="decimal"
+              autoComplete="off"
               placeholder="0.00"
               disabled={isPending}
               aria-invalid={Boolean(errors.amount)}
@@ -206,9 +312,9 @@ function DepositFormContent({
 }
 
 /**
- * Atomic idempotent deposit dialog (`POST /api/v1/accounts/:accountId/deposits`, SR-3.2).
- * Uses `useIdempotencyKey` (UUID v4 reused on retry), `<input type="text" inputMode="decimal" />`,
- * disabled pending submit, and zero optimistic balance updates.
+ * Atomic idempotent deposit dialog (`POST /api/v1/accounts/:accountId/deposits`, SR-3.2, UR-4, UC-05).
+ * Uses `useIdempotencyKey` (UUID v4 reused on retry), `<input type="text" inputMode="decimal" autoComplete="off" />`,
+ * disabled pending submit, zero optimistic balance updates, and displays a digital receipt summary on `201`.
  */
 export function DepositDialog({ account, onClose }: DepositDialogProps) {
   const depositMutation = useDepositMutation()
@@ -229,13 +335,13 @@ export function DepositDialog({ account, onClose }: DepositDialogProps) {
               key={account.accountId}
               account={account}
               isPending={depositMutation.isPending}
-              onSubmitDeposit={async ({ idempotencyKey, body }) => {
-                await depositMutation.mutateAsync({
+              onSubmitDeposit={({ idempotencyKey, body }) =>
+                depositMutation.mutateAsync({
                   accountId: account.accountId,
                   idempotencyKey,
                   body,
                 })
-              }}
+              }
               onClose={onClose}
             />
           ) : null}
