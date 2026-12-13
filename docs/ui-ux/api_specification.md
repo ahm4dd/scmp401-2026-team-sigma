@@ -54,18 +54,19 @@
 
 ---
 
-## 2. Complete Endpoint Matrix (29 Routes)
+## 2. Complete Endpoint Matrix (32 Routes)
 
-### 2.1 Operational Routes (4 Routes, Outside `/api/v1`)
+### 2.1 Operational Routes (5 Routes, Outside `/api/v1`)
 
-| Method | Path            | Operation ID     | Auth      | Controls / Notes                    | Success | Trace    |
-| :----- | :-------------- | :--------------- | :-------- | :---------------------------------- | :------ | :------- |
-| `GET`  | `/health`       | `getHealth`      | `@Public` | PostgreSQL & Redis readiness probe  | `200`   | ADR 0009 |
-| `GET`  | `/docs`         | `getApiDocs`     | Dev only  | Scalar UI; 404 in production        | `200`   | ADR 0009 |
-| `GET`  | `/openapi.json` | `getOpenApiJson` | Dev only  | Raw OpenAPI 3.0.3 JSON; 404 in prod | `200`   | ADR 0009 |
-| `GET`  | `/openapi.yaml` | `getOpenApiYaml` | Dev only  | Raw OpenAPI 3.0.3 YAML; 404 in prod | `200`   | ADR 0009 |
+| Method | Path            | Operation ID     | Auth      | Controls / Notes                                                     | Success       | Trace    |
+| :----- | :-------------- | :--------------- | :-------- | :------------------------------------------------------------------- | :------------ | :------- |
+| `GET`  | `/health`       | `getHealth`      | `@Public` | Liveness check & dependency status summary                           | `200`         | ADR 0009 |
+| `GET`  | `/health/ready` | `getReadiness`   | `@Public` | Readiness probe: PostgreSQL `SELECT 1` & Redis `PING`; `503` if down | `200` / `503` | ADR 0009 |
+| `GET`  | `/docs`         | `getApiDocs`     | Dev only  | Scalar UI; 404 in production                                         | `200`         | ADR 0009 |
+| `GET`  | `/openapi.json` | `getOpenApiJson` | Dev only  | Raw OpenAPI 3.0.3 JSON; 404 in prod                                  | `200`         | ADR 0009 |
+| `GET`  | `/openapi.yaml` | `getOpenApiYaml` | Dev only  | Raw OpenAPI 3.0.3 YAML; 404 in prod                                  | `200`         | ADR 0009 |
 
-### 2.2 Auth & Credential Recovery (9 Routes)
+### 2.2 Auth & Credential Recovery (10 Routes)
 
 | Method | Path                                       | Operation ID                     | Auth / Roles                  | Controls                                                                       | Success | SRS / UC Trace                         |
 | :----- | :----------------------------------------- | :------------------------------- | :---------------------------- | :----------------------------------------------------------------------------- | :------ | :------------------------------------- |

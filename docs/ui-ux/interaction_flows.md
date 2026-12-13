@@ -20,7 +20,7 @@ This document accompanies the four swimlane user interaction flow diagrams under
 
 ## 2. Visual Notation, Swimlane Model & WCAG 2.1 AA Legend
 
-Every diagram uses identical four-swimlane architecture and Warm Quiet Luxury styling (matching [`ia_map.drawio`](./ia_map.drawio)). Each PNG is a draw.io SVG export of its committed `.drawio` source, rasterized at `1.25×` (`3350 × 2450 px`) with the Inter and JetBrains Mono fonts the UI uses. Re-export the PNG whenever the source changes ([Rule 07](../../.agents/rules/07-contracts-and-docs.md)):
+Every diagram uses identical four-swimlane architecture and Warm Quiet Luxury styling (matching [`ia_map.drawio`](./ia_map.drawio)). Each PNG is a draw.io SVG export of its committed `.drawio` source, rasterized at `1.25×` (`3350 × 2450 px`) with the Inter font. The UI itself uses Plus Jakarta Sans and JetBrains Mono (`src/packages/ui/src/styles/globals.css`). Re-export the PNG whenever the source changes ([Rule 07](../../.agents/rules/07-contracts-and-docs.md)):
 
 ### 2.1 Four Horizontal Swimlanes
 

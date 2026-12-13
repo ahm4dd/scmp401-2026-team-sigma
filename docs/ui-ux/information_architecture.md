@@ -9,7 +9,7 @@
 
 ## 1. Purpose & Downstream Consumers
 
-This specification defines the canonical Information Architecture (IA), route tree (`APP_PATHS`), route guards, global navigation shells, zero-dead-end error/recovery transitions, and 25-endpoint OpenAPI crosswalk across all **7 authentication and RBAC states**.
+This specification defines the canonical Information Architecture (IA), route tree (`APP_PATHS`), route guards, global navigation shells, zero-dead-end error/recovery transitions, and 27-endpoint OpenAPI crosswalk across all **7 authentication and RBAC states**.
 
 | Downstream Consumer         | Issue / Artifact                                                    | How This Specification Is Consumed                                                                         |
 | :-------------------------- | :------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
