@@ -661,7 +661,7 @@ describe.runIf(hasInfra)(
         })
         .expect(200)
 
-      // > 3 failed recovery attempts trigger ERR_RECOVERY_TOKEN_INVALID & escalation audit
+      // 3 failures are tolerated (401); the 4th (> 3) triggers ERR_RECOVERY_TOKEN_INVALID & escalation audit
       const limitedUser = await provisionUser({ tag: 'pwlimit' })
       await request(app.getHttpServer())
         .post('/api/v1/auth/recover/password/request')
@@ -677,11 +677,15 @@ describe.runIf(hasInfra)(
         .post('/api/v1/auth/recover/password/confirm')
         .send({ resetToken: limitedToken, newPassword: 'ValidNewPass!2026', totpCode: '000000' })
         .expect(401)
-      const thirdFail = await request(app.getHttpServer())
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/recover/password/confirm')
+        .send({ resetToken: limitedToken, newPassword: 'ValidNewPass!2026', totpCode: '000000' })
+        .expect(401)
+      const fourthFail = await request(app.getHttpServer())
         .post('/api/v1/auth/recover/password/confirm')
         .send({ resetToken: limitedToken, newPassword: 'ValidNewPass!2026', totpCode: '000000' })
         .expect(400)
-      expect(thirdFail.body.errorCode).toBe(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
+      expect(fourthFail.body.errorCode).toBe(ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
     })
 
     it('recovers MFA via BACKUP_CODE and STAFF_KYC_VERIFICATION with 24h $200/day cooldown and unlocks LOCKED accounts (SR-1.4, SR-1.5)', async () => {

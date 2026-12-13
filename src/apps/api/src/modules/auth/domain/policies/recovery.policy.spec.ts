@@ -4,6 +4,7 @@ import { MFA_RECOVERY_COOLDOWN_MS, UserAuthStatus } from '@/modules/auth/domain/
 import {
   assertRecoveryEligible,
   computeCooldownExpiry,
+  hasExceededRecoveryFailures,
   isCooldownActive,
   isRecoveryTokenUsable,
 } from '@/modules/auth/domain/policies/recovery.policy.js'
@@ -18,11 +19,17 @@ describe('auth recovery policy (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     )
   })
 
-  it('rejects users with >= 3 failed recovery attempts with ERR_RECOVERY_TOKEN_INVALID', () => {
-    expect(() => assertRecoveryEligible(UserAuthStatus.ACTIVE, 3)).toThrowError(
+  it('tolerates 3 failed recovery attempts and rejects more than 3 with ERR_RECOVERY_TOKEN_INVALID (UC-08 2a)', () => {
+    expect(() => assertRecoveryEligible(UserAuthStatus.ACTIVE, 4)).toThrowError(
       expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }),
     )
+    expect(() => assertRecoveryEligible(UserAuthStatus.ACTIVE, 3)).not.toThrow()
     expect(() => assertRecoveryEligible(UserAuthStatus.LOCKED, 2)).not.toThrow()
+  })
+
+  it('exceeds the recovery failure limit only above 3', () => {
+    expect(hasExceededRecoveryFailures(3)).toBe(false)
+    expect(hasExceededRecoveryFailures(4)).toBe(true)
   })
 
   it('checks single-use, expiry, and attempt bounds on recovery tokens', () => {
@@ -41,6 +48,9 @@ describe('auth recovery policy (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
       false,
     )
     expect(isRecoveryTokenUsable({ usedAt: null, expiresAt: future, failedAttempts: 3 }, now)).toBe(
+      true,
+    )
+    expect(isRecoveryTokenUsable({ usedAt: null, expiresAt: future, failedAttempts: 4 }, now)).toBe(
       false,
     )
   })

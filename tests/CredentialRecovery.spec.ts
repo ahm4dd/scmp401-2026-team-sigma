@@ -345,7 +345,7 @@ describe('credential recovery (UR-8, SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     return single(result.rows, 'user row').password_hash
   }
 
-  describe('S12 recovery attempt limit (SR-1.3, UC-08 2a; known defect #150)', () => {
+  describe('S12 recovery attempt limit (SR-1.3, UC-08 2a)', () => {
     interface Fixture {
       readonly user: TestUser
       readonly token: string
@@ -356,7 +356,7 @@ describe('credential recovery (UR-8, SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     let hashBefore: string
 
     // All setup (users, tokens through the notification dispatch port, a live session) lives here
-    // so a setup failure can never be mistaken for the expected failure of the `it.fails` below.
+    // so a setup failure can never be mistaken for the failure of the boundary test below.
     beforeAll(async () => {
       const limitUser = await customer('s12_limit')
       limit = { user: limitUser, token: await requestResetToken(limitUser) }
@@ -378,8 +378,8 @@ describe('credential recovery (UR-8, SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
 
       expectProblem(await confirm(wrong), 401, ErrorCode.ERR_INVALID_CREDENTIALS)
       expectProblem(await confirm(wrong), 401, ErrorCode.ERR_INVALID_CREDENTIALS)
-      // Whether the 3rd or the 4th wrong attempt burns the token is #150; after the 4th it is burned.
-      await confirm(wrong)
+      // The 3rd wrong attempt is still 401; the 4th (more than 3) burns the token.
+      expectProblem(await confirm(wrong), 401, ErrorCode.ERR_INVALID_CREDENTIALS)
       expectProblem(await confirm(wrong), 400, ErrorCode.ERR_RECOVERY_TOKEN_INVALID)
       // A correct TOTP no longer helps. Each refused attempt on the burned token audits exactly one
       // recovery.limit_exceeded event (a delta, so it holds whichever failure burns the token).
@@ -402,8 +402,7 @@ describe('credential recovery (UR-8, SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
       await login(harness, limit.user)
     })
 
-    // When #150 is resolved this test turns red; update it, and the existing auth-module e2e, and remove `.fails` in that PR.
-    it.fails('S12 SR-1.3 UC-08 2a allows 3 wrong attempts and invalidates the token only after more than 3: the 3rd is 401 ERR_INVALID_CREDENTIALS, the 4th 400 ERR_RECOVERY_TOKEN_INVALID (known defect #150: token is invalidated on the 3rd failure, SRS says more than 3)', async () => {
+    it('S12 SR-1.3 UC-08 2a allows 3 wrong attempts and invalidates the token only after more than 3: the 3rd is 401 ERR_INVALID_CREDENTIALS, the 4th 400 ERR_RECOVERY_TOKEN_INVALID', async () => {
       const wrong = {
         resetToken: boundary.token,
         newPassword: newPassword('edge'),

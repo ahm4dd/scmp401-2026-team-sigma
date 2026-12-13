@@ -291,6 +291,16 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
         totpCode: '000000',
         requestId: 'req_3fail',
       }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_INVALID_CREDENTIALS }))
+
+    repository.incrementRecoveryTokenFailures.mockResolvedValueOnce(4)
+    await expect(
+      service.confirmPasswordRecovery({
+        resetToken: 'a'.repeat(64),
+        newPassword: 'BrandNewPassword!2026',
+        totpCode: '000000',
+        requestId: 'req_4fail',
+      }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
   })
 
@@ -346,6 +356,30 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
         requestId: 'req_mfa_bad',
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
+  })
+
+  const eventTypesAfterMfaFailure = async (failedRecoveryCount: number) => {
+    outboxWriter.append.mockClear()
+    repository.findUserByEmail.mockResolvedValueOnce(makeUser({ failedRecoveryCount }))
+    repository.findUserByIdForUpdate.mockResolvedValueOnce(makeUser({ failedRecoveryCount }))
+    repository.findUnusedBackupCodeForUpdate.mockResolvedValueOnce(null)
+    await expect(
+      service.recoverMfa({
+        email: 'alice@sigma.local',
+        recoveryMethod: 'BACKUP_CODE',
+        backupCode: 'WRONGBACKU',
+        requestId: 'req_mfa_limit',
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
+    const messages = outboxWriter.append.mock.calls.flatMap(([, batch]) => batch)
+    return messages.map((message) => message.eventType)
+  }
+
+  it('audits MFA recovery failures 1-3 as failed and the 4th (more than 3) as limit exceeded (UC-08 2a)', async () => {
+    expect(await eventTypesAfterMfaFailure(2)).toEqual([AUTH_OUTBOX_EVENT_TYPE.MFA_RECOVERY_FAILED])
+    expect(await eventTypesAfterMfaFailure(3)).toEqual([
+      AUTH_OUTBOX_EVENT_TYPE.RECOVERY_LIMIT_EXCEEDED,
+    ])
   })
 
   it('issues staff KYC reference and unlocks LOCKED accounts with step-up MFA, rejecting FROZEN', async () => {
@@ -471,7 +505,7 @@ describe('auth recovery service (SR-1.3, SR-1.4, SR-1.5, UC-08)', () => {
     ).rejects.toThrowError(expect.objectContaining({ code: ErrorCode.ERR_RECOVERY_TOKEN_INVALID }))
 
     // Exceeded user recovery limit
-    repository.findUserById.mockResolvedValueOnce(makeUser({ failedRecoveryCount: 3 }))
+    repository.findUserById.mockResolvedValueOnce(makeUser({ failedRecoveryCount: 4 }))
     await expect(
       service.confirmPasswordRecovery({
         resetToken: 'a'.repeat(64),
