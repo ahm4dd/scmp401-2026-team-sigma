@@ -13,6 +13,7 @@
     "format:check": "oxfmt --check src vite.config.ts vitest.config.mts oxlint.config.ts .dependency-cruiser.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "deps": "depcruise src --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@chialab/vitest-axe": "catalog:",
     "@infra-x/code-quality": "catalog:",
+    "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
