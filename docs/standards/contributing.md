@@ -273,6 +273,7 @@ No ad-hoc strings in controllers or services.
 | Controller/repository E2E | `src/apps/api/src/__tests__/*.e2e-spec.ts` | Vitest + Supertest + real PostgreSQL | No mocked DB for ledger tests                   |
 | SRS RTM / concurrency     | `/tests/<SuiteName>.spec.ts`               | Vitest + real PostgreSQL/Redis       | Names map 1:1 to SRS §8                         |
 | Web integration/unit      | Colocated `*.test.ts(x)`                   | Vitest + Testing Library + MSW       | See Rule 08                                     |
+| Browser critical journeys | `src/apps/web/e2e/*.spec.ts`               | Playwright (Chromium) + real stack   | Seeded database; see §7.4                       |
 
 `src/apps/api/vitest.e2e.config.mts` must include `../../../tests/**/*.spec.ts` (three levels up from `src/apps/api` is the repository root), so `pnpm --filter api test:e2e` executes the RTM suites. They require a migrated PostgreSQL reached as the app login role (`DATABASE_URL`, never the superuser or migrator; [ADR 0003](../adr/0003-database-roles-and-schema-isolation.md)) and Redis (`REDIS_URL`). E2E data is isolated with random IDs and `globalThis.e2ePrefix`, never deleted as the app; keep `vitest.config.mts` unit tests database-free and give it 85% coverage thresholds on `domain/` and `application/`.
 
@@ -300,6 +301,24 @@ The concurrency proof is non-negotiable: two simultaneous `$400` withdrawals aga
 - Use deterministic polling or call the outbox worker method directly.
 - Domain math needs boundary cases: `$500.00` vs `$500.01`, `$100.00` vs `$99.99`, `$2,500.00` vs `$2,500.01`.
 - Minimum **85%** line/branch coverage across `*/domain/` and `*/application/`.
+
+### 7.4 Browser E2E (Playwright)
+
+`src/apps/web/e2e/` drives the Rule 08 critical journeys in Chromium against the real API, PostgreSQL, and Redis: one exception path for each use case `UC-01`…`UC-10`, plus sign-in with MFA, a transfer, a payment receipt, and the admin reports. Each failure is checked on the wire (RFC 9457 `errorCode`, body `requestId` equal to `X-Request-Id`) and in the `role="alert"` banner.
+
+With the database migrated and seeded and the `.env` values exported (§3, step 5):
+
+```bash
+pnpm --filter web exec playwright install chromium   # once per Playwright version
+RATE_LIMIT_AUTH_MAX=50 pnpm --filter web test:browser
+```
+
+- Keep `MFA_ENCRYPTION_KEY` and `BACKUP_CODE_PEPPER` at their `.env.example` values. The seeded MFA ciphertexts and backup-code HMACs are bound to them; any other key turns every MFA check into `500 ERR_INTERNAL`.
+- Start from a freshly seeded database. Balance assertions are relative, so a re-run passes, but only a re-seed restores the personas.
+- Auth routes allow 5 requests/min by default. The run needs `RATE_LIMIT_AUTH_MAX` raised (non-production only); `playwright.config.ts` passes `50` to the API it starts.
+- `playwright.config.ts` builds and starts the API (`:3000`) and the SPA (`:8080`). Locally it reuses servers already running there (`pnpm dev`); that API then needs the raised limit too.
+- Tests run serially (`workers: 1`): they share one seeded database, and a TOTP code is single-use per 30 s step, so a sign-in may wait for the next step.
+- CI's `web-e2e` job runs the suite on a freshly seeded database and uploads the report and traces when it fails.
 
 ---
 
@@ -330,6 +349,7 @@ CI runs the same commands, plus checks that do not need a local run:
 | `quality`     | Lint, format, typecheck, dependency-cruiser, build, unit tests with coverage thresholds                               |
 | `contract`    | Re-exported `openapi.yaml` and regenerated `@workspace/api-types` match what is committed                             |
 | `e2e`         | `db:bootstrap` and `db:migrate` (migrator role), then `test:e2e` including the RTM suites as the app login role       |
+| `web-e2e`     | `db:bootstrap`, `db:migrate`, `db:seed`, then the Playwright browser journeys (§7.4) on the built API and SPA         |
 | CodeQL        | Static analysis (SAST) for JavaScript/TypeScript                                                                      |
 
 A red pipeline blocks merge.
