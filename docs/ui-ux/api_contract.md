@@ -5,6 +5,8 @@
 
 This document freezes the shared REST API paths, JSON field names, PostgreSQL column mappings, headers, authentication transport, pagination envelopes, money/date formatting, and resolved policy decisions derived from [SRS v2.1](../software_requirements_specification.md) and [ADRs 0002–0009](../adr/README.md). The companion error-code specification lives in [`error_catalog.md`](./error_catalog.md).
 
+> **v1.1 amendments (proposed, Sprint 4):** [ADR 0016](../adr/0016-read-model-and-reporting-contract-v1-1.md) adds an offset mode, sort, filters, fields and analytics endpoints to the read side. [ADR 0017](../adr/0017-masked-payee-resolution-and-beneficiaries.md) adds masked payee resolution and saved beneficiaries. Both are additive: every v1 request and response below stays valid. Each section is updated as its endpoint lands (S4-03, S4-05, S4-08, S4-11).
+
 ---
 
 ## 1. Precedence & Downstream Contract Ownership
@@ -146,6 +148,7 @@ An incoming `X-Request-Id` is accepted only if it matches `^[A-Za-z0-9._:-]{1,64
 
 - Query params: `cursor` (opaque base64url string, never parsed client-side), `pageSize` (integer `1..100`, default `20`).
 - Date filters `from` and `to` (ISO 8601 UTC): `from > to` → `422 ERR_INVALID_DATE_RANGE`.
+- **v1.1 ([ADR 0016](../adr/0016-read-model-and-reporting-contract-v1-1.md)):** history, the cross-account ledger and security audit also accept offset mode (`page` instead of `cursor`, never both). Offset mode returns the offset envelope with `total` and accepts a whitelisted `sort` plus `order`. Cursor mode is unchanged.
 
 ---
 
@@ -361,5 +364,5 @@ These 11 decisions close the open questions previously listed in [Rule 06](../..
 ## 9. Known v1 Limitations (`#138`)
 
 - **Initial onboarding & MFA enrolment (`SR-1.1`, `SR-1.4`):** Initial customer provisioning, TOTP secret issuance, and backup codes are staff-assisted / pre-seeded for Milestone 3 v1; there is no public self-registration or self-service initial MFA enrolment endpoint. Lost-device TOTP re-enrolment uses `POST /api/v1/auth/recover/mfa` per [ADR 0014](../adr/0014-mfa-re-enrolment-after-recovery.md).
-- **Non-enumerating payee resolution:** `POST /api/v1/transfers` and `POST /api/v1/auth/mfa/step-up` (`action: 'TRANSFER'`) accept `toAccountNumber` (exact `SIGMA-...`, mutually exclusive with `toAccountId`), resolving the destination inside the transfer transaction without exposing recipient names or emails.
-- **Exact-match staff account lookup:** `GET /api/v1/admin/accounts` accepts an exact `accountNumber` or `userId` only (no partial, wildcard, or name/email search), returns `AccountResponse[]` (including each account's `version` for `If-Match`), and logs every lookup (including 0-match queries) as `admin.account_lookup`.
+- **Non-enumerating payee resolution** (superseded for the resolve step and masked history by [ADR 0017](../adr/0017-masked-payee-resolution-and-beneficiaries.md), proposed; full names, emails and user IDs stay undisclosed): `POST /api/v1/transfers` and `POST /api/v1/auth/mfa/step-up` (`action: 'TRANSFER'`) accept `toAccountNumber` (exact `SIGMA-...`, mutually exclusive with `toAccountId`), resolving the destination inside the transfer transaction without exposing recipient names or emails.
+- **Exact-match staff account lookup** ([ADR 0016](../adr/0016-read-model-and-reporting-contract-v1-1.md) adds an exact, case-insensitive `email` filter; still no partial or name search): `GET /api/v1/admin/accounts` accepts an exact `accountNumber` or `userId` only (no partial, wildcard, or name/email search), returns `AccountResponse[]` (including each account's `version` for `If-Match`), and logs every lookup (including 0-match queries) as `admin.account_lookup`.
