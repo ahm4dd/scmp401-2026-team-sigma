@@ -27,6 +27,7 @@ export const queryKeys = {
   },
   admin: {
     all: ['admin'] as const,
+    accountDetail: (accountId: string) => ['admin', 'accounts', 'detail', accountId] as const,
     accountsLookup: (params?: Record<string, string | undefined>) =>
       ['admin', 'accounts', params ?? {}] as const,
     riskExposure: (params?: Record<string, string | undefined>) =>

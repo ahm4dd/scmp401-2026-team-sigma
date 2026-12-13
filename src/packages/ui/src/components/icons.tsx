@@ -268,3 +268,24 @@ export function FileTextIcon({ size = 18, ...props }: IconProps) {
     </svg>
   )
 }
+
+export function DownloadIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...createIconProps(size, props)}>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 20h14" />
+    </svg>
+  )
+}
+
+export function RefreshIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg {...createIconProps(size, props)}>
+      <path d="M21 12a9 9 0 0 1-15.4 6.3L3 16" />
+      <path d="M3 20v-4h4" />
+      <path d="M3 12a9 9 0 0 1 15.4-6.3L21 8" />
+      <path d="M21 4v4h-4" />
+    </svg>
+  )
+}
