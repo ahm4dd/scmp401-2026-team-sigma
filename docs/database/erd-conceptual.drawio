@@ -1,0 +1,232 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" modified="2026-12-10T00:00:00.000Z" agent="Team-SIGMA-ERDGen" version="24.7.0" type="device">
+  <diagram id="erd-conceptual" name="Conceptual ERD">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2335" pageHeight="1490" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title_banner" value="&lt;b&gt;CONCEPTUAL CROW&amp;#x27;S FOOT ERD — SECURE WEB-BASED BANKING SYSTEM&lt;/b&gt;&lt;br&gt;&lt;font style='font-size:11px'&gt;Team SIGMA (S3-08 / #26) | SRS v2.1 (UR-1..9, DR-1..4, SR-1.1..4.4) | 19 Core Entities, Business Keys &amp;amp; Cardinalities (1:1, 1:N, M:N)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0F172A;strokeColor=#334155;fontColor=#F8FAFC;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="30" y="15" width="2275" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="z_auth" value="&lt;b&gt;1. IDENTITY, AUTHENTICATION &amp;amp; RECOVERY (auth)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;rounded=1;dashed=1;fillColor=#F0F9FF;strokeColor=#0284C7;strokeWidth=1.5;fontColor=#0C4A6E;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="105" width="760" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="z_risk" value="&lt;b&gt;2. RISK, TRUST SCORE &amp;amp; P&amp;amp;L GOVERNANCE (risk)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;rounded=1;dashed=1;fillColor=#FAF5FF;strokeColor=#7E22CE;strokeWidth=1.5;fontColor=#581C87;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="840" y="105" width="595" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="z_accounts" value="&lt;b&gt;3. ACCOUNTS &amp;amp; BALANCES (accounts)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;rounded=1;dashed=1;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=1.5;fontColor=#14532D;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1495" y="105" width="345" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="z_ledger" value="&lt;b&gt;4. LEDGER, TRANSFERS, PAYMENTS &amp;amp; IDEMPOTENCY (ledger)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;rounded=1;dashed=1;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontColor=#9A3412;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="735" width="1405" height="725" as="geometry" />
+        </mxCell>
+        <mxCell id="z_audit" value="&lt;b&gt;5. IMMUTABLE AUDIT TRAIL &amp;amp; TRANSACTIONAL OUTBOX (audit)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=30;rounded=1;dashed=1;fillColor=#FEFCE8;strokeColor=#CA8A04;strokeWidth=1.5;fontColor=#713F12;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1495" y="735" width="810" height="725" as="geometry" />
+        </mxCell>
+        <mxCell id="e_session" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;Session&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.1 / SR-1.3]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Session ID / JTI&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Tracks server-side 15m idle TTL&lt;br&gt;Revoked on logout, password reset,&lt;br&gt;MFA reset, or account freeze&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="50" y="180" width="195" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_mfa_factor" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;MFA Factor&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.1 / UC-01]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: MFA Factor ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Stores AES-256-GCM encrypted&lt;br&gt;6-digit TOTP (30s window) secret&lt;br&gt;with unique IV per factor&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="270" y="180" width="195" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_user" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;User&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.1..1.5 / SR-4.1]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: User ID (Email UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Customer, Bank Staff, or Auditor&lt;br&gt;Holds BCrypt-12 credentials, KYC,&lt;br&gt;lockout counters, auth_status,&lt;br&gt;and 24h recovery cooldown&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="560" y="175" width="210" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_password_history" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;Password History&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.3 / UC-08]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Password History ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Retains BCrypt password hashes&lt;br&gt;Enforces non-reuse of last 5&lt;br&gt;passwords during reset&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="50" y="410" width="195" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_recovery_token" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;Recovery Token&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.3 / UC-08]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Recovery Token ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;256-bit single-use token stored&lt;br&gt;as SHA-256 hash (15m TTL)&lt;br&gt;with max 3 retry attempts&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="270" y="410" width="195" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_mfa_backup_code" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#0369A1;'&gt;MFA Backup Code&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.4 / UC-08]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#E0F2FE;color:#0369A1;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Backup Code ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Hashed 10-character single-use&lt;br&gt;recovery codes for lost MFA&lt;br&gt;device replacement&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0284C7;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="560" y="410" width="210" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_trust_profile" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#6B21A8;'&gt;Trust Profile&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-2.1 / SR-2.4]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#F3E8FF;color:#6B21A8;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Risk Profile ID (User UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Composite Trust Score T (0..100)&lt;br&gt;Components: KYC, Credit, Tenure,&lt;br&gt;Penalty Flags -&amp;gt; Risk Tier &amp;amp; PD&lt;br&gt;Tracks negative NRP suspension&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="865" y="165" width="235" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_risk_evaluation" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#6B21A8;'&gt;Risk Evaluation&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-2.1 / UC-02]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#F3E8FF;color:#6B21A8;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Evaluation ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Point-in-time underwriting record&lt;br&gt;for account creation or periodic&lt;br&gt;overdraft limit (L_max) review&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1175" y="165" width="240" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_el_nrp_snapshot" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#6B21A8;'&gt;EL / NRP Snapshot&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-2.4 / SR-4.3]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#F3E8FF;color:#6B21A8;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Snapshot ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Monthly UTC billing-cycle snapshot&lt;br&gt;EL = PD * EAD * LGD (LGD=0.75)&lt;br&gt;NRP = GP - EL per account&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7E22CE;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1175" y="410" width="240" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_account" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#15803D;'&gt;Account&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-2.2..2.3 / SR-4.4]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#DCFCE7;color:#15803D;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Account ID (Number UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Current (L_max $0/$200/$500) or&lt;br&gt;Savings (B_min $100, 2.5% APR)&lt;br&gt;Exact fixed-point balance + ETag&lt;br&gt;optimistic version&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#16A34A;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1530" y="165" width="280" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="e_account_daily_balance" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#15803D;'&gt;Account Daily Balance&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-2.3 / DR-1]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#DCFCE7;color:#15803D;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Daily Balance ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Tracks daily minimum balance&lt;br&gt;B_min_daily for month-end Savings&lt;br&gt;interest (I = B * 0.025 / 12)&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#16A34A;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1530" y="420" width="280" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_idempotency_key" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#C2410C;'&gt;Idempotency Key&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-3 / ADR 0004]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FFEDD5;color:#C2410C;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Record ID (User+Method+Path+Key)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;UUID v4 X-Idempotency-Key (24h)&lt;br&gt;RFC 8785 canonical SHA-256 hash&lt;br&gt;Inserted inside ACID ledger tx&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="805" width="275" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ledger_tx" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#C2410C;'&gt;Ledger Transaction&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-3.1..3.5 / DR-3]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FFEDD5;color:#C2410C;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Transaction ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Atomic Deposit, Withdrawal,&lt;br&gt;Transfer, Payment, or Interest&lt;br&gt;Tracks status, fee, and AML flag&lt;br&gt;when single tx &amp;gt;= $10,000.00&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="485" y="795" width="285" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="e_merchant" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#C2410C;'&gt;Merchant&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-3.5 / UC-07]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FFEDD5;color:#C2410C;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Merchant ID (Code UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Registered biller / payee registry&lt;br&gt;Holds active status and fixed&lt;br&gt;per-merchant fee schedule&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1025" y="805" width="285" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e_journal_entry" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#C2410C;'&gt;Journal Entry&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[DR-2 / ADR 0003]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FFEDD5;color:#C2410C;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Journal Entry ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Associative double-entry leg&lt;br&gt;DEBIT / CREDIT (SUM(D) = SUM(C))&lt;br&gt;Append-only (INSERT-ONLY grant)&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="485" y="1155" width="285" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e_payment_hold" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#C2410C;'&gt;Payment Hold&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-3.5 / UC-07]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FFEDD5;color:#C2410C;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Payment ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Associative settlement hold&lt;br&gt;PENDING_SETTLEMENT -&amp;gt; COMPLETED&lt;br&gt;or atomic release on decline/timeout&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA580C;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1025" y="1155" width="285" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e_outbox_event" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#A16207;'&gt;Outbox Event&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[ADR 0005 / DR-4]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FEF9C3;color:#854D0E;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Outbox ID (Event ID UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Transactional outbox committed&lt;br&gt;atomically with ledger writes;&lt;br&gt;polled via FOR UPDATE SKIP LOCKED&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#CA8A04;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1525" y="805" width="275" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_audit_log" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#A16207;'&gt;Audit Log&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[DR-4 / SR-4.2]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FEF9C3;color:#854D0E;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Audit ID (Event ID UK)&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Tamper-evident 7-year UTC log&lt;br&gt;SHA-256 chain (prev_hash -&amp;gt; entry_hash)&lt;br&gt;Captures tx, failures, AML flags,&lt;br&gt;lockouts, freezes (INSERT-ONLY)&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#CA8A04;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1935" y="805" width="315" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="e_login_log" value="&lt;div style='padding:4px 6px;'&gt;&lt;div style='font-size:13px;font-weight:700;color:#A16207;'&gt;Login Log&lt;/div&gt;&lt;div style='font-size:9px;color:#475569;margin-bottom:4px;'&gt;[SR-1.2 / SR-4.2]&lt;/div&gt;&lt;div style='font-size:10px;font-weight:700;background:#FEF9C3;color:#854D0E;padding:2px 4px;border-radius:3px;margin-bottom:4px;'&gt;ID: Login Log ID&lt;/div&gt;&lt;div style='font-size:10px;color:#1E293B;line-height:1.3;'&gt;Immutable authentication attempt&lt;br&gt;history (SUCCESS / FAILURE)&lt;br&gt;with IP, user agent &amp;amp; request_id&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#CA8A04;strokeWidth=2;fontColor=#0F172A;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1720" y="1155" width="305" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="n_risk_policy" value="&lt;b&gt;Risk &amp;amp; Overdraft Rules (SR-2.1..2.4)&lt;/b&gt;&lt;hr style='border:0;border-top:1px solid #7E22CE;margin:4px 0;'&gt;&lt;div style='text-align:left;padding:6px;line-height:1.4;'&gt;• Low (T &amp;gt;= 75): Current L_max=$500&lt;br&gt;• Medium (50..74): Current L_max=$200&lt;br&gt;• High (30..49): Savings only ($0 OD)&lt;br&gt;• Critical (&amp;lt; 30): Blocked (manual KYC)&lt;br&gt;• 2 cycles NRP &amp;lt; 0 -&amp;gt; suspend overdraft&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=8;fillColor=#FAF5FF;strokeColor=#7E22CE;strokeWidth=1.5;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="865" y="410" width="235" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="n_mn_resolution" value="&lt;b&gt;Conceptual M:N Resolution Note&lt;/b&gt;&lt;hr style='border:0;border-top:1px solid #EA580C;margin:4px 0;'&gt;&lt;div style='text-align:left;padding:6px;line-height:1.4;'&gt;• Account (M) &amp;lt;-&amp;gt; (N) Ledger Transaction:&lt;br&gt;  Resolved via Journal Entry (DEBIT/CREDIT)&lt;br&gt;  preserving DR-2 zero-sum conservation.&lt;br&gt;• Account (M) &amp;lt;-&amp;gt; (N) Merchant:&lt;br&gt;  Resolved via Payment Hold &amp;amp; Ledger Tx&lt;br&gt;  for external gateway settlement (SR-3.5).&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=8;fillColor=#FFF7ED;strokeColor=#EA580C;strokeWidth=1.5;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1145" width="295" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="n_legend" value="&lt;b&gt;CROW&amp;#x27;S FOOT &amp;amp; CARDINALITY LEGEND&lt;/b&gt;&lt;hr style='border:0;border-top:1px solid #475569;margin:4px 0;'&gt;&lt;div style='text-align:left;padding:6px;line-height:1.45;'&gt;&lt;b&gt;Crow's Foot Cardinality Symbols&lt;/b&gt;&lt;br&gt;• &lt;b&gt;1 (Mandatory One):&lt;/b&gt; ──||── (exactly one)&lt;br&gt;• &lt;b&gt;0..1 (Zero or One):&lt;/b&gt; ──o|── (optional single)&lt;br&gt;• &lt;b&gt;1..N (One or Many):&lt;/b&gt; ──|&amp;lt;── (at least one)&lt;br&gt;• &lt;b&gt;0..N (Zero or Many):&lt;/b&gt; ──o&amp;lt;── (zero or more)&lt;br&gt;• &lt;b&gt;M:N (Many-to-Many):&lt;/b&gt; &amp;gt;──&amp;lt; (conceptual; resolved in Logical)&lt;br&gt;&lt;br&gt;&lt;b&gt;Connector &amp;amp; Key Conventions&lt;/b&gt;&lt;br&gt;• &lt;b&gt;Solid line:&lt;/b&gt; Intra-domain / strong FK relationship&lt;br&gt;• &lt;b&gt;Dashed line:&lt;/b&gt; Cross-domain logical reference (ADR 0003)&lt;br&gt;• &lt;b&gt;[PK]:&lt;/b&gt; Primary Key &amp;nbsp;|&amp;nbsp; &lt;b&gt;[FK]:&lt;/b&gt; Foreign Key &amp;nbsp;|&amp;nbsp; &lt;b&gt;[UK]:&lt;/b&gt; Unique Key&lt;br&gt;• &lt;b&gt;[UK1]:&lt;/b&gt; Composite unique constraint members&lt;br&gt;• &lt;b&gt;[null]:&lt;/b&gt; Nullable optional foreign key&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=8;fillColor=#F8FAFC;strokeColor=#475569;strokeWidth=1.5;fontColor=#0F172A;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1870" y="105" width="435" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="c_user_mfa" value="enrolls (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.4645;exitDx=0;exitDy=0;entryX=1.0;entryY=0.4963;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_mfa_factor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_user_session" value="opens (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0.0;exitDx=0;exitDy=0;entryX=0.4974;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_session">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="665" y="152" />
+              <mxPoint x="147" y="152" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_backup" value="owns (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_mfa_backup_code">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_user_recovery" value="requests (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.2381;exitY=1.0;exitDx=0;exitDy=0;entryX=0.4974;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_recovery_token">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="610" y="365" />
+              <mxPoint x="367" y="365" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_pwdhist" value="retains (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#0369A1;fontSize=10;fontStyle=1;fontColor=#0369A1;labelBackgroundColor=#FFFFFF;exitX=0.119;exitY=1.0;exitDx=0;exitDy=0;entryX=0.4974;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_password_history">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="585" y="386" />
+              <mxPoint x="147" y="386" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_trust" value="has profile (1 : 1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERmandOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.2903;exitDx=0;exitDy=0;entryX=0.0;entryY=0.3548;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_trust_profile">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_trust_eval" value="scored by (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.4839;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4839;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_trust_profile" target="e_risk_evaluation">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_trust_snap" value="projects EL/NRP (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.766;exitY=1.0;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_trust_profile" target="e_el_nrp_snapshot">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1045" y="365" />
+              <mxPoint x="1295" y="365" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_acct_daily" value="tracks min daily (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#15803D;fontSize=10;fontStyle=1;fontColor=#15803D;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_account" target="e_account_daily_balance">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_acct_snap" value="measured in (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#6B21A8;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#6B21A8;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.9062;exitDx=0;exitDy=0;entryX=0.5;entryY=1.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_account" target="e_el_nrp_snapshot">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1446" y="310" />
+              <mxPoint x="1446" y="588" />
+              <mxPoint x="1295" y="588" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_account" value="holds (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#15803D;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#15803D;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6;exitDx=0;exitDy=0;entryX=0.0;entryY=0.2812;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_account">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="815" y="268" />
+              <mxPoint x="815" y="644" />
+              <mxPoint x="1460" y="644" />
+              <mxPoint x="1460" y="210" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_idemp" value="submits (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6903;exitDx=0;exitDy=0;entryX=0.5018;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_idempotency_key">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="805" y="282" />
+              <mxPoint x="805" y="644" />
+              <mxPoint x="198" y="644" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_login" value="attempts login (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.7806;exitDx=0;exitDy=0;entryX=0.4918;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_login_log">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="795" y="296" />
+              <mxPoint x="795" y="666" />
+              <mxPoint x="1870" y="666" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_user_audit" value="acts in (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.871;exitDx=0;exitDy=0;entryX=0.4921;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_user" target="e_audit_log">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="785" y="310" />
+              <mxPoint x="785" y="686" />
+              <mxPoint x="2090" y="686" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_acct_tx_mn" value="participates in (via Journal Entry) (M : N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmany;startFill=0;startSize=10;endArrow=ERmany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.4688;exitDx=0;exitDy=0;entryX=0.4982;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_account" target="e_ledger_tx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1472" y="240" />
+              <mxPoint x="1472" y="706" />
+              <mxPoint x="627" y="706" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_acct_merch_mn" value="pays (via Payment Hold) (M : N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmany;startFill=0;startSize=10;endArrow=ERmany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.6562;exitDx=0;exitDy=0;entryX=0.4982;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_account" target="e_merchant">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1484" y="270" />
+              <mxPoint x="1484" y="725" />
+              <mxPoint x="1167" y="725" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_acct_journal" value="records leg (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;dashed=1;dashPattern=8 4;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.0;exitY=0.7937;exitDx=0;exitDy=0;entryX=0.4982;entryY=1.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_account" target="e_journal_entry">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1446" y="292" />
+              <mxPoint x="1446" y="1380" />
+              <mxPoint x="627" y="1380" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_tx_journal" value="splits into (SUM D = SUM C) (1 : 1..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERoneToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.4982;exitY=1.0;exitDx=0;exitDy=0;entryX=0.4982;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_ledger_tx" target="e_journal_entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_tx_hold" value="secures (1 : 0..1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.6061;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4667;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_ledger_tx" target="e_payment_hold">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="898" y="895" />
+              <mxPoint x="898" y="1225" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c_merch_hold" value="settles via (1 : 0..N)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToMany;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#C2410C;fontSize=10;fontStyle=1;fontColor=#C2410C;labelBackgroundColor=#FFFFFF;exitX=0.4982;exitY=1.0;exitDx=0;exitDy=0;entryX=0.4982;entryY=0.0;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_merchant" target="e_payment_hold">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c_outbox_audit" value="flushes to (1 : 0..1)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=ERmandOne;startFill=0;startSize=10;endArrow=ERzeroToOne;endFill=0;endSize=10;strokeWidth=1.8;strokeColor=#A16207;fontSize=10;fontStyle=1;fontColor=#A16207;labelBackgroundColor=#FFFFFF;exitX=1.0;exitY=0.4968;exitDx=0;exitDy=0;entryX=0.0;entryY=0.4278;entryDx=0;entryDy=0;" edge="1" parent="1" source="e_outbox_event" target="e_audit_log">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

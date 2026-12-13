@@ -1,0 +1,358 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+  push:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standards:
+    name: Standards (config, formatting, audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate root JSON
+        run: |
+          jq empty package.json
+          jq empty turbo.json
+
+      - name: Validate Docker Compose
+        run: docker compose -f docker-compose.yml config > /dev/null
+
+      - name: Agent instructions in sync (ADR 0010)
+        run: pnpm agents:check
+
+      - name: Format check (docs and root config included)
+        run: pnpm exec oxfmt --check .
+
+      - name: Dependency audit (fail on critical)
+        run: pnpm audit --audit-level critical
+
+  detect-workspace:
+    name: Detect initialized workspace
+    runs-on: ubuntu-latest
+    outputs:
+      workspace: ${{ steps.check.outputs.workspace }}
+      contract: ${{ steps.check.outputs.contract }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: check
+        name: Check for workspace packages and contracts
+        run: |
+          if [ -f src/apps/api/package.json ]; then
+            echo "workspace=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workspace=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f docs/ui-ux/openapi.yaml ] && [ -f src/packages/api-types/package.json ]; then
+            echo "contract=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "contract=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  quality:
+    name: Lint / Typecheck / Deps / Build / Unit tests
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: http://localhost:3000/api/v1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # Runs depcruise on src/ and the negative-fixture specs (api + web) so
+      # CI fails if any rule stops matching its deliberate violation (#66).
+      - name: Dependency rules and negative fixtures
+        run: pnpm deps
+
+      - name: Build
+        run: pnpm build
+
+      # Coverage thresholds (85% on domain/ and application/) live in each
+      # package's vitest config, so this step fails when coverage drops.
+      - name: Unit tests with coverage
+        run: pnpm test
+
+  contract:
+    name: OpenAPI → api-types drift
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.contract == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # F15 / ADR 0009: enforce structural parity between @workspace/contracts Zod schemas
+      # and docs/ui-ux/openapi.yaml before exporting and regenerating api-types.
+      - name: Verify Zod ↔ OpenAPI schema parity
+        run: pnpm --filter @workspace/contracts test
+
+      # ADR 0009: the document is exported from the Zod route schemas without
+      # PostgreSQL/Redis, then api:gen reads the committed docs/ui-ux/openapi.yaml.
+      - name: Export OpenAPI document
+        run: pnpm openapi:export
+
+      - name: Regenerate API types
+        run: pnpm api:types
+
+      - name: Fail on drift
+        run: git diff --exit-code -- src/packages/api-types docs/ui-ux/openapi.yaml
+
+  e2e:
+    name: API E2E + RTM suites
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: sigma
+          POSTGRES_PASSWORD: sigma
+          POSTGRES_DB: sigma_bank
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sigma -d sigma_bank"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # ADR 0003: the API and the E2E/RTM suites connect as the app login role;
+      # migrations run as the migrator login role. The superuser URL is passed
+      # only to the bootstrap step below. CI-only placeholder passwords.
+      DATABASE_URL: postgres://sigma_app_login:ci-app-password@localhost:5432/sigma_bank
+      MIGRATOR_DATABASE_URL: postgres://sigma_migrator_login:ci-migrator-password@localhost:5432/sigma_bank
+      REPORTING_DATABASE_URL: postgres://sigma_reporting_login:ci-reporting-password@localhost:5432/sigma_bank
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: test-secret-key-min-32-characters-long
+      COOKIE_SECRET: test-cookie-secret-min-32-characters-long
+      MFA_ENCRYPTION_KEY: dGVzdC1tZmEtZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=
+      BACKUP_CODE_PEPPER: test-backup-code-pepper-min-32-chars
+      DB_LOCK_TIMEOUT_MS: '2000'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build database package
+        run: pnpm --filter @workspace/database build
+
+      # Create the ADR 0003 login roles (passwords from the URLs above) and the
+      # database-level grants. This is the only step that uses the superuser.
+      - name: Bootstrap database login roles
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+        run: pnpm --filter @workspace/database db:bootstrap
+
+      # Apply the committed migrations (including roles and grants, ADR 0003)
+      # as sigma_migrator_login. Never db:push here: CI must prove the
+      # migration history works.
+      - name: Apply database migrations
+        run: pnpm --filter @workspace/database db:migrate
+
+      # F18 / F25: verify committed Drizzle migrations produce the exact same
+      # PostgreSQL 18 schema as docs/database/schema.sql (pg_dump --schema-only)
+      # with zero 63-byte truncated constraint names.
+      - name: Check migrations ↔ schema.sql parity
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/postgres
+        run: pnpm --filter @workspace/database db:check-parity
+
+      # Runs as sigma_app_login; the API refuses to start on a privileged session.
+      - name: Run E2E and RTM suites
+        run: pnpm --filter api test:e2e
+
+  web-e2e:
+    name: Browser journeys (Playwright)
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: sigma
+          POSTGRES_PASSWORD: sigma
+          POSTGRES_DB: sigma_bank
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sigma -d sigma_bank"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Same login roles as the e2e job (ADR 0003). CI-only placeholder passwords.
+      DATABASE_URL: postgres://sigma_app_login:ci-app-password@localhost:5432/sigma_bank
+      MIGRATOR_DATABASE_URL: postgres://sigma_migrator_login:ci-migrator-password@localhost:5432/sigma_bank
+      REPORTING_DATABASE_URL: postgres://sigma_reporting_login:ci-reporting-password@localhost:5432/sigma_bank
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: test-secret-key-min-32-characters-long
+      COOKIE_SECRET: test-cookie-secret-min-32-characters-long
+      # The seeded MFA ciphertexts and backup-code HMACs (docs/database/seed.sql) are bound
+      # to the public .env.example values; any other key makes every MFA check fail with 500.
+      MFA_ENCRYPTION_KEY: cmVwbGFjZS13aXRoLTMyLWJ5dGUtZGV2LW1mYS1rZXk=
+      BACKUP_CODE_PEPPER: replace-with-at-least-32-random-characters
+      DB_LOCK_TIMEOUT_MS: '2000'
+      # Deterministic sandbox gateway that always settles (non-production only).
+      PAYMENT_GATEWAY_URL: https://sandbox.payment-gateway.local
+      # One client IP runs every persona's journeys; the 5 auth / 100 other requests per minute
+      # caps are enforced only in production.
+      RATE_LIMIT_AUTH_MAX: '50'
+      RATE_LIMIT_DEFAULT_MAX: '1000'
+      VITE_API_URL: http://localhost:3000/api/v1
+      CI: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build database package
+        run: pnpm --filter @workspace/database build
+
+      - name: Bootstrap database login roles
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+        run: pnpm --filter @workspace/database db:bootstrap
+
+      - name: Apply database migrations
+        run: pnpm --filter @workspace/database db:migrate
+
+      # The journeys sign in as the seeded personas (docs/ui-ux/personas.md §2.6).
+      - name: Seed demo personas
+        run: pnpm --filter @workspace/database db:seed
+
+      # Everything the built API and the Vite dev server import; playwright.config.ts then
+      # only starts them under CI (no second build).
+      - name: Build the API and the packages the SPA imports
+        run: pnpm --filter "api..." --filter "web^..." build
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium and its system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter web exec playwright install-deps chromium
+
+      # playwright.config.ts starts the built API (as sigma_app_login) and the Vite SPA.
+      - name: Run browser journeys
+        run: pnpm --filter web test:browser
+
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            src/apps/web/playwright-report/
+            src/apps/web/test-results/
+          retention-days: 7

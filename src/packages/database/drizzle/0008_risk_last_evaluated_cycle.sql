@@ -1,0 +1,2 @@
+ALTER TABLE "risk_schema"."trust_profiles" ADD COLUMN "last_evaluated_cycle" char(7);--> statement-breakpoint
+ALTER TABLE "risk_schema"."trust_profiles" ADD CONSTRAINT "chk_trust_profiles_last_evaluated_cycle_format" CHECK ("risk_schema"."trust_profiles"."last_evaluated_cycle" IS NULL OR "risk_schema"."trust_profiles"."last_evaluated_cycle" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$');

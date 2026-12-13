@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: sigma-postgres
+    restart: unless-stopped
+    environment:
+      # Bootstrap superuser (DATABASE_ADMIN_URL). It only provisions the ADR 0003
+      # login roles via `db:bootstrap`; the API, migrations, and seeds connect as
+      # sigma_app_login / sigma_migrator_login instead (see .env.example).
+      POSTGRES_USER: sigma
+      POSTGRES_PASSWORD: sigma
+      POSTGRES_DB: sigma_bank
+    ports:
+      - '5432:5432'
+    volumes:
+      # PostgreSQL 18+ images keep PGDATA under /var/lib/postgresql/18/docker.
+      - postgres18_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sigma -d sigma_bank']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    container_name: sigma-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres18_data:
+  redis_data:

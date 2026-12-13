@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Transaction Receipt — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media print {
+        aside,
+        header,
+        .no-print {
+          display: none !important;
+        }
+        body {
+          background: #ffffff !important;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="min-h-screen w-full flex">
+      <!-- Serene 232px Left Sidebar -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen"
+      >
+        <div class="flex flex-col gap-7">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div
+              class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+
+          <nav aria-label="Primary navigation" class="flex flex-col gap-1">
+            <a
+              href="./06-customer-dashboard.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">home</span>
+              <span>Overview</span>
+            </a>
+            <a
+              href="./08-accounts-and-open-account-modal.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >account_balance_wallet</span
+              >
+              <span>Accounts</span>
+            </a>
+            <a
+              href="./09-transfer-and-step-up.html"
+              aria-current="page"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md text-primary" aria-hidden="true"
+                >swap_horiz</span
+              >
+              <span>Transfers</span>
+            </a>
+            <a
+              href="./11-merchant-payment-gateway.html"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >payments</span
+              >
+              <span>Payments</span>
+            </a>
+            <a
+              href="./06-customer-dashboard.html#activity"
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted hover:bg-surface-recessed/60 hover:text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                >receipt_long</span
+              >
+              <span>Activity</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="pt-4 border-t border-outline flex flex-col gap-2.5 px-1">
+          <div class="flex flex-col gap-1.5">
+            <span class="font-label text-label-lg text-on-surface">Alice Carter</span>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >alice@sigma.local</span
+            >
+            <span
+              class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+            >
+              CUSTOMER · KYC Verified
+            </span>
+          </div>
+          <a
+            href="./01-login-and-lockout.html"
+            class="inline-flex items-center gap-1.5 text-body-sm text-on-surface-muted hover:text-on-surface w-fit"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+            <span>Sign out</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col">
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between shrink-0"
+        >
+          <div class="flex items-center gap-3">
+            <p class="font-title text-title-md text-on-surface">Transaction Receipt</p>
+            <span class="font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+              >GET /api/v1/transfers/:transferId</span
+            >
+          </div>
+          <span
+            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted tabular-nums"
+          >
+            <span class="material-symbols-outlined text-body-md" aria-hidden="true">schedule</span>
+            Idle timeout · 14m
+          </span>
+        </header>
+
+        <!-- Centered Editorial Paper Receipt Card -->
+        <main class="flex-1 px-8 py-10 flex items-start justify-center">
+          <article
+            style="max-width: 580px"
+            class="w-full bg-surface-card border border-outline rounded-lg overflow-hidden whisper-shadow flex flex-col"
+          >
+            <!-- Top Deep Pine rule -->
+            <div style="height: 3px" class="w-full bg-primary" aria-hidden="true"></div>
+
+            <div class="p-gutter-xl flex flex-col gap-6">
+              <!-- Sage Check + Amount Hero -->
+              <header class="flex flex-col items-center text-center gap-2.5 pt-2">
+                <div
+                  class="w-11 h-11 rounded-full bg-success-bg border border-success-border flex items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <span class="material-symbols-outlined text-headline-md text-success">check</span>
+                </div>
+                <span class="font-label text-label-lg text-on-surface-muted"
+                  >Atomic double-entry transfer completed</span
+                >
+                <h1 class="font-display text-display-balance text-on-surface font-mono-tabular">
+                  $250.00 USD
+                </h1>
+
+                <!-- Conditional Status Pills -->
+                <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <span
+                    class="px-2.5 py-0.5 rounded-full bg-caution-bg border border-caution-border font-label text-label-sm text-caution"
+                  >
+                    AML Review Flagged (&ge; $10,000.00)
+                  </span>
+                </div>
+                <span class="text-label-sm text-on-surface-muted"
+                  >Conditional badge, shown only when the response has
+                  <code class="font-mono text-mono-sm">amlFlagged: true</code> (DR-3).</span
+                >
+              </header>
+
+              <!-- Hairline Key-Value Table -->
+              <dl class="divide-y divide-surface-recessed border-y border-outline">
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Transaction ID</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-sm text-on-surface">
+                    770e8400-e29b-41d4-a716-446655440002
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Timestamp (UTC)</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface">
+                    2026-12-12T14:55:18.000Z
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Source Account</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface text-right">
+                    Current · SIGMA-000001
+                    <span class="block text-mono-sm text-on-surface-muted"
+                      >550e8400-e29b-41d4-a716-446655440000</span
+                    >
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Destination Account</dt>
+                  <dd class="font-mono font-mono-tabular text-mono-md text-on-surface text-right">
+                    External account
+                    <span class="block text-mono-sm text-on-surface-muted"
+                      >660e8400-e29b-41d4-a716-446655440001</span
+                    >
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Balance After</dt>
+                  <dd
+                    class="font-mono font-mono-tabular text-mono-md text-on-surface font-semibold"
+                  >
+                    $1,000.00 (1000.0000 USD)
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Status</dt>
+                  <dd>
+                    <span
+                      class="px-2.5 py-0.5 rounded-full bg-success-bg border border-success-border text-success font-label text-label-sm"
+                      >COMPLETED</span
+                    >
+                  </dd>
+                </div>
+                <div class="py-3 flex items-center justify-between gap-4">
+                  <dt class="text-body-sm text-on-surface-muted">Reference Note</dt>
+                  <dd class="text-body-md text-on-surface text-right">Invoice settlement #42</dd>
+                </div>
+              </dl>
+
+              <!-- Footer Actions -->
+              <footer class="no-print flex items-center justify-between gap-3 pt-1">
+                <a
+                  href="./06-customer-dashboard.html"
+                  class="h-11 px-4 rounded-md border border-outline bg-surface-card text-on-surface font-label text-label-lg inline-flex items-center justify-center hover:bg-surface-recessed"
+                >
+                  Back to Overview
+                </a>
+                <button
+                  type="button"
+                  onclick="window.print()"
+                  class="h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2 hover:bg-primary-hover"
+                >
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true"
+                    >print</span
+                  >
+                  <span>Print Receipt</span>
+                </button>
+              </footer>
+            </div>
+          </article>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

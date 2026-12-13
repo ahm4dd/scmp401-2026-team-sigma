@@ -1,0 +1,376 @@
+CREATE SCHEMA "accounts_schema";
+--> statement-breakpoint
+CREATE SCHEMA "audit_schema";
+--> statement-breakpoint
+CREATE SCHEMA "auth_schema";
+--> statement-breakpoint
+CREATE SCHEMA "ledger_schema";
+--> statement-breakpoint
+CREATE SCHEMA "risk_schema";
+--> statement-breakpoint
+CREATE TYPE "accounts_schema"."account_status_enum" AS ENUM('ACTIVE', 'FROZEN', 'CLOSED');--> statement-breakpoint
+CREATE TYPE "accounts_schema"."account_type_enum" AS ENUM('CURRENT', 'SAVINGS');--> statement-breakpoint
+CREATE TYPE "audit_schema"."audit_outcome_enum" AS ENUM('SUCCESS', 'FAILURE');--> statement-breakpoint
+CREATE TYPE "audit_schema"."outbox_status_enum" AS ENUM('PENDING', 'PROCESSED', 'FAILED');--> statement-breakpoint
+CREATE TYPE "auth_schema"."role_enum" AS ENUM('CUSTOMER', 'BANK_STAFF', 'ADMIN_AUDITOR');--> statement-breakpoint
+CREATE TYPE "auth_schema"."user_auth_status_enum" AS ENUM('ACTIVE', 'LOCKED', 'FROZEN');--> statement-breakpoint
+CREATE TYPE "ledger_schema"."journal_entry_side_enum" AS ENUM('DEBIT', 'CREDIT');--> statement-breakpoint
+CREATE TYPE "ledger_schema"."transaction_status_enum" AS ENUM('PENDING_SETTLEMENT', 'COMPLETED', 'FAILED', 'REVERSED');--> statement-breakpoint
+CREATE TYPE "ledger_schema"."transaction_type_enum" AS ENUM('DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'PAYMENT', 'INTEREST');--> statement-breakpoint
+CREATE TYPE "risk_schema"."risk_tier_enum" AS ENUM('LOW', 'MEDIUM', 'HIGH', 'CRITICAL');--> statement-breakpoint
+CREATE TABLE "accounts_schema"."account_daily_balances" (
+	"daily_balance_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"account_id" uuid NOT NULL,
+	"balance_date" date NOT NULL,
+	"min_daily_balance" numeric(19, 4) NOT NULL,
+	"closing_balance" numeric(19, 4) NOT NULL,
+	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_account_daily_balances_account_date" UNIQUE("account_id","balance_date")
+);
+--> statement-breakpoint
+CREATE TABLE "accounts_schema"."accounts" (
+	"account_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"account_number" varchar(24) NOT NULL,
+	"user_id" uuid NOT NULL,
+	"account_type" "accounts_schema"."account_type_enum" NOT NULL,
+	"status" "accounts_schema"."account_status_enum" DEFAULT 'ACTIVE' NOT NULL,
+	"currency" char(3) DEFAULT 'USD' NOT NULL,
+	"balance" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"overdraft_limit" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"min_balance_floor" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"interest_rate" numeric(6, 4) DEFAULT '0.0000' NOT NULL,
+	"freeze_reason_code" varchar(64),
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_accounts_account_number" UNIQUE("account_number"),
+	CONSTRAINT "chk_accounts_balance_within_overdraft" CHECK ("accounts_schema"."accounts"."balance" + "accounts_schema"."accounts"."overdraft_limit" >= 0),
+	CONSTRAINT "chk_accounts_overdraft_non_negative" CHECK ("accounts_schema"."accounts"."overdraft_limit" >= 0),
+	CONSTRAINT "chk_accounts_min_balance_floor_non_negative" CHECK ("accounts_schema"."accounts"."min_balance_floor" >= 0),
+	CONSTRAINT "chk_accounts_interest_rate_non_negative" CHECK ("accounts_schema"."accounts"."interest_rate" >= 0),
+	CONSTRAINT "chk_accounts_currency_usd" CHECK ("accounts_schema"."accounts"."currency" = 'USD'),
+	CONSTRAINT "chk_accounts_version_positive" CHECK ("accounts_schema"."accounts"."version" >= 1),
+	CONSTRAINT "chk_accounts_savings_no_overdraft" CHECK ("accounts_schema"."accounts"."account_type" <> 'SAVINGS' OR "accounts_schema"."accounts"."overdraft_limit" = 0),
+	CONSTRAINT "chk_accounts_savings_min_floor" CHECK ("accounts_schema"."accounts"."account_type" <> 'SAVINGS' OR "accounts_schema"."accounts"."min_balance_floor" >= 100.0000),
+	CONSTRAINT "chk_accounts_savings_balance_floor" CHECK ("accounts_schema"."accounts"."account_type" <> 'SAVINGS' OR "accounts_schema"."accounts"."status" = 'CLOSED' OR "accounts_schema"."accounts"."balance" >= "accounts_schema"."accounts"."min_balance_floor")
+);
+--> statement-breakpoint
+CREATE TABLE "audit_schema"."audit_logs" (
+	"audit_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"chain_seq" bigint GENERATED ALWAYS AS IDENTITY (sequence name "audit_schema"."audit_logs_chain_seq_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"event_id" uuid NOT NULL,
+	"actor_id" uuid,
+	"account_id" uuid,
+	"occurred_at" timestamp with time zone NOT NULL,
+	"role" varchar(32),
+	"action" varchar(64) NOT NULL,
+	"resource_type" varchar(48),
+	"resource_id" uuid,
+	"amount" numeric(19, 4),
+	"outcome" "audit_schema"."audit_outcome_enum" NOT NULL,
+	"reason_code" varchar(64),
+	"request_id" varchar(64) NOT NULL,
+	"prev_hash" char(64) NOT NULL,
+	"entry_hash" char(64) NOT NULL,
+	CONSTRAINT "uq_audit_logs_chain_seq" UNIQUE("chain_seq"),
+	CONSTRAINT "uq_audit_logs_event_id" UNIQUE("event_id"),
+	CONSTRAINT "uq_audit_logs_entry_hash" UNIQUE("entry_hash"),
+	CONSTRAINT "chk_audit_logs_prev_hash_hex" CHECK ("audit_schema"."audit_logs"."prev_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "chk_audit_logs_entry_hash_hex" CHECK ("audit_schema"."audit_logs"."entry_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "chk_audit_logs_role_valid" CHECK ("audit_schema"."audit_logs"."role" IS NULL OR "audit_schema"."audit_logs"."role" IN ('CUSTOMER', 'BANK_STAFF', 'ADMIN_AUDITOR'))
+);
+--> statement-breakpoint
+CREATE TABLE "audit_schema"."login_logs" (
+	"login_log_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid,
+	"email_attempted" varchar(255) NOT NULL,
+	"outcome" "audit_schema"."audit_outcome_enum" NOT NULL,
+	"failure_reason" varchar(64),
+	"ip_address" "inet" NOT NULL,
+	"user_agent" varchar(255),
+	"request_id" varchar(64) NOT NULL,
+	"occurred_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "audit_schema"."outbox_events" (
+	"outbox_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"seq_no" bigint GENERATED ALWAYS AS IDENTITY (sequence name "audit_schema"."outbox_events_seq_no_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"event_id" uuid NOT NULL,
+	"aggregate_type" varchar(48) NOT NULL,
+	"aggregate_id" uuid NOT NULL,
+	"event_type" varchar(64) NOT NULL,
+	"payload" jsonb NOT NULL,
+	"status" "audit_schema"."outbox_status_enum" DEFAULT 'PENDING' NOT NULL,
+	"retry_count" integer DEFAULT 0 NOT NULL,
+	"next_retry_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"processed_at" timestamp with time zone,
+	CONSTRAINT "uq_outbox_events_seq_no" UNIQUE("seq_no"),
+	CONSTRAINT "uq_outbox_events_event_id" UNIQUE("event_id"),
+	CONSTRAINT "chk_outbox_events_retry_count_non_negative" CHECK ("audit_schema"."outbox_events"."retry_count" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."mfa_backup_codes" (
+	"backup_code_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"backup_code_hash" char(64) NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."mfa_factors" (
+	"mfa_factor_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"factor_type" varchar(16) DEFAULT 'TOTP' NOT NULL,
+	"mfa_secret_encrypted" text NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"verified_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "chk_mfa_factors_type" CHECK ("auth_schema"."mfa_factors"."factor_type" IN ('TOTP'))
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."password_history" (
+	"password_history_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"password_hash" varchar(72) NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."recovery_tokens" (
+	"recovery_token_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"reset_token_hash" char(64) NOT NULL,
+	"purpose" varchar(32) NOT NULL,
+	"failed_attempts" integer DEFAULT 0 NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"used_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_recovery_tokens_hash" UNIQUE("reset_token_hash"),
+	CONSTRAINT "chk_recovery_tokens_failed_attempts" CHECK ("auth_schema"."recovery_tokens"."failed_attempts" BETWEEN 0 AND 3),
+	CONSTRAINT "chk_recovery_tokens_expires_after_created" CHECK ("auth_schema"."recovery_tokens"."expires_at" > "auth_schema"."recovery_tokens"."created_at")
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."sessions" (
+	"session_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"jti" uuid NOT NULL,
+	"issued_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"last_active_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"revoked_at" timestamp with time zone,
+	CONSTRAINT "uq_sessions_jti" UNIQUE("jti"),
+	CONSTRAINT "chk_sessions_expires_after_issued" CHECK ("auth_schema"."sessions"."expires_at" > "auth_schema"."sessions"."issued_at")
+);
+--> statement-breakpoint
+CREATE TABLE "auth_schema"."users" (
+	"user_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"email" varchar(255) NOT NULL,
+	"full_name" varchar(120) NOT NULL,
+	"phone_number" varchar(32) NOT NULL,
+	"password_hash" varchar(72) NOT NULL,
+	"role" "auth_schema"."role_enum" NOT NULL,
+	"auth_status" "auth_schema"."user_auth_status_enum" DEFAULT 'ACTIVE' NOT NULL,
+	"mfa_enabled" boolean DEFAULT true NOT NULL,
+	"kyc_verified" boolean DEFAULT false NOT NULL,
+	"kyc_id_encrypted" text,
+	"failed_login_count" integer DEFAULT 0 NOT NULL,
+	"first_failed_login_at" timestamp with time zone,
+	"locked_until" timestamp with time zone,
+	"recovery_cooldown_until" timestamp with time zone,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_users_email" UNIQUE("email"),
+	CONSTRAINT "chk_users_email_lowercase" CHECK ("auth_schema"."users"."email" = lower("auth_schema"."users"."email")),
+	CONSTRAINT "chk_users_failed_login_count_non_negative" CHECK ("auth_schema"."users"."failed_login_count" >= 0),
+	CONSTRAINT "chk_users_version_positive" CHECK ("auth_schema"."users"."version" >= 1)
+);
+--> statement-breakpoint
+CREATE TABLE "ledger_schema"."idempotency_keys" (
+	"idempotency_record_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"method" varchar(10) NOT NULL,
+	"path" varchar(255) NOT NULL,
+	"idempotency_key" uuid NOT NULL,
+	"request_hash" char(64) NOT NULL,
+	"response_status" smallint NOT NULL,
+	"response_body" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "uq_idempotency_keys_scope" UNIQUE("user_id","method","path","idempotency_key"),
+	CONSTRAINT "chk_idempotency_keys_expires_after_created" CHECK ("ledger_schema"."idempotency_keys"."expires_at" > "ledger_schema"."idempotency_keys"."created_at"),
+	CONSTRAINT "chk_idempotency_keys_status_range" CHECK ("ledger_schema"."idempotency_keys"."response_status" BETWEEN 100 AND 599),
+	CONSTRAINT "chk_idempotency_keys_request_hash_hex" CHECK ("ledger_schema"."idempotency_keys"."request_hash" ~ '^[0-9a-f]{64}$')
+);
+--> statement-breakpoint
+CREATE TABLE "ledger_schema"."journal_entries" (
+	"journal_entry_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"transaction_id" uuid NOT NULL,
+	"account_id" uuid NOT NULL,
+	"side" "ledger_schema"."journal_entry_side_enum" NOT NULL,
+	"amount" numeric(19, 4) NOT NULL,
+	"balance_after" numeric(19, 4) NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "chk_journal_entries_amount_positive" CHECK ("ledger_schema"."journal_entries"."amount" > 0)
+);
+--> statement-breakpoint
+CREATE TABLE "ledger_schema"."ledger_transactions" (
+	"transaction_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"source_account_id" uuid,
+	"destination_account_id" uuid,
+	"merchant_id" uuid,
+	"transaction_type" "ledger_schema"."transaction_type_enum" NOT NULL,
+	"status" "ledger_schema"."transaction_status_enum" NOT NULL,
+	"amount" numeric(19, 4) NOT NULL,
+	"fee_amount" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"currency" char(3) DEFAULT 'USD' NOT NULL,
+	"reference_note" varchar(140),
+	"aml_flagged" boolean DEFAULT false NOT NULL,
+	"idempotency_key" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"settled_at" timestamp with time zone,
+	CONSTRAINT "chk_ledger_transactions_amount_positive" CHECK ("ledger_schema"."ledger_transactions"."amount" > 0),
+	CONSTRAINT "chk_ledger_transactions_fee_non_negative" CHECK ("ledger_schema"."ledger_transactions"."fee_amount" >= 0),
+	CONSTRAINT "chk_ledger_transactions_currency_usd" CHECK ("ledger_schema"."ledger_transactions"."currency" = 'USD'),
+	CONSTRAINT "chk_ledger_transactions_distinct_accounts" CHECK ("ledger_schema"."ledger_transactions"."source_account_id" IS NULL OR "ledger_schema"."ledger_transactions"."destination_account_id" IS NULL OR "ledger_schema"."ledger_transactions"."source_account_id" <> "ledger_schema"."ledger_transactions"."destination_account_id")
+);
+--> statement-breakpoint
+CREATE TABLE "ledger_schema"."merchants" (
+	"merchant_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"merchant_code" varchar(32) NOT NULL,
+	"name" varchar(120) NOT NULL,
+	"category" varchar(64) NOT NULL,
+	"fee_amount" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"currency" char(3) DEFAULT 'USD' NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_merchants_merchant_code" UNIQUE("merchant_code"),
+	CONSTRAINT "chk_merchants_fee_non_negative" CHECK ("ledger_schema"."merchants"."fee_amount" >= 0),
+	CONSTRAINT "chk_merchants_currency_usd" CHECK ("ledger_schema"."merchants"."currency" = 'USD')
+);
+--> statement-breakpoint
+CREATE TABLE "ledger_schema"."payment_holds" (
+	"payment_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"transaction_id" uuid NOT NULL,
+	"source_account_id" uuid NOT NULL,
+	"merchant_id" uuid NOT NULL,
+	"invoice_reference" varchar(64) NOT NULL,
+	"amount" numeric(19, 4) NOT NULL,
+	"fee_amount" numeric(19, 4) DEFAULT '0.0000' NOT NULL,
+	"status" "ledger_schema"."transaction_status_enum" NOT NULL,
+	"gateway_reference" varchar(128),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"settled_at" timestamp with time zone,
+	CONSTRAINT "uq_payment_holds_transaction_id" UNIQUE("transaction_id"),
+	CONSTRAINT "chk_payment_holds_amount_positive" CHECK ("ledger_schema"."payment_holds"."amount" > 0),
+	CONSTRAINT "chk_payment_holds_fee_non_negative" CHECK ("ledger_schema"."payment_holds"."fee_amount" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "risk_schema"."el_nrp_snapshots" (
+	"snapshot_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"risk_profile_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"account_id" uuid NOT NULL,
+	"billing_cycle" char(7) NOT NULL,
+	"probability_of_default" numeric(6, 4) NOT NULL,
+	"exposure_at_default" numeric(19, 4) NOT NULL,
+	"loss_given_default" numeric(6, 4) NOT NULL,
+	"expected_loss" numeric(19, 4) NOT NULL,
+	"gross_profit" numeric(19, 4) NOT NULL,
+	"net_risk_adjusted_profit" numeric(19, 4) NOT NULL,
+	"overdraft_suspended" boolean DEFAULT false NOT NULL,
+	"evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_el_nrp_snapshots_account_cycle" UNIQUE("account_id","billing_cycle"),
+	CONSTRAINT "chk_el_nrp_snapshots_billing_cycle_format" CHECK ("risk_schema"."el_nrp_snapshots"."billing_cycle" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+	CONSTRAINT "chk_el_nrp_snapshots_ead_non_negative" CHECK ("risk_schema"."el_nrp_snapshots"."exposure_at_default" >= 0),
+	CONSTRAINT "chk_el_nrp_snapshots_el_non_negative" CHECK ("risk_schema"."el_nrp_snapshots"."expected_loss" >= 0),
+	CONSTRAINT "chk_el_nrp_snapshots_pd_valid" CHECK ("risk_schema"."el_nrp_snapshots"."probability_of_default" IN (0.0200, 0.1000, 0.2500, 0.5000)),
+	CONSTRAINT "chk_el_nrp_snapshots_lgd_fixed" CHECK ("risk_schema"."el_nrp_snapshots"."loss_given_default" = 0.7500)
+);
+--> statement-breakpoint
+CREATE TABLE "risk_schema"."risk_evaluations" (
+	"evaluation_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"risk_profile_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"account_id" uuid,
+	"trigger_reason" varchar(64) NOT NULL,
+	"kyc_score" integer NOT NULL,
+	"credit_score" integer NOT NULL,
+	"tenure_score" integer NOT NULL,
+	"penalty_flags" integer NOT NULL,
+	"trust_score" integer NOT NULL,
+	"risk_tier" "risk_schema"."risk_tier_enum" NOT NULL,
+	"assigned_overdraft_limit" numeric(19, 4) NOT NULL,
+	"evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "chk_risk_evaluations_trust_score_range" CHECK ("risk_schema"."risk_evaluations"."trust_score" BETWEEN 0 AND 100),
+	CONSTRAINT "chk_risk_evaluations_kyc_score_range" CHECK ("risk_schema"."risk_evaluations"."kyc_score" BETWEEN 0 AND 40),
+	CONSTRAINT "chk_risk_evaluations_credit_score_range" CHECK ("risk_schema"."risk_evaluations"."credit_score" BETWEEN 0 AND 35),
+	CONSTRAINT "chk_risk_evaluations_tenure_score_range" CHECK ("risk_schema"."risk_evaluations"."tenure_score" BETWEEN 0 AND 25),
+	CONSTRAINT "chk_risk_evaluations_penalty_flags_non_negative" CHECK ("risk_schema"."risk_evaluations"."penalty_flags" >= 0),
+	CONSTRAINT "chk_risk_evaluations_assigned_overdraft_non_negative" CHECK ("risk_schema"."risk_evaluations"."assigned_overdraft_limit" >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE "risk_schema"."trust_profiles" (
+	"risk_profile_id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"trust_score" integer NOT NULL,
+	"risk_tier" "risk_schema"."risk_tier_enum" NOT NULL,
+	"kyc_score" integer NOT NULL,
+	"credit_score" integer NOT NULL,
+	"tenure_score" integer NOT NULL,
+	"penalty_flags" integer DEFAULT 0 NOT NULL,
+	"probability_of_default" numeric(6, 4) NOT NULL,
+	"loss_given_default" numeric(6, 4) DEFAULT '0.7500' NOT NULL,
+	"consecutive_negative_cycles" integer DEFAULT 0 NOT NULL,
+	"overdraft_suspended" boolean DEFAULT false NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
+	"evaluated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_trust_profiles_user_id" UNIQUE("user_id"),
+	CONSTRAINT "chk_trust_profiles_trust_score_range" CHECK ("risk_schema"."trust_profiles"."trust_score" BETWEEN 0 AND 100),
+	CONSTRAINT "chk_trust_profiles_kyc_score_range" CHECK ("risk_schema"."trust_profiles"."kyc_score" BETWEEN 0 AND 40),
+	CONSTRAINT "chk_trust_profiles_credit_score_range" CHECK ("risk_schema"."trust_profiles"."credit_score" BETWEEN 0 AND 35),
+	CONSTRAINT "chk_trust_profiles_tenure_score_range" CHECK ("risk_schema"."trust_profiles"."tenure_score" BETWEEN 0 AND 25),
+	CONSTRAINT "chk_trust_profiles_penalty_flags_non_negative" CHECK ("risk_schema"."trust_profiles"."penalty_flags" >= 0),
+	CONSTRAINT "chk_trust_profiles_pd_valid" CHECK ("risk_schema"."trust_profiles"."probability_of_default" IN (0.0200, 0.1000, 0.2500, 0.5000)),
+	CONSTRAINT "chk_trust_profiles_lgd_fixed" CHECK ("risk_schema"."trust_profiles"."loss_given_default" = 0.7500),
+	CONSTRAINT "chk_trust_profiles_negative_cycles_non_negative" CHECK ("risk_schema"."trust_profiles"."consecutive_negative_cycles" >= 0),
+	CONSTRAINT "chk_trust_profiles_version_positive" CHECK ("risk_schema"."trust_profiles"."version" >= 1)
+);
+--> statement-breakpoint
+ALTER TABLE "accounts_schema"."account_daily_balances" ADD CONSTRAINT "account_daily_balances_account_id_accounts_account_id_fk" FOREIGN KEY ("account_id") REFERENCES "accounts_schema"."accounts"("account_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "audit_schema"."audit_logs" ADD CONSTRAINT "audit_logs_event_id_outbox_events_event_id_fk" FOREIGN KEY ("event_id") REFERENCES "audit_schema"."outbox_events"("event_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auth_schema"."mfa_backup_codes" ADD CONSTRAINT "mfa_backup_codes_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auth_schema"."mfa_factors" ADD CONSTRAINT "mfa_factors_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auth_schema"."password_history" ADD CONSTRAINT "password_history_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auth_schema"."recovery_tokens" ADD CONSTRAINT "recovery_tokens_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auth_schema"."sessions" ADD CONSTRAINT "sessions_user_id_users_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "auth_schema"."users"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ledger_schema"."journal_entries" ADD CONSTRAINT "journal_entries_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions"("transaction_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ledger_schema"."ledger_transactions" ADD CONSTRAINT "ledger_transactions_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants"("merchant_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ledger_schema"."payment_holds" ADD CONSTRAINT "payment_holds_transaction_id_ledger_transactions_transaction_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "ledger_schema"."ledger_transactions"("transaction_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ledger_schema"."payment_holds" ADD CONSTRAINT "payment_holds_merchant_id_merchants_merchant_id_fk" FOREIGN KEY ("merchant_id") REFERENCES "ledger_schema"."merchants"("merchant_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "risk_schema"."el_nrp_snapshots" ADD CONSTRAINT "el_nrp_snapshots_risk_profile_id_trust_profiles_risk_profile_id_fk" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles"("risk_profile_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "risk_schema"."risk_evaluations" ADD CONSTRAINT "risk_evaluations_risk_profile_id_trust_profiles_risk_profile_id_fk" FOREIGN KEY ("risk_profile_id") REFERENCES "risk_schema"."trust_profiles"("risk_profile_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_account_daily_balances_account_date_desc" ON "accounts_schema"."account_daily_balances" USING btree ("account_id","balance_date" desc);--> statement-breakpoint
+CREATE INDEX "idx_accounts_user_id" ON "accounts_schema"."accounts" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "idx_audit_logs_occurred_desc" ON "audit_schema"."audit_logs" USING btree ("occurred_at" desc,"audit_id" desc);--> statement-breakpoint
+CREATE INDEX "idx_audit_logs_actor_occurred" ON "audit_schema"."audit_logs" USING btree ("actor_id","occurred_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_login_logs_user_occurred" ON "audit_schema"."login_logs" USING btree ("user_id","occurred_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_login_logs_email_occurred" ON "audit_schema"."login_logs" USING btree ("email_attempted","occurred_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_outbox_events_pending_poll" ON "audit_schema"."outbox_events" USING btree ("seq_no") WHERE "audit_schema"."outbox_events"."status" = 'PENDING';--> statement-breakpoint
+CREATE INDEX "idx_mfa_backup_codes_user_unused" ON "auth_schema"."mfa_backup_codes" USING btree ("user_id") WHERE "auth_schema"."mfa_backup_codes"."used_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "idx_mfa_factors_user_active" ON "auth_schema"."mfa_factors" USING btree ("user_id") WHERE "auth_schema"."mfa_factors"."is_active" = true;--> statement-breakpoint
+CREATE INDEX "idx_password_history_user_created" ON "auth_schema"."password_history" USING btree ("user_id","created_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_recovery_tokens_user_expires" ON "auth_schema"."recovery_tokens" USING btree ("user_id","expires_at");--> statement-breakpoint
+CREATE INDEX "idx_sessions_user_revoked" ON "auth_schema"."sessions" USING btree ("user_id","revoked_at");--> statement-breakpoint
+CREATE INDEX "idx_idempotency_keys_expires_at" ON "ledger_schema"."idempotency_keys" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "idx_journal_entries_transaction_id" ON "ledger_schema"."journal_entries" USING btree ("transaction_id");--> statement-breakpoint
+CREATE INDEX "idx_journal_entries_account_created" ON "ledger_schema"."journal_entries" USING btree ("account_id","created_at" desc,"journal_entry_id" desc);--> statement-breakpoint
+CREATE INDEX "idx_ledger_tx_source_type_created" ON "ledger_schema"."ledger_transactions" USING btree ("source_account_id","transaction_type","created_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_ledger_tx_destination_created" ON "ledger_schema"."ledger_transactions" USING btree ("destination_account_id","created_at" desc);--> statement-breakpoint
+CREATE INDEX "idx_ledger_tx_aml_flagged" ON "ledger_schema"."ledger_transactions" USING btree ("created_at" desc) WHERE "ledger_schema"."ledger_transactions"."aml_flagged" = true;--> statement-breakpoint
+CREATE INDEX "idx_merchants_active" ON "ledger_schema"."merchants" USING btree ("is_active") WHERE "ledger_schema"."merchants"."is_active" = true;--> statement-breakpoint
+CREATE INDEX "idx_payment_holds_source_pending" ON "ledger_schema"."payment_holds" USING btree ("source_account_id") WHERE "ledger_schema"."payment_holds"."status" = 'PENDING_SETTLEMENT';--> statement-breakpoint
+CREATE INDEX "idx_el_nrp_snapshots_user_cycle" ON "risk_schema"."el_nrp_snapshots" USING btree ("user_id","billing_cycle" desc);--> statement-breakpoint
+CREATE INDEX "idx_risk_evaluations_user_evaluated" ON "risk_schema"."risk_evaluations" USING btree ("user_id","evaluated_at" desc);

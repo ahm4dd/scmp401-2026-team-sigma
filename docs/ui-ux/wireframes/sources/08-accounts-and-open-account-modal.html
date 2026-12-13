@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Accounts &amp; Open Account Modal — SIGMA Bank</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config">
+      globalThis.tailwind = globalThis.tailwind || {}
+      globalThis.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'surface': '#FAF8F5',
+              'on-surface': '#1C1917',
+              'surface-card': '#FFFFFF',
+              'on-surface-card': '#1C1917',
+              'surface-recessed': '#F2EEE8',
+              'on-surface-recessed': '#1C1917',
+              'on-surface-muted': '#57534E',
+              'outline': '#E6E1D8',
+              'primary': '#1E4337',
+              'on-primary': '#FFFFFF',
+              'primary-hover': '#163329',
+              'on-primary-hover': '#FFFFFF',
+              'primary-tint': '#ECF3F0',
+              'on-primary-tint': '#1E4337',
+              'error': '#991B1B',
+              'error-bg': '#FDF1F1',
+              'error-border': '#F5C2C2',
+              'caution': '#9A3412',
+              'caution-bg': '#FDF4EC',
+              'caution-border': '#F3D5B5',
+              'success': '#166534',
+              'success-bg': '#EFF7F1',
+              'success-border': '#C6E2CE',
+            },
+            borderRadius: {
+              sm: '6px',
+              DEFAULT: '10px',
+              md: '10px',
+              lg: '16px',
+              full: '9999px',
+            },
+            spacing: {
+              'gutter-xs': '4px',
+              'gutter-sm': '8px',
+              'gutter-md': '16px',
+              'gutter-lg': '24px',
+              'gutter-xl': '36px',
+              'section': '48px',
+              'page-margin': '24px',
+            },
+            fontFamily: {
+              display: ['"Plus Jakarta Sans"', 'sans-serif'],
+              balance: ['"Plus Jakarta Sans"', 'sans-serif'],
+              headline: ['"Plus Jakarta Sans"', 'sans-serif'],
+              title: ['"Plus Jakarta Sans"', 'sans-serif'],
+              body: ['"Plus Jakarta Sans"', 'sans-serif'],
+              label: ['"Plus Jakarta Sans"', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+            fontSize: {
+              'display-balance': [
+                '32px',
+                { lineHeight: '38px', letterSpacing: '-0.8px', fontWeight: '600' },
+              ],
+              'balance-card': [
+                '26px',
+                { lineHeight: '32px', letterSpacing: '-0.65px', fontWeight: '600' },
+              ],
+              'headline-lg': [
+                '24px',
+                { lineHeight: '30px', letterSpacing: '-0.6px', fontWeight: '600' },
+              ],
+              'headline-md': [
+                '20px',
+                { lineHeight: '26px', letterSpacing: '-0.5px', fontWeight: '600' },
+              ],
+              'title-md': [
+                '16px',
+                { lineHeight: '22px', letterSpacing: '-0.25px', fontWeight: '600' },
+              ],
+              'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+              'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0px', fontWeight: '400' }],
+              'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+              'label-sm': [
+                '12px',
+                { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' },
+              ],
+              'mono-otp': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+              'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+              'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+            },
+          },
+        },
+      }
+    </script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      .material-symbols-outlined {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      body {
+        font-family:
+          'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .font-mono-tabular {
+        font-family:
+          'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .whisper-shadow {
+        box-shadow:
+          0 1px 2px rgba(28, 25, 23, 0.04),
+          0 8px 24px -12px rgba(28, 25, 23, 0.06);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-surface text-on-surface font-body">
+    <div class="relative min-h-screen w-full flex">
+      <!-- Background Accounts Shell (muted behind scrim) -->
+      <aside
+        style="width: 232px"
+        class="bg-surface border-r border-outline shrink-0 flex flex-col justify-between p-5 min-h-screen opacity-55 pointer-events-none"
+        aria-hidden="true"
+      >
+        <div class="flex flex-col gap-7">
+          <div class="flex items-center gap-2.5 px-2 pt-1">
+            <div class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M12.5 3.25H4.25L8.75 8L4.25 12.75H12.5"
+                  stroke="#FFFFFF"
+                  stroke-width="1.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </div>
+            <span class="font-title text-title-md text-on-surface tracking-tight">SIGMA Bank</span>
+          </div>
+          <nav class="flex flex-col gap-1">
+            <span
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md">home</span>Overview
+            </span>
+            <span
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface-recessed text-on-surface font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md text-primary"
+                >account_balance_wallet</span
+              >Accounts
+            </span>
+            <span
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md">swap_horiz</span>Transfers
+            </span>
+            <span
+              class="flex items-center gap-2.5 px-3 py-2 rounded-md text-on-surface-muted font-label text-label-lg"
+            >
+              <span class="material-symbols-outlined text-title-md">payments</span>Payments
+            </span>
+          </nav>
+        </div>
+        <div class="pt-4 border-t border-outline flex flex-col gap-2 px-1">
+          <span class="font-label text-label-lg text-on-surface">Alice Carter</span>
+          <span
+            class="inline-flex items-center w-fit px-2 py-0.5 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+            >CUSTOMER · KYC Verified</span
+          >
+        </div>
+      </aside>
+
+      <div class="flex-1 min-w-0 flex flex-col opacity-55 pointer-events-none" aria-hidden="true">
+        <header
+          class="h-16 px-8 border-b border-outline bg-surface flex items-center justify-between shrink-0"
+        >
+          <p class="font-title text-title-md text-on-surface">Accounts</p>
+          <div class="flex items-center gap-3">
+            <span
+              class="px-3 py-1 rounded-full bg-surface-recessed border border-outline font-label text-label-sm text-on-surface-muted"
+              >Idle timeout · 14m</span
+            >
+            <span
+              class="h-9 px-4 rounded-md bg-primary text-on-primary font-label text-label-sm inline-flex items-center"
+              >+ Open Account</span
+            >
+          </div>
+        </header>
+        <div
+          class="flex-1 px-8 py-7 max-w-screen-xl w-full mx-auto grid grid-cols-12 gap-gutter-lg content-start"
+        >
+          <div class="col-span-12 flex flex-col gap-1">
+            <span class="font-label text-label-lg text-on-surface-muted"
+              >Alice Carter · Active Portfolio</span
+            >
+            <span class="font-display text-display-balance text-on-surface font-mono-tabular"
+              >$1,250.00</span
+            >
+          </div>
+          <div
+            class="col-span-6 bg-surface-card border border-outline rounded-lg p-7 flex flex-col gap-3"
+          >
+            <div class="flex justify-between">
+              <span class="font-title text-title-md">Current Account · SIGMA-000001</span>
+              <span class="px-2 py-0.5 rounded-full bg-success-bg text-success text-label-sm"
+                >ACTIVE</span
+              >
+            </div>
+            <span class="font-balance text-balance-card font-mono-tabular">$1,250.00</span>
+            <span class="text-body-sm text-on-surface-muted"
+              >Overdraft limit: $500.00 · Available: $1,750.00 · ETag: &quot;v2&quot;</span
+            >
+          </div>
+          <div
+            class="col-span-6 bg-surface-card border border-outline rounded-lg p-7 flex flex-col gap-3"
+          >
+            <div class="flex justify-between">
+              <span class="font-title text-title-md">Savings Eligibility (SR-2.3)</span>
+              <span
+                class="px-2 py-0.5 rounded-full bg-surface-recessed text-on-surface-muted text-label-sm"
+                >2.50% nominal p.a.</span
+              >
+            </div>
+            <span class="font-balance text-balance-card font-mono-tabular">$100.00 min</span>
+            <span class="text-body-sm text-on-surface-muted"
+              >Floor B_min: $100.00 · L_max: $0.00 · Daily min balance interest</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- Matte Scrim -->
+      <div
+        style="background-color: rgba(28, 25, 23, 0.24)"
+        class="fixed inset-0 z-40 flex items-center justify-center p-6"
+      >
+        <!-- 540px Open Account Dialog -->
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-title"
+          style="max-width: 540px"
+          class="w-full bg-surface-card border border-outline rounded-lg p-gutter-xl whisper-shadow flex flex-col gap-5"
+        >
+          <header class="flex items-start justify-between gap-4">
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-2">
+                <h1
+                  id="modal-title"
+                  data-design-text-token="headline-lg"
+                  class="font-headline text-headline-lg text-on-surface"
+                >
+                  Open a new account
+                </h1>
+                <span
+                  class="px-2 py-0.5 rounded-sm bg-surface-recessed border border-outline font-mono font-mono-tabular text-mono-sm text-on-surface-muted"
+                  >POST /api/v1/accounts</span
+                >
+              </div>
+              <p data-design-text-token="body-md" class="text-body-md text-on-surface-muted">
+                Risk-gated account creation evaluated against your Trust Score (<span
+                  class="font-mono font-mono-tabular text-on-surface"
+                  >LOW risk tier</span
+                >).
+              </p>
+            </div>
+            <a
+              href="./06-customer-dashboard.html"
+              aria-label="Close modal"
+              class="w-8 h-8 rounded-sm inline-flex items-center justify-center text-on-surface-muted hover:bg-surface-recessed hover:text-on-surface"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+            </a>
+          </header>
+
+          <form id="open-account-form" class="flex flex-col gap-4" novalidate>
+            <!-- Two tactile radio cards -->
+            <fieldset class="flex flex-col gap-2.5">
+              <legend class="sr-only">Account type</legend>
+
+              <label
+                class="cursor-pointer flex items-start gap-3 p-4 rounded-md border border-outline bg-surface-card"
+              >
+                <input
+                  type="radio"
+                  name="accountType"
+                  value="CURRENT"
+                  class="mt-0.5 text-primary border-outline"
+                />
+                <div class="flex flex-col gap-0.5">
+                  <div class="flex items-center gap-2">
+                    <span class="font-label text-label-lg text-on-surface"
+                      >Current Account (CURRENT)</span
+                    >
+                    <span class="font-mono font-mono-tabular text-mono-sm text-primary"
+                      >L_max: $500 / $200</span
+                    >
+                  </div>
+                  <span class="text-body-sm text-on-surface-muted tabular-nums">
+                    Low Risk (T &ge; 75): $500.00 overdraft · Medium Risk (50 &le; T &lt; 75):
+                    $200.00 overdraft · Opening deposit optional.
+                  </span>
+                </div>
+              </label>
+
+              <label
+                class="cursor-pointer flex items-start gap-3 p-4 rounded-md border border-primary bg-primary-tint/40"
+              >
+                <input
+                  type="radio"
+                  name="accountType"
+                  value="SAVINGS"
+                  checked
+                  class="mt-0.5 text-primary border-outline"
+                />
+                <div class="flex flex-col gap-0.5">
+                  <div class="flex items-center gap-2">
+                    <span class="font-label text-label-lg text-on-surface"
+                      >Savings Account (SAVINGS)</span
+                    >
+                    <span class="font-mono font-mono-tabular text-mono-sm text-success"
+                      >2.50% nominal p.a. · B_min $100.00</span
+                    >
+                  </div>
+                  <span class="text-body-sm text-on-surface-muted tabular-nums">
+                    Requires opening deposit &ge; $100.00 (<code class="font-mono text-mono-sm"
+                      >ERR_MIN_BALANCE_FLOOR</code
+                    >) · $0.00 overdraft · Monthly interest on min daily balance.
+                  </span>
+                </div>
+              </label>
+            </fieldset>
+
+            <!-- Opening Deposit (USD) -->
+            <label for="opening-deposit-input" class="flex flex-col gap-1.5 w-full">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-lg text-on-surface">Opening Deposit (USD)</span>
+                <span class="font-label text-label-sm text-primary"
+                  >Required &ge; $100.00 for Savings</span
+                >
+              </div>
+              <div class="relative flex items-center">
+                <span
+                  class="absolute left-3.5 font-mono font-mono-tabular text-mono-md text-on-surface-muted pointer-events-none"
+                  aria-hidden="true"
+                  >$</span
+                >
+                <input
+                  id="opening-deposit-input"
+                  name="openingDeposit"
+                  type="text"
+                  inputmode="decimal"
+                  value="250.00"
+                  placeholder="100.00"
+                  class="w-full h-11 pl-7 pr-3.5 rounded-md bg-surface-card border border-outline font-mono font-mono-tabular text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                />
+              </div>
+              <span class="text-body-sm text-on-surface-muted tabular-nums">
+                Single self-service deposit ceiling is
+                <strong class="text-on-surface font-medium">$50,000.00</strong> (<code
+                  class="font-mono font-mono-tabular text-mono-sm"
+                  >422 ERR_DEPOSIT_CEILING_EXCEEDED</code
+                >; AML flag &ge; $10,000.00).
+              </span>
+            </label>
+
+            <!-- Risk Gating Contract Reference Callout -->
+            <div
+              class="p-3 rounded-md bg-surface-recessed border border-outline flex flex-col gap-1 text-body-sm text-on-surface-muted"
+            >
+              <div class="flex items-center gap-1.5 text-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true"
+                  >shield</span
+                >
+                SR-2.1 Risk Eligibility Guards
+              </div>
+              <p class="tabular-nums">
+                High Risk (<code class="font-mono text-mono-sm">30 &le; T &lt; 50</code>) requesting
+                Current &rarr;
+                <code class="font-mono text-mono-sm text-error"
+                  >422 ERR_RISK_THRESHOLD_EXCEEDED</code
+                >.<br />
+                Critical (<code class="font-mono text-mono-sm">T &lt; 30</code>) &rarr;
+                <code class="font-mono text-mono-sm text-error"
+                  >422 ERR_KYC_MANUAL_REVIEW_REQUIRED</code
+                >
+                (staff review).
+              </p>
+            </div>
+
+            <!-- Quiet Footer -->
+            <footer class="pt-3 border-t border-outline flex items-center justify-end gap-3">
+              <a
+                href="./06-customer-dashboard.html"
+                class="h-11 px-4 rounded-md inline-flex items-center justify-center font-label text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface-recessed"
+              >
+                Cancel
+              </a>
+              <button
+                type="submit"
+                class="h-11 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-2 hover:bg-primary-hover"
+              >
+                Open Savings Account
+              </button>
+            </footer>
+          </form>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

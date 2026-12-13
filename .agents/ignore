@@ -1,0 +1,13 @@
+# Files no AI agent may read (gitignore syntax, one pattern per line).
+# Single source for .claude/settings.json, opencode.json and .geminiignore.
+# Edit here, then run `pnpm agents:sync`.
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.staging
+.env.test
+*.pem
+*.key
+*.p12

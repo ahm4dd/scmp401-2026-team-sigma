@@ -1,0 +1,43 @@
+{
+  "name": "scmp401-2026-team-sigma",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Team SIGMA secure web-based banking system",
+  "type": "module",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "lint:fix": "turbo run lint:fix",
+    "format": "turbo run format",
+    "format:check": "turbo run format:check",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "deps": "turbo run deps",
+    "agents:sync": "node .github/scripts/agents.mjs sync",
+    "agents:check": "node .github/scripts/agents.mjs check",
+    "issue:check": "node .github/scripts/issue.mjs check",
+    "issue:start": "node .github/scripts/issue.mjs start",
+    "check": "pnpm agents:check && pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "db:check-parity": "pnpm --filter @workspace/database db:check-parity",
+    "db:generate": "pnpm --filter @workspace/database db:generate",
+    "db:migrate": "pnpm --filter @workspace/database db:migrate",
+    "db:push": "pnpm --filter @workspace/database db:push",
+    "db:seed": "pnpm --filter @workspace/database db:seed",
+    "openapi:export": "pnpm --filter api openapi:export",
+    "api:types": "pnpm --filter @workspace/api-types api:gen"
+  },
+  "devDependencies": {
+    "@infra-x/code-quality": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:",
+    "typescript7": "catalog:"
+  },
+  "engines": {
+    "node": "^26.15.0"
+  },
+  "packageManager": "pnpm@12.28.0"
+}

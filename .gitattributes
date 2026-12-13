@@ -1,0 +1,23 @@
+# Normalize line endings: LF in the repository and working tree on every OS.
+* text=auto eol=lf
+
+# Shell scripts must stay LF even on Windows checkouts.
+*.sh text eol=lf
+
+# Diagram sources are XML; keep them diffable.
+*.drawio text eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+
+# Generated files: collapse in GitHub diffs
+pnpm-lock.yaml linguist-generated=true
+src/packages/api-types/src/** linguist-generated=true
+src/packages/database/drizzle/** linguist-generated=true

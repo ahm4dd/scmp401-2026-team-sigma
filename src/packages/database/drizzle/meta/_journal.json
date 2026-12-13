@@ -1,0 +1,111 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796983844562,
+      "tag": "0000_initial_five_schema_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796983850392,
+      "tag": "0001_roles_grants_triggers_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796993745576,
+      "tag": "0002_migrator_default_privileges",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796994229226,
+      "tag": "0003_column_level_update_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796999345629,
+      "tag": "0004_accounts_drop_static_balance_floor_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796999346004,
+      "tag": "0005_accounts_debit_floor_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796999745789,
+      "tag": "0006_ledger_gl_accounts_and_journal_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796999746147,
+      "tag": "0007_ledger_double_entry_and_reconciliation_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797000051000,
+      "tag": "0008_risk_last_evaluated_cycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797000051393,
+      "tag": "0009_risk_backfill_last_evaluated_cycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797008094645,
+      "tag": "0010_database_p2_p3_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797008109743,
+      "tag": "0011_reporting_views_and_recovery_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797019149195,
+      "tag": "0012_ledger_reversal_reference",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797019149609,
+      "tag": "0013_ledger_triggers_grants_and_views_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797031443199,
+      "tag": "0014_risk_el_nrp_snapshots_point_in_time",
+      "breakpoints": true
+    }
+  ]
+}

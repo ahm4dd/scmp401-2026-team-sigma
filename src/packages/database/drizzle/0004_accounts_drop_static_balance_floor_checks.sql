@@ -1,0 +1,2 @@
+ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT "chk_accounts_balance_within_overdraft";--> statement-breakpoint
+ALTER TABLE "accounts_schema"."accounts" DROP CONSTRAINT "chk_accounts_savings_balance_floor";
