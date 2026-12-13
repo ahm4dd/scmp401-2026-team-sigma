@@ -21,16 +21,13 @@ import { configureApp } from '@/create-app.js'
 import { FIELD_CRYPTO_TOKEN } from '@/modules/auth/application/ports/field-crypto.port.js'
 import { PASSWORD_HASHER_TOKEN } from '@/modules/auth/application/ports/password-hasher.port.js'
 import { TOTP_PORT_TOKEN } from '@/modules/auth/application/ports/totp.port.js'
-import {
-  decodeBase32,
-  generateHotpForStep,
-} from '@/modules/auth/infrastructure/adapters/rfc6238-totp.adapter.js'
 import { OutboxWorkerService } from '@/modules/outbox/application/services/outbox-worker.service.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import { connectTestDatabase } from './support/database.js'
+import { createTotpCodeIssuer } from './support/totp-codes.js'
 
 import type { FieldCryptoPort } from '@/modules/auth/application/ports/field-crypto.port.js'
 import type { PasswordHasherPort } from '@/modules/auth/application/ports/password-hasher.port.js'
@@ -41,6 +38,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Client, Pool } from 'pg'
 import type { Response as SupertestResponse } from 'supertest'
+
+const nextTotpCode = createTotpCodeIssuer()
 
 const SEED_SQL_URL = new URL('../../../../../docs/database/seed.sql', import.meta.url)
 const TEST_PASSWORD = 'SigmaBankPassword123!'
@@ -55,10 +54,6 @@ interface SeededUser {
 interface AuthSession {
   readonly cookieHeader: string
   readonly csrfToken: string
-}
-
-function generateTotpAt(base32Secret: string, timestampMs: number): string {
-  return generateHotpForStep(decodeBase32(base32Secret), Math.floor(timestampMs / 30_000))
 }
 
 function parseAuthCookies(rawSetCookie: string[] | string | undefined): AuthSession {
@@ -141,7 +136,7 @@ async function loginUser(app: NestExpressApplication, user: SeededUser): Promise
       : {
           email: user.email,
           password: TEST_PASSWORD,
-          totpCode: generateTotpAt(user.totpSecret, Date.now() - 30_000),
+          totpCode: await nextTotpCode(user.userId, user.totpSecret),
         }
   const res = await request(app.getHttpServer()).post('/api/v1/auth/login').send(body).expect(200)
   return parseAuthCookies(res.headers['set-cookie'])
@@ -345,7 +340,7 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .set(withCsrf(auditorSession))
       .send({
         action: 'ACCOUNT_FREEZE',
-        totpCode: generateTotpAt(auditorTotp, Date.now()),
+        totpCode: await nextTotpCode(auditorUser.userId, auditorTotp),
         accountId,
         reasonCode: 'FRAUD_SUSPECTED',
       })
@@ -406,7 +401,7 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .set(withCsrf(auditorSession))
       .send({
         action: 'ACCOUNT_FREEZE',
-        totpCode: generateTotpAt(auditorTotp, Date.now() + 30_000),
+        totpCode: await nextTotpCode(auditorUser.userId, auditorTotp),
         accountId,
         reasonCode: 'FRAUD_SUSPECTED',
       })
@@ -803,7 +798,7 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
       .set(withCsrf(staffSession))
       .send({
         action: 'ACCOUNT_FREEZE',
-        totpCode: generateTotpAt(staffTotp, Date.now()),
+        totpCode: await nextTotpCode(staffUser.userId, staffTotp),
         accountId: acc1Id,
         reasonCode: 'RISK_NRP_SUSPENSION',
       })

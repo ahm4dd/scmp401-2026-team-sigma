@@ -21,6 +21,7 @@ import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import { connectTestDatabase } from './support/database.js'
+import { createTotpCodeIssuer } from './support/totp-codes.js'
 
 import type {
   LockoutNoticeDispatchInput,
@@ -35,6 +36,8 @@ import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Client } from 'pg'
 import type { DestinationStream } from 'pino'
+
+const nextTotpCode = createTotpCodeIssuer()
 
 class SpyNotificationDispatcher implements NotificationDispatcherPort {
   passwordResets: PasswordResetDispatchInput[] = []
@@ -262,7 +265,7 @@ describe.runIf(hasInfra)(
 
     it('authenticates via 1-step inline TOTP and 2-step challenge, enforces TOTP replay & logout revocation (SR-1.1, UC-01)', async () => {
       const user = await provisionUser({ tag: 'login' })
-      const totp1 = generateTotpCode(user.totpSecret, Date.now())
+      const totp1 = await nextTotpCode(user.userId, user.totpSecret)
 
       // 1-step inline TOTP login
       const inlineRes = await request(app.getHttpServer())
@@ -333,7 +336,7 @@ describe.runIf(hasInfra)(
       expect(step1.body.mfaRequired).toBe(true)
       expect(step1.body.challengeToken).toMatch(/^mfa_chg_/u)
 
-      const totp2 = generateTotpCode(user2.totpSecret, Date.now())
+      const totp2 = await nextTotpCode(user2.userId, user2.totpSecret)
       const step2 = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/verify')
         .send({ challengeToken: step1.body.challengeToken, totpCode: totp2 })
@@ -350,7 +353,7 @@ describe.runIf(hasInfra)(
 
     it('enforces 3-in-5m lockout with Retry-After, session revocation, FROZEN block, and expired lockout auto-unlock (SR-1.2, SR-1.5)', async () => {
       const target = await provisionUser({ tag: 'lockout' })
-      const priorTotp = generateTotpCode(target.totpSecret, Date.now() - 30_000)
+      const priorTotp = await nextTotpCode(target.userId, target.totpSecret)
       const activeLogin = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: target.email, password: target.password, totpCode: priorTotp })
@@ -389,7 +392,7 @@ describe.runIf(hasInfra)(
         .expect(401)
 
       // Valid credentials still rejected while actively locked
-      const totpValid = generateTotpCode(target.totpSecret, Date.now())
+      const totpValid = await nextTotpCode(target.userId, target.totpSecret)
       const whileLocked = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: target.email, password: target.password, totpCode: totpValid })
@@ -423,7 +426,7 @@ describe.runIf(hasInfra)(
         authStatus: 'LOCKED',
         lockedUntil: new Date(Date.now() - 10_000),
       })
-      const expiredTotp = generateTotpCode(expiredLock.totpSecret, Date.now())
+      const expiredTotp = await nextTotpCode(expiredLock.userId, expiredLock.totpSecret)
       const unlockedRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: expiredLock.email, password: expiredLock.password, totpCode: expiredTotp })
@@ -433,7 +436,7 @@ describe.runIf(hasInfra)(
 
     it('enforces double-submit CSRF and RBAC with audit logging (SR-4.1, Rule 02)', async () => {
       const customer = await provisionUser({ tag: 'rbac' })
-      const totp = generateTotpCode(customer.totpSecret, Date.now())
+      const totp = await nextTotpCode(customer.userId, customer.totpSecret)
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: customer.email, password: customer.password, totpCode: totp })
@@ -473,7 +476,7 @@ describe.runIf(hasInfra)(
     it('issues and consumes single-use payload-bound step-up MFA proofs and locks on 3 bad step-up TOTPs', async () => {
       const customer = await provisionUser({ tag: 'stepup' })
       // Use -30s step for login and current step for step-up so steps do not collide
-      const loginTotp = generateTotpCode(customer.totpSecret, Date.now() - 30_000)
+      const loginTotp = await nextTotpCode(customer.userId, customer.totpSecret)
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: customer.email, password: customer.password, totpCode: loginTotp })
@@ -482,7 +485,7 @@ describe.runIf(hasInfra)(
 
       const fromAccountId = randomUUID()
       const toAccountId = randomUUID()
-      const stepUpTotp = generateTotpCode(customer.totpSecret, Date.now())
+      const stepUpTotp = await nextTotpCode(customer.userId, customer.totpSecret)
       const stepUpRes = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/step-up')
         .set('Cookie', `${cookies.sessionPair}; ${cookies.csrfPair}`)
@@ -586,7 +589,7 @@ describe.runIf(hasInfra)(
 
     it('completes password recovery, blocks last-5 password reuse, revokes sessions, and enforces >3 recovery limit (SR-1.3, UC-08)', async () => {
       const customer = await provisionUser({ tag: 'pwreset', password: 'InitialPassword!2026' })
-      const loginTotp = generateTotpCode(customer.totpSecret, Date.now() - 30_000)
+      const loginTotp = await nextTotpCode(customer.userId, customer.totpSecret)
       const loginRes = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: customer.email, password: customer.password, totpCode: loginTotp })
@@ -609,7 +612,7 @@ describe.runIf(hasInfra)(
       expect(notifications.passwordResets).toHaveLength(1)
 
       const resetToken = notifications.passwordResets[0]!.resetToken
-      const currentTotp = generateTotpCode(customer.totpSecret, Date.now())
+      const currentTotp = await nextTotpCode(customer.userId, customer.totpSecret)
 
       // Reusing current password fails with 422 ERR_PASSWORD_REUSE_NOT_ALLOWED
       const reuseRes = await request(app.getHttpServer())
@@ -683,7 +686,7 @@ describe.runIf(hasInfra)(
 
     it('recovers MFA via BACKUP_CODE and STAFF_KYC_VERIFICATION with 24h $200/day cooldown and unlocks LOCKED accounts (SR-1.4, SR-1.5)', async () => {
       const customer = await provisionUser({ tag: 'mfarec' })
-      const loginTotp = generateTotpCode(customer.totpSecret, Date.now())
+      const loginTotp = await nextTotpCode(customer.userId, customer.totpSecret)
       const custLogin = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: customer.email, password: customer.password, totpCode: loginTotp })
@@ -740,7 +743,8 @@ describe.runIf(hasInfra)(
         .send({
           email: customer.email,
           password: customer.password,
-          totpCode: generateTotpCode(customer.totpSecret, Date.now()),
+          // Old factor after recovery: must be rejected, so it does not need a fresh step.
+          totpCode: generateTotpCode(customer.totpSecret),
         })
         .expect(401)
       expect(oldFactorLogin.body.errorCode).toBe(ErrorCode.ERR_INVALID_CREDENTIALS)
@@ -750,15 +754,14 @@ describe.runIf(hasInfra)(
         .send({
           email: customer.email,
           password: customer.password,
-          // The current step was already claimed by this user's first login (one use per step
-          // per user, RFC 6238 §5.2), so use the adjacent step inside the +/-1 window.
-          totpCode: generateTotpCode(newTotpSecret, Date.now() + 30_000),
+          // Steps are spent per user, not per secret, so the issuer skips this user's earlier ones.
+          totpCode: await nextTotpCode(customer.userId, newTotpSecret),
         })
         .expect(200)
 
       // Staff KYC verification reference flow
       const staff = await provisionUser({ tag: 'staff', role: Role.BANK_STAFF })
-      const staffLoginTotp = generateTotpCode(staff.totpSecret, Date.now() - 30_000)
+      const staffLoginTotp = await nextTotpCode(staff.userId, staff.totpSecret)
       const staffLogin = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: staff.email, password: staff.password, totpCode: staffLoginTotp })
@@ -775,7 +778,7 @@ describe.runIf(hasInfra)(
         .send({
           email: kycTarget.email,
           password: kycTarget.password,
-          totpCode: generateTotpCode(kycTarget.totpSecret, Date.now()),
+          totpCode: await nextTotpCode(kycTarget.userId, kycTarget.totpSecret),
         })
         .expect(200)
       const targetCookies = parseSetCookies(targetLogin.headers['set-cookie'])
@@ -810,7 +813,7 @@ describe.runIf(hasInfra)(
           action: 'MFA_RECOVERY_REFERENCE',
           // One use per TOTP step per user: login took the previous step, this takes the
           // current one, and the unlock step-up below takes the next, so they never collide.
-          totpCode: generateTotpCode(staff.totpSecret, Date.now()),
+          totpCode: await nextTotpCode(staff.userId, staff.totpSecret),
           ...referenceBody,
         })
         .expect(200)
@@ -890,7 +893,7 @@ describe.runIf(hasInfra)(
         .expect(403)
       expect(missingStepUp.body.errorCode).toBe(ErrorCode.ERR_STEP_UP_MFA_REQUIRED)
 
-      const staffStepUpTotp = generateTotpCode(staff.totpSecret, Date.now() + 30_000)
+      const staffStepUpTotp = await nextTotpCode(staff.userId, staff.totpSecret)
       const unlockStepUp = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/step-up')
         .set('Cookie', `${staffCookies.sessionPair}; ${staffCookies.csrfPair}`)
@@ -924,14 +927,14 @@ describe.runIf(hasInfra)(
       // ADMIN_AUDITOR attempting to unlock a FROZEN user -> 403 ERR_ACCOUNT_FROZEN
       const auditor = await provisionUser({ tag: 'auditor', role: Role.ADMIN_AUDITOR })
       const frozenTarget = await provisionUser({ tag: 'frozunlock', authStatus: 'FROZEN' })
-      const auditorLoginTotp = generateTotpCode(auditor.totpSecret, Date.now() - 30_000)
+      const auditorLoginTotp = await nextTotpCode(auditor.userId, auditor.totpSecret)
       const auditorLogin = await request(app.getHttpServer())
         .post('/api/v1/auth/login')
         .send({ email: auditor.email, password: auditor.password, totpCode: auditorLoginTotp })
         .expect(200)
       const auditorCookies = parseSetCookies(auditorLogin.headers['set-cookie'])
 
-      const auditorStepUpTotp = generateTotpCode(auditor.totpSecret, Date.now())
+      const auditorStepUpTotp = await nextTotpCode(auditor.userId, auditor.totpSecret)
       const frozenStepUp = await request(app.getHttpServer())
         .post('/api/v1/auth/mfa/step-up')
         .set('Cookie', `${auditorCookies.sessionPair}; ${auditorCookies.csrfPair}`)
