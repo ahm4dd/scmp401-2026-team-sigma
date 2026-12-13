@@ -21,6 +21,7 @@ import { configureApp } from '@/create-app.js'
 import { FIELD_CRYPTO_TOKEN } from '@/modules/auth/application/ports/field-crypto.port.js'
 import { PASSWORD_HASHER_TOKEN } from '@/modules/auth/application/ports/password-hasher.port.js'
 import { TOTP_PORT_TOKEN } from '@/modules/auth/application/ports/totp.port.js'
+import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import { OutboxWorkerService } from '@/modules/outbox/application/services/outbox-worker.service.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
@@ -32,6 +33,7 @@ import { createTotpCodeIssuer } from './support/totp-codes.js'
 import type { FieldCryptoPort } from '@/modules/auth/application/ports/field-crypto.port.js'
 import type { PasswordHasherPort } from '@/modules/auth/application/ports/password-hasher.port.js'
 import type { TotpPort } from '@/modules/auth/application/ports/totp.port.js'
+import type { OutboxWriterPort } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import type { RiskEvaluationPort } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { NestExpressApplication } from '@nestjs/platform-express'
@@ -161,6 +163,84 @@ async function drainUntilAuditAction(
       break
     }
   }
+}
+
+interface ReportAuditRow {
+  readonly event_id: string
+  readonly event_type: string
+  readonly payload: {
+    readonly audit: Record<string, unknown>
+    readonly data: Record<string, unknown>
+  }
+}
+
+/** `outbox_events` rows of the report audit trail for exactly these request ids (DR-4, UC-09). */
+async function reportAuditRows(
+  pool: Pool,
+  requestIds: readonly string[],
+): Promise<readonly ReportAuditRow[]> {
+  const result = await pool.query<ReportAuditRow>(
+    `SELECT event_id::text AS event_id, event_type, payload
+       FROM audit_schema.outbox_events
+      WHERE event_type LIKE 'admin.report_%' AND payload->'audit'->>'requestId' = ANY($1::text[])
+      ORDER BY seq_no`,
+    [requestIds],
+  )
+  return result.rows
+}
+
+async function drainUntilAuditEvents(
+  worker: OutboxWorkerService,
+  pool: Pool,
+  eventIds: readonly string[],
+): Promise<void> {
+  for (let round = 0; round < 30; round++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await worker.processBatch(100)
+    // oxlint-disable-next-line no-await-in-loop
+    const audited = await pool.query<{ audited: string }>(
+      'SELECT count(*)::text AS audited FROM audit_schema.audit_logs WHERE event_id = ANY($1::uuid[])',
+      [eventIds],
+    )
+    if (audited.rows[0]?.audited === String(eventIds.length)) {
+      return
+    }
+  }
+  throw new Error('The outbox worker did not audit the report events in time.')
+}
+
+function reportAuditRowFor(rows: readonly ReportAuditRow[], requestId: string): ReportAuditRow {
+  const matching = rows.filter((row) => row.payload.audit['requestId'] === requestId)
+  const [row] = matching
+  if (matching.length !== 1 || row === undefined) {
+    throw new Error(
+      `Expected exactly one report audit row for ${requestId}, got ${matching.length}.`,
+    )
+  }
+  return row
+}
+
+function reportAuditEnvelope(action: string, actor: SeededUser, requestId: string) {
+  return {
+    actorId: actor.userId,
+    role: actor.role,
+    accountId: null,
+    action,
+    resourceType: 'admin_report',
+    resourceId: null,
+    amount: null,
+    outcome: 'SUCCESS',
+    reasonCode: null,
+    requestId,
+  }
+}
+
+function responseHeader(res: SupertestResponse, name: string): string {
+  const value: unknown = res.headers[name]
+  if (typeof value !== 'string') {
+    throw new TypeError(`Expected response header ${name}.`)
+  }
+  return value
 }
 
 describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4.1..4.4, ADR 0013)', () => {
@@ -854,5 +934,260 @@ describe('admin governance & sigma_reporting views HTTP + PG18 E2E (SR-1.5, SR-4
         matchCount: 0,
       },
     })
+  })
+
+  it('writes one hash-chained audit row per report view or export with actor, role, request id, filters and the export SHA-256 (DR-4, SR-4.2, UC-09, #149)', async () => {
+    const from = '2026-01-01T00:00:00.000Z'
+    const to = '2027-01-01T00:00:00.000Z'
+    const range = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+    const requestIds = {
+      json: `${globalThis.e2ePrefix}_rpt_json`,
+      csv: `${globalThis.e2ePrefix}_rpt_csv`,
+      pdf: `${globalThis.e2ePrefix}_rpt_pdf`,
+      staffJson: `${globalThis.e2ePrefix}_rpt_staff`,
+    }
+
+    const jsonRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/financial-summary?${range}`)
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', requestIds.json)
+      .expect(200)
+    const csvRes = await request(app.getHttpServer())
+      .get(
+        `/api/v1/admin/reports/security-audit?${range}&action=auth.account_locked&outcome=FAILURE&amlOnly=false&pageSize=10&format=csv`,
+      )
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', requestIds.csv)
+      .buffer(true)
+      .parse(parseBinaryResponse)
+      .expect(200)
+    const pdfRes = await request(app.getHttpServer())
+      .get('/api/v1/admin/reports/risk-exposure?tier=HIGH&negativeNrpOnly=true&format=pdf')
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', requestIds.pdf)
+      .buffer(true)
+      .parse(parseBinaryResponse)
+      .expect(200)
+    const staffJsonRes = await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/financial-summary?${range}`)
+      .set(withCsrf(staffSession))
+      .set('X-Request-Id', requestIds.staffJson)
+      .expect(200)
+    expect(responseHeader(jsonRes, 'x-request-id')).toBe(requestIds.json)
+    expect(responseHeader(csvRes, 'x-request-id')).toBe(requestIds.csv)
+    expect(responseHeader(pdfRes, 'x-request-id')).toBe(requestIds.pdf)
+    expect(responseHeader(staffJsonRes, 'x-request-id')).toBe(requestIds.staffJson)
+
+    const rows = await reportAuditRows(appPool, Object.values(requestIds))
+    expect(rows).toHaveLength(4)
+    const rowFor = (requestId: string) => reportAuditRowFor(rows, requestId)
+    const jsonRow = rowFor(requestIds.json)
+    expect(jsonRow.event_type).toBe('admin.report_generated')
+    expect(jsonRow.payload.audit).toMatchObject(
+      reportAuditEnvelope('admin.report_generated', auditorUser, requestIds.json),
+    )
+    expect(jsonRow.payload.data).toEqual({
+      reportType: 'FINANCIAL_SUMMARY',
+      format: 'json',
+      filters: { from, to },
+    })
+
+    const csvRow = rowFor(requestIds.csv)
+    expect(csvRow.event_type).toBe('admin.report_exported')
+    expect(csvRow.payload.audit).toMatchObject(
+      reportAuditEnvelope('admin.report_exported', auditorUser, requestIds.csv),
+    )
+    expect(csvRow.payload.data).toEqual({
+      reportType: 'SECURITY_AUDIT',
+      format: 'csv',
+      filters: {
+        from,
+        to,
+        action: 'auth.account_locked',
+        outcome: 'FAILURE',
+        amlOnly: false,
+        pageSize: 5000,
+        paged: false,
+      },
+      contentSha256: responseHeader(csvRes, 'x-content-sha256'),
+    })
+    expect(csvRow.payload.data['contentSha256']).toBe(
+      createHash('sha256')
+        .update(csvRes.body as Buffer)
+        .digest('hex'),
+    )
+
+    const pdfRow = rowFor(requestIds.pdf)
+    expect(pdfRow.event_type).toBe('admin.report_exported')
+    expect(pdfRow.payload.audit).toMatchObject(
+      reportAuditEnvelope('admin.report_exported', auditorUser, requestIds.pdf),
+    )
+    expect(pdfRow.payload.data).toEqual({
+      reportType: 'RISK_EXPOSURE',
+      format: 'pdf',
+      filters: { tier: 'HIGH', negativeNrpOnly: true },
+      contentSha256: responseHeader(pdfRes, 'x-content-sha256'),
+    })
+
+    const staffRow = rowFor(requestIds.staffJson)
+    expect(staffRow.payload.audit).toMatchObject(
+      reportAuditEnvelope('admin.report_generated', staffUser, requestIds.staffJson),
+    )
+
+    // The worker copies each row into the hash-chained audit_logs with the same action.
+    await drainUntilAuditEvents(
+      outboxWorker,
+      appPool,
+      rows.map((row) => row.event_id),
+    )
+    const audited = await appPool.query<{
+      event_id: string
+      action: string
+      actor_id: string
+      role: string
+      request_id: string
+      resource_type: string
+      outcome: string
+      entry_hash: string
+    }>(
+      `SELECT event_id::text AS event_id, action, actor_id::text AS actor_id, role::text AS role,
+              request_id, resource_type, outcome::text AS outcome, entry_hash
+         FROM audit_schema.audit_logs WHERE event_id = ANY($1::uuid[])`,
+      [rows.map((row) => row.event_id)],
+    )
+    expect(audited.rows).toHaveLength(4)
+    for (const row of rows) {
+      const entry = audited.rows.find((candidate) => candidate.event_id === row.event_id)
+      expect(entry).toMatchObject({
+        action: row.event_type,
+        actor_id: row.payload.audit['actorId'],
+        role: row.payload.audit['role'],
+        request_id: row.payload.audit['requestId'],
+        resource_type: 'admin_report',
+        outcome: 'SUCCESS',
+        entry_hash: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      })
+    }
+  })
+
+  it('records the validated filters of a paged security-audit view but never its cursor (#149)', async () => {
+    const range = `from=${encodeURIComponent('2020-01-01T00:00:00.000Z')}&to=${encodeURIComponent('2100-01-01T00:00:00.000Z')}`
+    const firstRequestId = `${globalThis.e2ePrefix}_rpt_page1`
+    const secondRequestId = `${globalThis.e2ePrefix}_rpt_page2`
+
+    const page1 = await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/security-audit?${range}&pageSize=1`)
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', firstRequestId)
+      .expect(200)
+    const cursor = String(securityAuditReportResponseSchema.parse(page1.body).entries.nextCursor)
+    expect(cursor).not.toBe('null')
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/admin/reports/security-audit?${range}&pageSize=1&cursor=${encodeURIComponent(cursor)}`,
+      )
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', secondRequestId)
+      .expect(200)
+
+    const rows = await reportAuditRows(appPool, [firstRequestId, secondRequestId])
+    expect(rows).toHaveLength(2)
+    expect(rows.map((row) => row.event_type)).toEqual([
+      'admin.report_generated',
+      'admin.report_generated',
+    ])
+    const [firstRow, secondRow] = rows
+    for (const [row, paged] of [
+      [firstRow, false],
+      [secondRow, true],
+    ] as const) {
+      expect(row?.payload.data).toEqual({
+        reportType: 'SECURITY_AUDIT',
+        format: 'json',
+        filters: {
+          from: '2020-01-01T00:00:00.000Z',
+          to: '2100-01-01T00:00:00.000Z',
+          amlOnly: false,
+          pageSize: 1,
+          paged,
+        },
+      })
+      expect(JSON.stringify(row?.payload)).not.toContain(cursor)
+    }
+  })
+
+  it('writes no report audit row for a 422 invalid range or cursor, a customer 403 or a 401 (#149)', async () => {
+    const range = `from=${encodeURIComponent('2026-01-01T00:00:00.000Z')}&to=${encodeURIComponent('2027-01-01T00:00:00.000Z')}`
+    const ids = {
+      badRange: `${globalThis.e2ePrefix}_rpt_422a`,
+      badCursor: `${globalThis.e2ePrefix}_rpt_422b`,
+      customer: `${globalThis.e2ePrefix}_rpt_403`,
+      anonymous: `${globalThis.e2ePrefix}_rpt_401`,
+    }
+
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/admin/reports/financial-summary?from=${encodeURIComponent('2027-01-01T00:00:00.000Z')}&to=${encodeURIComponent('2026-01-01T00:00:00.000Z')}&format=csv`,
+      )
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', ids.badRange)
+      .expect(422)
+    await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/security-audit?${range}&cursor=bad-cursor`)
+      .set(withCsrf(auditorSession))
+      .set('X-Request-Id', ids.badCursor)
+      .expect(422)
+    // The freeze test above revoked the customer's first session (SR-4.4); sign in again.
+    const freshCustomerSession = await loginUser(app, customer)
+    const forbidden = await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/financial-summary?${range}`)
+      .set(withCsrf(freshCustomerSession))
+      .set('X-Request-Id', ids.customer)
+      .expect(403)
+    expect(forbidden.body.errorCode).toBe(ErrorCode.ERR_FORBIDDEN_ROLE)
+    await request(app.getHttpServer())
+      .get(`/api/v1/admin/reports/risk-exposure`)
+      .set('X-Request-Id', ids.anonymous)
+      .expect(401)
+
+    expect(await reportAuditRows(appPool, Object.values(ids))).toHaveLength(0)
+    const customerReportRows = await appPool.query(
+      `SELECT 1 FROM audit_schema.outbox_events
+        WHERE event_type LIKE 'admin.report_%' AND payload->'audit'->>'actorId' = $1`,
+      [customer.userId],
+    )
+    expect(customerReportRows.rowCount).toBe(0)
+  })
+
+  it('fails closed: when the audit append fails the request fails and no report content is released (#149)', async () => {
+    const requestId = `${globalThis.e2ePrefix}_rpt_fail`
+    const writer = app.get<OutboxWriterPort>(OUTBOX_WRITER_PORT_TOKEN)
+    const appendSpy = vi
+      .spyOn(writer, 'append')
+      .mockRejectedValueOnce(new Error('simulated outbox failure'))
+
+    let res: SupertestResponse
+    let appendCalls: number
+    try {
+      res = await request(app.getHttpServer())
+        .get(
+          `/api/v1/admin/reports/financial-summary?from=${encodeURIComponent('2026-01-01T00:00:00.000Z')}&to=${encodeURIComponent('2027-01-01T00:00:00.000Z')}&format=csv`,
+        )
+        .set(withCsrf(auditorSession))
+        .set('X-Request-Id', requestId)
+        .expect(500)
+      appendCalls = appendSpy.mock.calls.length
+    } finally {
+      // Never leak the mock into later tests, even when the request or its status check fails.
+      appendSpy.mockRestore()
+    }
+
+    expect(appendCalls).toBe(1)
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/u)
+    expect(res.headers['x-content-sha256']).toBeUndefined()
+    expect(res.headers['content-disposition']).toBeUndefined()
+    // The unit of work reports any failure inside the audit transaction as ERR_TX_ROLLBACK.
+    expect(res.body.errorCode).toBe(ErrorCode.ERR_TX_ROLLBACK)
+    expect(await reportAuditRows(appPool, [requestId])).toHaveLength(0)
   })
 })

@@ -84,6 +84,18 @@ function exposureProfiles(body: Record<string, unknown>): readonly ExposureProfi
   return profiles.filter((item) => isExposureProfile(item))
 }
 
+function headerValue(headers: Record<string, unknown>, name: string): string | undefined {
+  const value = headers[name]
+  return typeof value === 'string' ? value : undefined
+}
+
+interface ReportRequest {
+  readonly format: 'json' | 'csv' | 'pdf'
+  readonly status: number
+  readonly requestId: string
+  readonly contentSha256: string | undefined
+}
+
 /** The JSON object a report response carries (the buffer parser keeps the raw bytes). */
 function jsonObject(res: { readonly body: unknown }): Record<string, unknown> {
   const parsed: unknown = JSON.parse(Buffer.from(res.body as Buffer).toString('utf8'))
@@ -111,6 +123,20 @@ describe('admin risk reporting (UR-9, SR-2.4, SR-4.1, SR-4.2, SR-4.3, SR-4.4, DR
   function report(session: Session, path: string, format?: 'json' | 'csv' | 'pdf') {
     const url = format === undefined ? path : `${path}&format=${format}`
     return authedGet(harness, session, url).buffer(true).parse(binaryParser)
+  }
+
+  async function generate(
+    session: Session,
+    path: string,
+    format: 'json' | 'csv' | 'pdf',
+  ): Promise<ReportRequest> {
+    const res = await report(session, path, format)
+    return {
+      format,
+      status: res.status,
+      requestId: headerValue(res.headers, 'x-request-id') ?? '',
+      contentSha256: headerValue(res.headers, 'x-content-sha256'),
+    }
   }
 
   /** A MEDIUM-tier customer (T = 60, PD 0.1000) with a negative-NRP billing cycle on record. */
@@ -225,35 +251,108 @@ describe('admin risk reporting (UR-9, SR-2.4, SR-4.1, SR-4.2, SR-4.3, SR-4.4, DR
     })
   })
 
-  describe('S14 report audit rows (DR-4, known defect #149)', () => {
+  describe('S14 report audit rows (DR-4, SR-4.2, UC-09)', () => {
     let reader: Session
-    let generation: { readonly json: number; readonly csv: number }
+    let generation: {
+      readonly json: ReportRequest
+      readonly csv: ReportRequest
+      readonly pdf: ReportRequest
+    }
 
-    // Setup lives here, not in the `it.fails` body: a setup failure must never count as the
-    // expected failure of the audit assertion.
+    // Setup lives here, not in the test body: a setup failure must never read as an audit failure.
     beforeAll(async () => {
       reader = await createStaffSession(harness, Role.ADMIN_AUDITOR, 's14_audit_reader')
-      const json = await report(reader, REPORT_PATHS.financialSummary, 'json')
-      const csv = await report(reader, REPORT_PATHS.financialSummary, 'csv')
-      generation = { json: json.status, csv: csv.status }
+      const json = await generate(reader, REPORT_PATHS.financialSummary, 'json')
+      const csv = await generate(reader, REPORT_PATHS.financialSummary, 'csv')
+      const pdf = await generate(reader, REPORT_PATHS.securityAudit, 'pdf')
+      generation = { json, csv, pdf }
     })
 
-    it('S14 DR-4 generates one JSON view and one CSV export for the audit-row check (setup)', () => {
-      expect(generation).toEqual({ json: 200, csv: 200 })
+    it('S14 DR-4 generates one JSON view, one CSV export and one PDF export for the audit-row check (setup)', () => {
+      expect([generation.json.status, generation.csv.status, generation.pdf.status]).toEqual([
+        200, 200, 200,
+      ])
+      expect(Object.values(generation).every((entry) => entry.requestId !== '')).toBe(true)
     })
 
-    // When #149 is fixed this test turns red (it.fails expects a failure), so remove `.fails` in that PR.
-    it.fails('S14 DR-4 audits report generation: admin.report_generated for JSON and admin.report_exported for CSV/PDF exports (known defect #149: reports are only logged, never written to the outbox)', async () => {
-      const rows = await harness.pool.query<{ event_type: string }>(
-        `SELECT event_type FROM audit_schema.outbox_events
-          WHERE payload->'audit'->>'actorId' = $1 AND event_type LIKE 'admin.report_%'`,
+    it('S14 DR-4 audits report generation: admin.report_generated for a JSON view and admin.report_exported for CSV and PDF exports, with actor, role, request id and the export SHA-256', async () => {
+      const rows = await harness.pool.query<{
+        event_id: string
+        event_type: string
+        payload: {
+          audit: Record<string, unknown>
+          data: Record<string, unknown>
+        }
+      }>(
+        `SELECT event_id::text AS event_id, event_type, payload FROM audit_schema.outbox_events
+          WHERE payload->'audit'->>'actorId' = $1 AND event_type LIKE 'admin.report_%'
+          ORDER BY seq_no`,
         [reader.user.userId],
       )
 
-      expect(rows.rows.map((row) => row.event_type).toSorted()).toEqual([
+      expect(rows.rows).toHaveLength(3)
+      const rowFor = (requestId: string) =>
+        single(
+          rows.rows.filter((row) => row.payload.audit['requestId'] === requestId),
+          `audit row for request ${requestId}`,
+        )
+      const json = rowFor(generation.json.requestId)
+      const csv = rowFor(generation.csv.requestId)
+      const pdf = rowFor(generation.pdf.requestId)
+      const expectedAudit = (action: string, requestId: string) => ({
+        actorId: reader.user.userId,
+        role: Role.ADMIN_AUDITOR,
+        accountId: null,
+        action,
+        resourceType: 'admin_report',
+        resourceId: null,
+        amount: null,
+        outcome: 'SUCCESS',
+        reasonCode: null,
+        requestId,
+      })
+
+      expect(json.event_type).toBe('admin.report_generated')
+      expect(json.payload.audit).toMatchObject(
+        expectedAudit('admin.report_generated', generation.json.requestId),
+      )
+      expect(json.payload.data).toEqual({
+        reportType: 'FINANCIAL_SUMMARY',
+        format: 'json',
+        filters: { from: FROM, to: TO },
+      })
+      expect(csv.event_type).toBe('admin.report_exported')
+      expect(csv.payload.audit).toMatchObject(
+        expectedAudit('admin.report_exported', generation.csv.requestId),
+      )
+      expect(csv.payload.data).toEqual({
+        reportType: 'FINANCIAL_SUMMARY',
+        format: 'csv',
+        filters: { from: FROM, to: TO },
+        contentSha256: generation.csv.contentSha256,
+      })
+      expect(pdf.event_type).toBe('admin.report_exported')
+      expect(pdf.payload.audit).toMatchObject(
+        expectedAudit('admin.report_exported', generation.pdf.requestId),
+      )
+      expect(pdf.payload.data).toEqual({
+        reportType: 'SECURITY_AUDIT',
+        format: 'pdf',
+        filters: { from: FROM, to: TO, amlOnly: false, pageSize: 5000, paged: false },
+        contentSha256: generation.pdf.contentSha256,
+      })
+      expect(generation.csv.contentSha256).toMatch(/^[0-9a-f]{64}$/u)
+      expect(generation.pdf.contentSha256).toMatch(/^[0-9a-f]{64}$/u)
+
+      const eventIds = rows.rows.map((row) => row.event_id)
+      await harness.drainOutbox({ eventIds })
+      const audited = await auditLogsForEvents(harness.pool, eventIds)
+      expect(audited.map((entry) => entry.action).toSorted()).toEqual([
+        'admin.report_exported',
         'admin.report_exported',
         'admin.report_generated',
       ])
+      expect(audited.every((entry) => entry.outcome === 'SUCCESS')).toBe(true)
     })
   })
 

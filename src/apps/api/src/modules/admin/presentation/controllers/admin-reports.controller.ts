@@ -1,4 +1,4 @@
-import { Controller, Get, Logger, Query, Req, Res, StreamableFile } from '@nestjs/common'
+import { Controller, Get, Query, Req, Res, StreamableFile } from '@nestjs/common'
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
 import {
   financialSummaryReportQuerySchema,
@@ -16,6 +16,7 @@ import { AdminReportsService } from '@/modules/admin/application/services/admin-
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { Roles } from '@/shared-kernel/infrastructure/decorators/roles.decorator.js'
 
+import type { AdminReportActor } from '@/modules/admin/application/services/admin-outbox.mapper.js'
 import type { RenderedReportResult } from '@/modules/admin/application/services/admin-reports.service.js'
 import type {
   FinancialSummaryReportQuery,
@@ -29,34 +30,25 @@ import type { z } from 'zod'
 @Controller('admin/reports')
 @Roles(Role.BANK_STAFF, Role.ADMIN_AUDITOR)
 export class AdminReportsController {
-  readonly #logger = new Logger(AdminReportsController.name)
-
   constructor(
     private readonly adminReportsService: AdminReportsService,
     private readonly cls: ClsService,
   ) {}
 
+  #actorOf(req: Request): AdminReportActor {
+    const actor = extractAuthenticatedActor(req)
+    return {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      requestId: extractRequestId(req, this.cls),
+    }
+  }
+
   #sendRenderedReport<TJson>(
-    req: Request,
     res: Response,
-    reportType: 'FINANCIAL_SUMMARY' | 'SECURITY_AUDIT' | 'RISK_EXPOSURE',
     rendered: RenderedReportResult<TJson>,
     jsonSchema: z.ZodType<TJson>,
   ): TJson | StreamableFile {
-    const actor = extractAuthenticatedActor(req)
-    const requestId = extractRequestId(req, this.cls)
-
-    this.#logger.log({
-      eventType: rendered.format === 'json' ? 'admin.report_generated' : 'admin.report_exported',
-      reportType,
-      format: rendered.format,
-      actorId: actor.userId,
-      actorRole: actor.role,
-      requestId,
-      ...(rendered.format === 'json' ? {} : { contentSha256: rendered.document.sha256Hex }),
-      message: 'Administrative report generated',
-    })
-
     res.setHeader('Cache-Control', 'no-store')
     if (rendered.format === 'json') {
       return jsonSchema.parse(rendered.payload)
@@ -97,23 +89,24 @@ export class AdminReportsController {
     description: 'Invalid Date Range',
     standardSchema: problemDetailsSchema,
   })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal Server Error',
+    standardSchema: problemDetailsSchema,
+  })
   async getFinancialSummaryReport(
     @Query({ schema: financialSummaryReportQuerySchema }) query: FinancialSummaryReportQuery,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const actor = this.#actorOf(req)
     const rendered = await this.adminReportsService.generateFinancialSummary({
       from: query.from,
       to: query.to,
       format: query.format,
+      actor,
     })
-    return this.#sendRenderedReport(
-      req,
-      res,
-      'FINANCIAL_SUMMARY',
-      rendered,
-      financialSummaryReportResponseSchema,
-    )
+    return this.#sendRenderedReport(res, rendered, financialSummaryReportResponseSchema)
   }
 
   @Get('security-audit')
@@ -145,11 +138,17 @@ export class AdminReportsController {
     description: 'Invalid Date Range or Cursor',
     standardSchema: problemDetailsSchema,
   })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal Server Error',
+    standardSchema: problemDetailsSchema,
+  })
   async getSecurityAuditReport(
     @Query({ schema: securityAuditReportQuerySchema }) query: SecurityAuditReportQuery,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const actor = this.#actorOf(req)
     const rendered = await this.adminReportsService.generateSecurityAudit({
       from: query.from,
       to: query.to,
@@ -159,14 +158,9 @@ export class AdminReportsController {
       ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
       pageSize: query.pageSize,
       format: query.format,
+      actor,
     })
-    return this.#sendRenderedReport(
-      req,
-      res,
-      'SECURITY_AUDIT',
-      rendered,
-      securityAuditReportResponseSchema,
-    )
+    return this.#sendRenderedReport(res, rendered, securityAuditReportResponseSchema)
   }
 
   @Get('risk-exposure')
@@ -197,22 +191,23 @@ export class AdminReportsController {
     description: 'Validation Failed',
     standardSchema: problemDetailsSchema,
   })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal Server Error',
+    standardSchema: problemDetailsSchema,
+  })
   async getRiskExposureReport(
     @Query({ schema: riskExposureReportQuerySchema }) query: RiskExposureReportQuery,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const actor = this.#actorOf(req)
     const rendered = await this.adminReportsService.generateRiskExposure({
       ...(query.tier === undefined ? {} : { tier: query.tier }),
       negativeNrpOnly: query.negativeNrpOnly,
       format: query.format,
+      actor,
     })
-    return this.#sendRenderedReport(
-      req,
-      res,
-      'RISK_EXPOSURE',
-      rendered,
-      riskExposureReportResponseSchema,
-    )
+    return this.#sendRenderedReport(res, rendered, riskExposureReportResponseSchema)
   }
 }

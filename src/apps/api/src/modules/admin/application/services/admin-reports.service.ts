@@ -2,13 +2,18 @@ import { Inject, Injectable } from '@nestjs/common'
 
 import { exportToCsv } from '@/modules/admin/application/exporters/csv-exporter.js'
 import { exportToPdf } from '@/modules/admin/application/exporters/pdf-exporter.js'
+import { ADMIN_UNIT_OF_WORK_TOKEN } from '@/modules/admin/application/ports/admin-unit-of-work.port.js'
 import { REPORTING_REPOSITORY_PORT_TOKEN } from '@/modules/admin/application/ports/reporting.repository.port.js'
+import { toAdminReportOutboxMessage } from '@/modules/admin/application/services/admin-outbox.mapper.js'
+import { OUTBOX_WRITER_PORT_TOKEN } from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import { CLOCK_PORT_TOKEN } from '@/shared-kernel/application/ports/clock.port.js'
+import { ID_GENERATOR_PORT_TOKEN } from '@/shared-kernel/application/ports/id-generator.port.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 import { Money } from '@/shared-kernel/domain/value-objects/money.vo.js'
 
 import type { ExportedDocument } from '@/modules/admin/application/exporters/csv-exporter.js'
+import type { AdminUnitOfWorkPort } from '@/modules/admin/application/ports/admin-unit-of-work.port.js'
 import type {
   FinancialSummaryViewRow,
   ReportAuditOutcomeValue,
@@ -17,9 +22,46 @@ import type {
   ReportingRepositoryPort,
   RiskExposureViewRow,
 } from '@/modules/admin/application/ports/reporting.repository.port.js'
+import type {
+  AdminReportActor,
+  AdminReportTypeValue,
+} from '@/modules/admin/application/services/admin-outbox.mapper.js'
+import type {
+  OutboxJsonValue,
+  OutboxWriterPort,
+} from '@/modules/outbox/application/ports/outbox-writer.port.js'
 import type { ClockPort } from '@/shared-kernel/application/ports/clock.port.js'
+import type { IdGeneratorPort } from '@/shared-kernel/application/ports/id-generator.port.js'
 
 export type ReportFormatValue = 'json' | 'csv' | 'pdf'
+
+export interface FinancialSummaryReportInput {
+  readonly from: string
+  readonly to: string
+  readonly format: ReportFormatValue
+}
+
+export interface SecurityAuditReportInput {
+  readonly from: string
+  readonly to: string
+  readonly action?: string
+  readonly outcome?: ReportAuditOutcomeValue
+  readonly amlOnly: boolean
+  readonly cursor?: string
+  readonly pageSize: number
+  readonly format: ReportFormatValue
+}
+
+export interface RiskExposureReportInput {
+  readonly tier?: ReportRiskTierValue
+  readonly negativeNrpOnly: boolean
+  readonly format: ReportFormatValue
+}
+
+interface ValidatedDateRange {
+  readonly from: Date
+  readonly to: Date
+}
 
 export interface FinancialSummaryActivityMetric {
   readonly count: number
@@ -237,10 +279,22 @@ function decodeSecurityAuditCursor(rawCursor: string): {
   }
 }
 
-function assertValidDateRange(
-  fromRaw: string,
-  toRaw: string,
-): { readonly from: Date; readonly to: Date } {
+/**
+ * Rows the security-audit query reads: an export with no cursor is capped at
+ * `MAX_EXPORT_AUDIT_ROWS`, everything else uses the requested page size. The render path and the
+ * audit row both use this, so the audited `pageSize` is always the one actually applied.
+ */
+function effectiveSecurityAuditPageSize(input: {
+  readonly format: ReportFormatValue
+  readonly cursor?: string
+  readonly pageSize: number
+}): number {
+  return input.format !== 'json' && input.cursor === undefined
+    ? MAX_EXPORT_AUDIT_ROWS
+    : input.pageSize
+}
+
+function assertValidDateRange(fromRaw: string, toRaw: string): ValidatedDateRange {
   const from = new Date(fromRaw)
   const to = new Date(toRaw)
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from.getTime() > to.getTime()) {
@@ -260,14 +314,94 @@ export class AdminReportsService {
     private readonly reportingRepository: ReportingRepositoryPort,
     @Inject(CLOCK_PORT_TOKEN)
     private readonly clock: ClockPort,
+    @Inject(ADMIN_UNIT_OF_WORK_TOKEN)
+    private readonly unitOfWork: AdminUnitOfWorkPort,
+    @Inject(OUTBOX_WRITER_PORT_TOKEN)
+    private readonly outboxWriter: OutboxWriterPort,
+    @Inject(ID_GENERATOR_PORT_TOKEN)
+    private readonly idGenerator: IdGeneratorPort,
   ) {}
 
-  async generateFinancialSummary(input: {
-    readonly from: string
-    readonly to: string
-    readonly format: ReportFormatValue
-  }): Promise<RenderedReportResult<FinancialSummaryReportData>> {
-    const { from, to } = assertValidDateRange(input.from, input.to)
+  async generateFinancialSummary(
+    input: FinancialSummaryReportInput & { readonly actor: AdminReportActor },
+  ): Promise<RenderedReportResult<FinancialSummaryReportData>> {
+    const range = assertValidDateRange(input.from, input.to)
+    const rendered = await this.#renderFinancialSummary(input, range)
+    await this.#recordReportAccess(
+      'FINANCIAL_SUMMARY',
+      rendered,
+      { from: range.from.toISOString(), to: range.to.toISOString() },
+      input.actor,
+    )
+    return rendered
+  }
+
+  async generateSecurityAudit(
+    input: SecurityAuditReportInput & { readonly actor: AdminReportActor },
+  ): Promise<RenderedReportResult<SecurityAuditReportData>> {
+    const range = assertValidDateRange(input.from, input.to)
+    const rendered = await this.#renderSecurityAudit(input, range)
+    await this.#recordReportAccess(
+      'SECURITY_AUDIT',
+      rendered,
+      {
+        from: range.from.toISOString(),
+        to: range.to.toISOString(),
+        ...(input.action === undefined ? {} : { action: input.action }),
+        ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
+        amlOnly: input.amlOnly,
+        pageSize: effectiveSecurityAuditPageSize(input),
+        paged: input.cursor !== undefined,
+      },
+      input.actor,
+    )
+    return rendered
+  }
+
+  async generateRiskExposure(
+    input: RiskExposureReportInput & { readonly actor: AdminReportActor },
+  ): Promise<RenderedReportResult<RiskExposureReportData>> {
+    const rendered = await this.#renderRiskExposure(input)
+    await this.#recordReportAccess(
+      'RISK_EXPOSURE',
+      rendered,
+      {
+        ...(input.tier === undefined ? {} : { tier: input.tier }),
+        negativeNrpOnly: input.negativeNrpOnly,
+      },
+      input.actor,
+    )
+    return rendered
+  }
+
+  /**
+   * Appends the audit outbox row for one successful view or export (DR-4, SR-4.2, UC-09) and fails
+   * closed: it runs after rendering and before the result is released, so a report is never
+   * returned without its audit row. Infrastructure maps database failures to `DomainError`.
+   */
+  async #recordReportAccess<TJson>(
+    reportType: AdminReportTypeValue,
+    rendered: RenderedReportResult<TJson>,
+    filters: Readonly<Record<string, OutboxJsonValue>>,
+    actor: AdminReportActor,
+  ): Promise<void> {
+    const message = toAdminReportOutboxMessage({
+      eventId: this.idGenerator.nextId(),
+      reportType,
+      format: rendered.format,
+      filters,
+      ...(rendered.format === 'json' ? {} : { contentSha256: rendered.document.sha256Hex }),
+      actor,
+      occurredAt: this.clock.now(),
+    })
+    await this.unitOfWork.run((tx) => this.outboxWriter.append(tx, [message]))
+  }
+
+  async #renderFinancialSummary(
+    input: FinancialSummaryReportInput,
+    range: ValidatedDateRange,
+  ): Promise<RenderedReportResult<FinancialSummaryReportData>> {
+    const { from, to } = range
     const rows = await this.reportingRepository.queryFinancialSummary(from, to)
     const generatedAt = this.clock.now().toISOString()
 
@@ -413,21 +547,14 @@ export class AdminReportsService {
     return { format: 'json', payload: report }
   }
 
-  async generateSecurityAudit(input: {
-    readonly from: string
-    readonly to: string
-    readonly action?: string
-    readonly outcome?: ReportAuditOutcomeValue
-    readonly amlOnly: boolean
-    readonly cursor?: string
-    readonly pageSize: number
-    readonly format: ReportFormatValue
-  }): Promise<RenderedReportResult<SecurityAuditReportData>> {
-    const { from, to } = assertValidDateRange(input.from, input.to)
+  async #renderSecurityAudit(
+    input: SecurityAuditReportInput,
+    range: ValidatedDateRange,
+  ): Promise<RenderedReportResult<SecurityAuditReportData>> {
+    const { from, to } = range
     const decodedCursor =
       input.cursor === undefined ? undefined : decodeSecurityAuditCursor(input.cursor)
-    const effectivePageSize =
-      input.format !== 'json' && input.cursor === undefined ? MAX_EXPORT_AUDIT_ROWS : input.pageSize
+    const effectivePageSize = effectiveSecurityAuditPageSize(input)
     const result = await this.reportingRepository.querySecurityAudit({
       from,
       to,
@@ -533,11 +660,9 @@ export class AdminReportsService {
     return { format: 'json', payload: report }
   }
 
-  async generateRiskExposure(input: {
-    readonly tier?: ReportRiskTierValue
-    readonly negativeNrpOnly: boolean
-    readonly format: ReportFormatValue
-  }): Promise<RenderedReportResult<RiskExposureReportData>> {
+  async #renderRiskExposure(
+    input: RiskExposureReportInput,
+  ): Promise<RenderedReportResult<RiskExposureReportData>> {
     const rows = await this.reportingRepository.queryRiskExposure({
       ...(input.tier === undefined ? {} : { tier: input.tier }),
       negativeNrpOnly: input.negativeNrpOnly,
