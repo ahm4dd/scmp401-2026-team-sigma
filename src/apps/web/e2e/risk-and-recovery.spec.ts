@@ -1,3 +1,4 @@
+import { expectNoA11yViolations } from './support/a11y.js'
 import { countOwnAccounts, expectGuardedRequest, isApiCall } from './support/api.js'
 import { BOB } from './support/personas.js'
 import { expectProblem } from './support/problem.js'
@@ -12,6 +13,7 @@ test.describe('risk and recovery (UC-02, UC-08)', () => {
     await page.getByRole('button', { name: 'Open New Account' }).click()
     const dialog = page.getByRole('dialog', { name: 'Open a new account' })
     await dialog.getByRole('radio', { name: /Current Account/u }).check()
+    await expectNoA11yViolations(dialog, 'open-account dialog')
     const create = page.waitForResponse(isApiCall('POST', '/api/v1/accounts'))
     await dialog.getByRole('button', { name: 'Open Account' }).click()
     const response = await create
@@ -33,6 +35,7 @@ test.describe('risk and recovery (UC-02, UC-08)', () => {
     await page.getByLabel('New Password', { exact: true }).fill('E2eNeverStored!2026')
     // A syntactically valid code: the token is checked first, so no TOTP step is spent.
     await enterOtp(page, '000000')
+    await expectNoA11yViolations(page.getByRole('main'), 'password recovery form')
     const confirm = page.waitForResponse(isApiCall('POST', '/api/v1/auth/recover/password/confirm'))
     await page.getByRole('button', { name: 'Update Password & Sign Out Other Devices' }).click()
     await expectProblem(page.getByRole('alert'), await confirm, {

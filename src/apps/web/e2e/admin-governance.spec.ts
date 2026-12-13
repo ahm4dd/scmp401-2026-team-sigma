@@ -1,5 +1,6 @@
 import { accountResponseSchema } from '@workspace/contracts/accounts'
 
+import { expectNoA11yViolations } from './support/a11y.js'
 import { apiUrl, csrfToken, expectGuardedRequest, isApiCall, readAccount } from './support/api.js'
 import { ALICE, AUDITOR, BOB, BOB_SAVINGS, STAFF } from './support/personas.js'
 import { expectProblem, expectProblemResponse } from './support/problem.js'
@@ -12,28 +13,30 @@ const BOB_GOVERNANCE_PATH = `/admin/accounts?accountId=${BOB_SAVINGS.accountId}`
 const STRONG_ETAG = /^"v\d+"$/u
 
 /** Staff unfreeze through the API, used only to undo a freeze a failed run left behind. */
-async function unfreezeIfFrozen(staff: Page): Promise<void> {
+async function restoreBobToActive(staff: Page): Promise<void> {
   const current = await staff.request.get(apiUrl(`/api/v1/accounts/${BOB_SAVINGS.accountId}`))
-  if (current.status() !== 200) {
-    return
-  }
+  expect(current.status(), 'read Bob before restore').toBe(200)
   const account = accountResponseSchema.parse(await current.json())
-  if (account.accountStatus !== 'FROZEN') {
+  if (account.accountStatus === 'ACTIVE') {
     return
   }
-  await staff.request.post(apiUrl(`/api/v1/accounts/${BOB_SAVINGS.accountId}/unfreeze`), {
-    headers: {
-      'Content-Type': 'application/json',
-      'If-Match': current.headers()['etag'] ?? '',
-      'X-CSRF-Token': await csrfToken(staff),
+  const restored = await staff.request.post(
+    apiUrl(`/api/v1/accounts/${BOB_SAVINGS.accountId}/unfreeze`),
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        'If-Match': current.headers()['etag'] ?? '',
+        'X-CSRF-Token': await csrfToken(staff),
+      },
+      data: { reasonCode: 'COMPLIANCE_CLEARED', complianceReference: 'COMP-E2E-RESTORE' },
     },
-    data: { reasonCode: 'COMPLIANCE_CLEARED', complianceReference: 'COMP-E2E-RESTORE' },
-  })
+  )
+  expect(restored.status(), 'restore Bob to ACTIVE').toBe(200)
 }
 
 test.describe('admin governance (UC-09, UC-10)', () => {
   test.afterAll(async ({ sessions }) => {
-    await unfreezeIfFrozen(await sessions.signedIn(STAFF))
+    await restoreBobToActive(await sessions.signedIn(STAFF))
   })
 
   test('UC-09 1a: a customer gets no admin route and a 403 from the report API', async ({
@@ -58,21 +61,50 @@ test.describe('admin governance (UC-09, UC-10)', () => {
     await auditor.goto('/admin/reports/risk')
     expect((await risk).status()).toBe(200)
     await expect(auditor.getByRole('heading', { name: 'Risk & EL / NRP Exposure' })).toBeVisible()
-    await expect(
-      auditor.getByRole('region', { name: 'Trust tier cohort summary table' }),
-    ).toBeVisible()
+    const cohorts = auditor.getByRole('region', { name: 'Trust tier cohort summary table' })
+    for (const column of ['Trust Tier', 'Total EAD', 'Total EL', 'Gross Profit', 'Net NRP']) {
+      await expect(cohorts.getByRole('columnheader', { name: column, exact: true })).toBeVisible()
+    }
+    // The seeded 2026-12 EL/NRP snapshots give at least one cohort row below the header.
+    await expect(cohorts.getByRole('row').nth(1)).toBeVisible()
 
     const audit = auditor.waitForResponse(isApiCall('GET', '/api/v1/admin/reports/security-audit'))
     await auditor.goto('/admin/reports/audit')
     expect((await audit).status()).toBe(200)
     await expect(auditor.getByRole('heading', { name: 'Immutable Audit Trail' })).toBeVisible()
-    await expect(auditor.getByRole('region', { name: 'Security audit log table' })).toBeVisible()
+    const auditLog = auditor.getByRole('region', { name: 'Security audit log table' })
+    await expect(auditLog.getByRole('columnheader', { name: 'Action', exact: true })).toBeVisible()
+    await expect(auditLog.getByRole('row').nth(1)).toBeVisible()
   })
 
-  test('UC-10: staff freeze blocks login, only staff can unfreeze, then login works again', async ({
+  test('UC-10: staff freeze revokes and blocks Bob, only staff can unfreeze, then login works again', async ({
     sessions,
   }) => {
+    // Bob holds a live session before the freeze: SR-4.4 requires the freeze to revoke it.
+    const bobBefore = await sessions.signedIn(BOB)
     const staff = await sessions.signedIn(STAFF)
+
+    await test.step('a freeze without a step-up proof is refused and changes nothing', async () => {
+      const current = await staff.request.get(apiUrl(`/api/v1/accounts/${BOB_SAVINGS.accountId}`))
+      expect(current.status()).toBe(200)
+      const before = accountResponseSchema.parse(await current.json())
+      // The service checks the step-up token before any read or write, so no state is left behind.
+      const refused = await staff.request.post(
+        apiUrl(`/api/v1/accounts/${BOB_SAVINGS.accountId}/freeze`),
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            'If-Match': current.headers()['etag'] ?? '',
+            'X-CSRF-Token': await csrfToken(staff),
+          },
+          data: { reasonCode: 'FRAUD_SUSPECTED' },
+        },
+      )
+      await expectProblemResponse(refused, { status: 403, errorCode: 'ERR_STEP_UP_MFA_REQUIRED' })
+      const after = await readAccount(staff, BOB_SAVINGS.accountId)
+      expect(after.accountStatus).toBe('ACTIVE')
+      expect(after.version).toBe(before.version)
+    })
 
     await test.step('staff freezes the account with a reason code, If-Match and step-up TOTP', async () => {
       await staff.goto(BOB_GOVERNANCE_PATH)
@@ -84,10 +116,12 @@ test.describe('admin governance (UC-09, UC-10)', () => {
         name: `Freeze account ${BOB_SAVINGS.accountNumber}`,
       })
       await freezeDialog.getByLabel('Reason Code').selectOption('FRAUD_SUSPECTED')
+      await expectNoA11yViolations(freezeDialog, 'freeze dialog')
       await freezeDialog.getByRole('button', { name: 'Continue to Step-Up MFA' }).click()
 
       const stepUpDialog = staff.getByRole('dialog', { name: 'Authorize account freeze' })
       await enterOtp(stepUpDialog, await nextTotpCode(STAFF))
+      await expectNoA11yViolations(stepUpDialog, 'step-up MFA dialog')
       const stepUp = staff.waitForResponse(isApiCall('POST', '/api/v1/auth/mfa/step-up'))
       const freeze = staff.waitForResponse(
         isApiCall('POST', `/api/v1/accounts/${BOB_SAVINGS.accountId}/freeze`),
@@ -102,6 +136,11 @@ test.describe('admin governance (UC-09, UC-10)', () => {
       expect(sent['x-step-up-token']).toBeTruthy()
 
       expect((await readAccount(staff, BOB_SAVINGS.accountId)).accountStatus).toBe('FROZEN')
+    })
+
+    await test.step("Bob's existing session is revoked (SR-4.4)", async () => {
+      const me = await bobBefore.request.get(apiUrl('/api/v1/auth/me'))
+      await expectProblemResponse(me, { status: 401, errorCode: 'ERR_UNAUTHORIZED_ACCESS' })
     })
 
     await test.step('Bob is refused at sign-in with ERR_ACCOUNT_FROZEN', async () => {
@@ -151,6 +190,7 @@ test.describe('admin governance (UC-09, UC-10)', () => {
 
       const dialog = staff.getByRole('dialog', { name: /Unfreeze account/u })
       await dialog.getByLabel('Compliance Clearance Reference').fill(`COMP-E2E-${Date.now()}`)
+      await expectNoA11yViolations(dialog, 'unfreeze dialog')
       const unfreeze = staff.waitForResponse(
         isApiCall('POST', `/api/v1/accounts/${BOB_SAVINGS.accountId}/unfreeze`),
       )

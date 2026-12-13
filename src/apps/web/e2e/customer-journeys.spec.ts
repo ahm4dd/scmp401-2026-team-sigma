@@ -1,3 +1,4 @@
+import { expectNoA11yViolations } from './support/a11y.js'
 import {
   apiUrl,
   csrfToken,
@@ -16,9 +17,15 @@ import type { Page } from '@playwright/test'
 
 async function openTransfer(page: Page, destination: string, amount: string): Promise<void> {
   await page.goto('/transfers')
-  await page.getByLabel('Destination Account').fill(destination)
-  await page.getByLabel('Amount (USD)').fill(amount)
-  await page.getByRole('button', { name: 'Review Transfer' }).click()
+  const form = page.getByRole('region', { name: 'Account transfer form' })
+  await form.getByLabel('Destination Account').fill(destination)
+  await form.getByLabel('Amount (USD)').fill(amount)
+  await expectNoA11yViolations(form, 'transfer form')
+  await form.getByRole('button', { name: 'Review Transfer' }).click()
+  await expectNoA11yViolations(
+    page.getByRole('dialog', { name: 'Review transfer details' }),
+    'transfer review dialog',
+  )
 }
 
 test.describe('customer journeys (UC-01, UC-03..UC-07)', () => {
@@ -28,12 +35,14 @@ test.describe('customer journeys (UC-01, UC-03..UC-07)', () => {
     const page = await sessions.anonymousPage()
     await page.goto('/login')
     await fillCredentials(page, BOB)
+    await expectNoA11yViolations(page.getByRole('main'), 'login form')
     const login = page.waitForResponse(isApiCall('POST', '/api/v1/auth/login'))
     await page.getByRole('button', { name: 'Continue' }).click()
     expect((await login).status()).toBe(200)
     await expect(page).toHaveURL(/\/mfa\/verify$/u)
 
     await enterOtp(page, invalidTotpCode(BOB))
+    await expectNoA11yViolations(page.getByRole('main'), 'MFA verification form')
     const rejected = page.waitForResponse(isApiCall('POST', '/api/v1/auth/mfa/verify'))
     await page.getByRole('button', { name: 'Verify & Sign In' }).click()
     const problem = await expectProblem(page.getByRole('alert'), await rejected, {
@@ -69,16 +78,19 @@ test.describe('customer journeys (UC-01, UC-03..UC-07)', () => {
       .click()
     const dialog = page.getByRole('dialog', { name: 'Withdraw funds' })
     await dialog.getByLabel('Amount (USD)').fill(amount)
+    await expectNoA11yViolations(dialog, 'withdraw dialog')
     const withdrawal = page.waitForResponse(
       isApiCall('POST', `/api/v1/accounts/${BOB_SAVINGS.accountId}/withdrawals`),
     )
     await dialog.getByRole('button', { name: 'Confirm Withdrawal' }).click()
     const response = await withdrawal
     await expectGuardedRequest(page, response.request(), { financial: true })
-    await expectProblem(page.getByRole('alertdialog', { name: 'Insufficient funds' }), response, {
+    const insufficientFunds = page.getByRole('alertdialog', { name: 'Insufficient funds' })
+    await expectProblem(insufficientFunds, response, {
       status: 422,
       errorCode: 'ERR_INSUFFICIENT_FUNDS',
     })
+    await expectNoA11yViolations(insufficientFunds, 'insufficient funds dialog')
 
     const after = await readAccount(page, BOB_SAVINGS.accountId)
     expect(after.balance).toBe(before.balance)
@@ -112,6 +124,7 @@ test.describe('customer journeys (UC-01, UC-03..UC-07)', () => {
       .click()
     const dialog = page.getByRole('dialog', { name: 'Deposit funds' })
     await dialog.getByLabel('Amount (USD)').fill('50000.01')
+    await expectNoA11yViolations(dialog, 'deposit dialog')
     const deposit = page.waitForResponse(
       isApiCall('POST', `/api/v1/accounts/${ALICE_CURRENT.accountId}/deposits`),
     )
@@ -172,22 +185,23 @@ test.describe('customer journeys (UC-01, UC-03..UC-07)', () => {
     expect(toUnits(bobAfter.balance) - toUnits(bobBefore.balance)).toBe(toUnits('25.00'))
   })
 
-  test('UC-07 1a: a replayed payment returns the stored receipt and debits P + Fee once', async ({
+  test('UC-07 / SR-3.5 + ADR 0004 (UC-03 1a): a replayed payment returns the stored receipt and debits P + Fee once', async ({
     sessions,
   }) => {
     const page = await sessions.signedIn(ALICE)
     const before = await readAccount(page, ALICE_CURRENT.accountId)
 
     await page.goto('/payments')
-    await page.getByLabel('Registered Merchant / Biller').selectOption(TELECOM_MERCHANT.merchantId)
-    await page.getByLabel('Invoice Reference').fill(`INV-E2E-${Date.now()}`)
-    await page.getByLabel('Principal Amount (USD)').fill('10.00')
-    await page.getByRole('button', { name: 'Review Payment' }).click()
+    const form = page.getByRole('region', { name: 'Merchant payment form' })
+    await form.getByLabel('Registered Merchant / Biller').selectOption(TELECOM_MERCHANT.merchantId)
+    await form.getByLabel('Invoice Reference').fill(`INV-E2E-${Date.now()}`)
+    await form.getByLabel('Principal Amount (USD)').fill('10.00')
+    await expectNoA11yViolations(form, 'payment form')
+    await form.getByRole('button', { name: 'Review Payment' }).click()
+    const review = page.getByRole('dialog', { name: 'Review merchant payment' })
+    await expectNoA11yViolations(review, 'payment review dialog')
     const payment = page.waitForResponse(isApiCall('POST', '/api/v1/payments'))
-    await page
-      .getByRole('dialog', { name: 'Review merchant payment' })
-      .getByRole('button', { name: 'Confirm & Pay' })
-      .click()
+    await review.getByRole('button', { name: 'Confirm & Pay' }).click()
     const first = await payment
     expect(first.status()).toBe(201)
     await expectGuardedRequest(page, first.request(), { financial: true })

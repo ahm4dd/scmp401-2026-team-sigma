@@ -29,9 +29,10 @@ const STEP_MEMORY = 4
 /**
  * Steps already spent, per persona, shared by every worker process of this machine. A Playwright
  * retry starts a new worker, and a re-run can start inside the 90 s replay window of the last
- * run; both would otherwise reuse a step the server rejects as a replay.
+ * run; both would otherwise reuse a step the server rejects as a replay. One file per OS user,
+ * so a shared temp directory never mixes two users' ledgers.
  */
-const LEDGER_FILE = join(tmpdir(), 'sigma-web-e2e-totp-steps.json')
+const LEDGER_FILE = join(tmpdir(), `sigma-web-e2e-totp-steps-${process.getuid?.() ?? 'user'}.json`)
 
 type Ledger = Record<string, number[]>
 
