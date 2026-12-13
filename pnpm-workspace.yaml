@@ -115,3 +115,6 @@ catalog:
   '@testing-library/jest-dom': ^8.0.0
   '@chialab/vitest-axe': ^0.19.3
   axe-core: ^4.14.1
+  # Browser E2E journeys (Rule 08, S3-26). Exact pin: the version also selects
+  # the Chromium build that `playwright install` downloads, locally and in CI.
+  '@playwright/test': 1.66.0

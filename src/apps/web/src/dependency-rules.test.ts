@@ -11,26 +11,30 @@ import { describe, expect, it } from 'vitest'
 import type { ICruiseResult } from 'dependency-cruiser'
 
 // Regression guard for #66: every rule in .dependency-cruiser.mjs must keep
-// firing. dependency-fixtures/ mirrors this app's src/ layout and holds one
+// firing. dependency-fixtures/ mirrors this app's src/ and e2e/ layout and holds one
 // deliberate violation per rule (`<rule>[.<variant>].ts`) plus `allowed.*.ts`
 // files that must stay clean. It lives outside src/, so lint, typecheck,
-// build, and `depcruise src` never see it.
+// build, and `depcruise src e2e` never see it.
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url))
 const FIXTURES_DIR = join(APP_DIR, 'dependency-fixtures')
 const CONFIG_FILE = join(APP_DIR, '.dependency-cruiser.mjs')
 const TS_CONFIG_FILE = join(APP_DIR, 'tsconfig.json')
 
-const fixtures = readdirSync(join(FIXTURES_DIR, 'src'), { recursive: true, encoding: 'utf8' })
-  .filter((file) => file.endsWith('.ts'))
-  .map((file) => `src/${file.replaceAll('\\', '/')}`)
-  .toSorted()
+// The app's own sources and its Playwright journeys (e2e/), as `pnpm deps` cruises them.
+const CRUISED_DIRS = ['src', 'e2e'] as const
+
+const fixtures = CRUISED_DIRS.flatMap((dir) =>
+  readdirSync(join(FIXTURES_DIR, dir), { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => `${dir}/${file.replaceAll('\\', '/')}`),
+).toSorted()
 
 const options = await extractDepcruiseOptions(CONFIG_FILE)
 const ruleNames = (options.ruleSet?.forbidden ?? []).map(({ name = '' }) => name)
 
 async function cruiseFixtures(): Promise<ICruiseResult> {
   const { output } = await cruise(
-    ['src'],
+    [...CRUISED_DIRS],
     { ...options, baseDir: FIXTURES_DIR, tsConfig: { fileName: TS_CONFIG_FILE } },
     {},
     { tsConfig: extractTSConfig(TS_CONFIG_FILE) },

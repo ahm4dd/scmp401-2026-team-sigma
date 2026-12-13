@@ -41,8 +41,8 @@ export default {
       name: 'web-no-backend',
       severity: 'error',
       comment:
-        'The web SPA must never import @workspace/database, drizzle-orm, pg, @nestjs/*, or apps/api (Rule 01, Rule 04).',
-      from: { path: '^src/' },
+        'The web SPA and its browser journeys must never import @workspace/database, drizzle-orm, pg, @nestjs/*, or apps/api (Rule 01, Rule 04).',
+      from: { path: '^(src|e2e)/' },
       to: {
         path: [pkg('@workspace/database', 'drizzle-orm', 'pg', '@nestjs/[^/]+'), BACKEND_WORKSPACE],
       },

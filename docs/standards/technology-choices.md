@@ -254,6 +254,8 @@ Versions live in the `pnpm-workspace.yaml` catalog and exact resolutions in `pnp
 
 **Consequences.** The SRS implementation note records the runner change; no requirement or RTM coverage is removed.
 
+Browser critical journeys are the one exception: they run in Playwright (Chromium) against the real stack, as Rule 08 allows ([contributing §7.4](./contributing.md#74-browser-e2e-playwright)).
+
 ---
 
 ## 13. Transactional Outbox over Post-Commit Listeners

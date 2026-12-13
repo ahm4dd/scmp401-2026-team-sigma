@@ -7,13 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 8080",
-    "lint": "oxlint src",
-    "lint:fix": "oxlint --fix src",
-    "format": "oxfmt --write src vite.config.ts vitest.config.mts oxlint.config.ts .dependency-cruiser.mjs",
-    "format:check": "oxfmt --check src vite.config.ts vitest.config.mts oxlint.config.ts .dependency-cruiser.mjs",
+    "lint": "oxlint src e2e playwright.config.ts",
+    "lint:fix": "oxlint --fix src e2e playwright.config.ts",
+    "format": "oxfmt --write src e2e vite.config.ts vitest.config.mts playwright.config.ts oxlint.config.ts .dependency-cruiser.mjs",
+    "format:check": "oxfmt --check src e2e vite.config.ts vitest.config.mts playwright.config.ts oxlint.config.ts .dependency-cruiser.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deps": "depcruise src --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
+    "test:browser": "playwright test",
+    "deps": "depcruise src e2e --config .dependency-cruiser.mjs && vitest run src/dependency-rules.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "catalog:",
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@chialab/vitest-axe": "catalog:",
     "@infra-x/code-quality": "catalog:",
+    "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",

@@ -239,3 +239,120 @@ jobs:
       # Runs as sigma_app_login; the API refuses to start on a privileged session.
       - name: Run E2E and RTM suites
         run: pnpm --filter api test:e2e
+
+  web-e2e:
+    name: Browser journeys (Playwright)
+    needs: detect-workspace
+    if: needs.detect-workspace.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: sigma
+          POSTGRES_PASSWORD: sigma
+          POSTGRES_DB: sigma_bank
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sigma -d sigma_bank"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Same login roles as the e2e job (ADR 0003). CI-only placeholder passwords.
+      DATABASE_URL: postgres://sigma_app_login:ci-app-password@localhost:5432/sigma_bank
+      MIGRATOR_DATABASE_URL: postgres://sigma_migrator_login:ci-migrator-password@localhost:5432/sigma_bank
+      REPORTING_DATABASE_URL: postgres://sigma_reporting_login:ci-reporting-password@localhost:5432/sigma_bank
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: test-secret-key-min-32-characters-long
+      COOKIE_SECRET: test-cookie-secret-min-32-characters-long
+      # The seeded MFA ciphertexts and backup-code HMACs (docs/database/seed.sql) are bound
+      # to the public .env.example values; any other key makes every MFA check fail with 500.
+      MFA_ENCRYPTION_KEY: cmVwbGFjZS13aXRoLTMyLWJ5dGUtZGV2LW1mYS1rZXk=
+      BACKUP_CODE_PEPPER: replace-with-at-least-32-random-characters
+      DB_LOCK_TIMEOUT_MS: '2000'
+      # Deterministic sandbox gateway that always settles (non-production only).
+      PAYMENT_GATEWAY_URL: https://sandbox.payment-gateway.local
+      # One client IP runs every persona's journeys; the 5 auth / 100 other requests per minute
+      # caps are enforced only in production.
+      RATE_LIMIT_AUTH_MAX: '50'
+      RATE_LIMIT_DEFAULT_MAX: '1000'
+      VITE_API_URL: http://localhost:3000/api/v1
+      CI: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Runner images cache an older 26.x; engines requires ^26.15.0.
+          check-latest: true
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build database package
+        run: pnpm --filter @workspace/database build
+
+      - name: Bootstrap database login roles
+        env:
+          DATABASE_ADMIN_URL: postgres://sigma:sigma@localhost:5432/sigma_bank
+        run: pnpm --filter @workspace/database db:bootstrap
+
+      - name: Apply database migrations
+        run: pnpm --filter @workspace/database db:migrate
+
+      # The journeys sign in as the seeded personas (docs/ui-ux/personas.md §2.6).
+      - name: Seed demo personas
+        run: pnpm --filter @workspace/database db:seed
+
+      # Everything the built API and the Vite dev server import; playwright.config.ts then
+      # only starts them under CI (no second build).
+      - name: Build the API and the packages the SPA imports
+        run: pnpm --filter "api..." --filter "web^..." build
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium and its system dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter web exec playwright install-deps chromium
+
+      # playwright.config.ts starts the built API (as sigma_app_login) and the Vite SPA.
+      - name: Run browser journeys
+        run: pnpm --filter web test:browser
+
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            src/apps/web/playwright-report/
+            src/apps/web/test-results/
+          retention-days: 7

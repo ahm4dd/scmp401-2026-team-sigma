@@ -8,7 +8,7 @@
 | :------------------------------------------------ | :------------------------ | :-------------------------------- |
 | Pure logic (`lib/`, formatters, rbac, schemas)    | Unit (`.test.ts`)         | Vitest                            |
 | Feature components and hooks with providers       | Integration (`.test.tsx`) | Vitest + Testing Library + MSW v3 |
-| Critical journeys (login + MFA, transfer, freeze) | E2E (optional, S3-26)     | Playwright in `src/apps/web/e2e/` |
+| Critical journeys (login + MFA, transfer, freeze) | E2E (CI `web-e2e`)        | Playwright in `src/apps/web/e2e/` |
 
 Integration tests are the primary layer: render a feature, interact as a user, assert what the user sees.
 
