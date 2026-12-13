@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 
 import type { Persona } from './personas.js'
 
@@ -27,12 +27,17 @@ const BOUNDARY_PADDING_MS = 250
 const STEP_MEMORY = 4
 
 /**
- * Steps already spent, per persona, shared by every worker process of this machine. A Playwright
+ * Steps already spent, per persona, shared by every worker process of this checkout. A Playwright
  * retry starts a new worker, and a re-run can start inside the 90 s replay window of the last
- * run; both would otherwise reuse a step the server rejects as a replay. One file per OS user,
- * so a shared temp directory never mixes two users' ledgers.
+ * run; both would otherwise reuse a step the server rejects as a replay. The ledger lives in the
+ * package's own gitignored `node_modules/.cache`, never the shared OS temp directory, where a
+ * predictable name could be pre-created or symlinked by another user (CodeQL
+ * `js/insecure-temporary-file`). Playwright empties `test-results/` per run, so it cannot go there.
  */
-const LEDGER_FILE = join(tmpdir(), `sigma-web-e2e-totp-steps-${process.getuid?.() ?? 'user'}.json`)
+const LEDGER_DIR = fileURLToPath(
+  new URL('../../node_modules/.cache/sigma-web-e2e/', import.meta.url),
+)
+const LEDGER_FILE = join(LEDGER_DIR, 'totp-steps.json')
 
 type Ledger = Record<string, number[]>
 
@@ -126,7 +131,8 @@ export async function nextTotpCode(persona: Persona): Promise<string> {
 
   const oldestRemembered = currentStep(nowMs) - STEP_MEMORY
   ledger[persona.email] = [...used, step].filter((spent) => spent >= oldestRemembered)
-  writeFileSync(LEDGER_FILE, JSON.stringify(ledger))
+  mkdirSync(LEDGER_DIR, { recursive: true, mode: 0o700 })
+  writeFileSync(LEDGER_FILE, JSON.stringify(ledger), { mode: 0o600 })
   return totpForStep(persona.totpSecret, step)
 }
 
