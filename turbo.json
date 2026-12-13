@@ -27,7 +27,35 @@
     },
     "test:e2e": {
       "dependsOn": ["^build"],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": [
+        "NODE_ENV",
+        "API_PORT",
+        "SKIP_INFRA",
+        "OPENAPI_EXPORT",
+        "DATABASE_URL",
+        "REPORTING_DATABASE_URL",
+        "MIGRATOR_DATABASE_URL",
+        "REDIS_URL",
+        "DB_LOCK_TIMEOUT_MS",
+        "PAYMENT_GATEWAY_URL",
+        "PAYMENT_GATEWAY_API_KEY",
+        "PAYMENT_GATEWAY_TIMEOUT_MS",
+        "OUTBOX_BATCH_SIZE",
+        "OUTBOX_MAX_RETRIES",
+        "CORS_ORIGINS",
+        "LOG_LEVEL",
+        "JWT_SECRET",
+        "COOKIE_SECRET",
+        "MFA_ENCRYPTION_KEY",
+        "BACKUP_CODE_PEPPER",
+        "AUTH_COOKIE_SECURE",
+        "RATE_LIMIT_TTL_MS",
+        "RATE_LIMIT_DEFAULT_MAX",
+        "RATE_LIMIT_AUTH_MAX",
+        "RATE_LIMIT_KEY_PREFIX",
+        "TRUST_PROXY_HOPS"
+      ]
     },
     "deps": {
       "dependsOn": ["^build"]
