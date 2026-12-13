@@ -310,13 +310,15 @@ With the database migrated and seeded and the `.env` values exported (§3, step 
 
 ```bash
 pnpm --filter web exec playwright install chromium   # once per Playwright version
-RATE_LIMIT_AUTH_MAX=50 pnpm --filter web test:browser
+RATE_LIMIT_AUTH_MAX=50 RATE_LIMIT_DEFAULT_MAX=1000 pnpm --filter web test:browser
 ```
+
+On a bare Linux host Chromium also needs its system libraries: install them with `pnpm --filter web exec playwright install --with-deps chromium` (uses `sudo`), or from your distribution's packages.
 
 - Keep `MFA_ENCRYPTION_KEY` and `BACKUP_CODE_PEPPER` at their `.env.example` values. The seeded MFA ciphertexts and backup-code HMACs are bound to them; any other key turns every MFA check into `500 ERR_INTERNAL`.
 - Start from a freshly seeded database. Balance assertions are relative, so a re-run passes, but only a re-seed restores the personas.
-- Auth routes allow 5 requests/min by default. The run needs `RATE_LIMIT_AUTH_MAX` raised (non-production only); `playwright.config.ts` passes `50` to the API it starts.
-- `playwright.config.ts` builds and starts the API (`:3000`) and the SPA (`:8080`). Locally it reuses servers already running there (`pnpm dev`); that API then needs the raised limit too.
+- Auth routes allow 5 requests/min and other routes 100/min by default, and one client IP runs every persona. The run needs `RATE_LIMIT_AUTH_MAX` and `RATE_LIMIT_DEFAULT_MAX` raised (non-production only); `playwright.config.ts` passes `50` and `1000` to the API it starts.
+- `playwright.config.ts` builds and starts the API (`:3000`) and the SPA (`:8080`); under `CI` it only starts them, because the job builds first. Locally it reuses servers already running there (`pnpm dev`); that API then needs the raised limits too.
 - Tests run serially (`workers: 1`): they share one seeded database, and a TOTP code is single-use per 30 s step, so a sign-in may wait for the next step.
 - CI's `web-e2e` job runs the suite on a freshly seeded database and uploads the report and traces when it fails.
 

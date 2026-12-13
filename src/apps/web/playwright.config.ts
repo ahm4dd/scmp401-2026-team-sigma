@@ -40,15 +40,21 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      // Builds the API and every workspace package both apps import, then runs the built API.
-      command: 'pnpm --filter "api..." --filter "web^..." build && node dist/main.js',
+      // Locally: build the API and every workspace package both apps import, then run it. CI
+      // builds them in an earlier step, so the server only starts.
+      command: isCi
+        ? 'node dist/main.js'
+        : 'pnpm --filter "api..." --filter "web^..." build && node dist/main.js',
       cwd: '../api',
       url: `${API_ORIGIN}/health/ready`,
       reuseExistingServer: !isCi,
       timeout: 300_000,
-      // Auth routes allow 5 requests/min by default; the journeys sign in several personas.
-      // Raising it is rejected only in production (env.schema.ts).
-      env: inheritedEnv({ RATE_LIMIT_AUTH_MAX: process.env['RATE_LIMIT_AUTH_MAX'] ?? '50' }),
+      // Auth routes allow 5 requests/min and other routes 100/min by default; one client IP runs
+      // every persona's journeys. Raising them is rejected only in production (env.schema.ts).
+      env: inheritedEnv({
+        RATE_LIMIT_AUTH_MAX: process.env['RATE_LIMIT_AUTH_MAX'] ?? '50',
+        RATE_LIMIT_DEFAULT_MAX: process.env['RATE_LIMIT_DEFAULT_MAX'] ?? '1000',
+      }),
     },
     {
       command: `pnpm exec vite --port ${new URL(WEB_BASE_URL).port || '8080'} --strictPort`,

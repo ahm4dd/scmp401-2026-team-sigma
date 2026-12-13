@@ -283,8 +283,10 @@ jobs:
       DB_LOCK_TIMEOUT_MS: '2000'
       # Deterministic sandbox gateway that always settles (non-production only).
       PAYMENT_GATEWAY_URL: https://sandbox.payment-gateway.local
-      # The journeys sign in several personas; 5 auth requests/min is enforced only in production.
+      # One client IP runs every persona's journeys; the 5 auth / 100 other requests per minute
+      # caps are enforced only in production.
       RATE_LIMIT_AUTH_MAX: '50'
+      RATE_LIMIT_DEFAULT_MAX: '1000'
       VITE_API_URL: http://localhost:3000/api/v1
       CI: true
     steps:
@@ -317,6 +319,8 @@ jobs:
       - name: Seed demo personas
         run: pnpm --filter @workspace/database db:seed
 
+      # Everything the built API and the Vite dev server import; playwright.config.ts then
+      # only starts them under CI (no second build).
       - name: Build the API and the packages the SPA imports
         run: pnpm --filter "api..." --filter "web^..." build
 
