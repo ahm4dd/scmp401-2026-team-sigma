@@ -429,7 +429,7 @@ No row claims compliance. A "Design-specified" row is a statement of intent plus
 The three `Gap` rows are real in the current SPA. Nothing here changes a requirement; each needs a decision before a ticket is opened.
 
 1. **2.2.1 Timing Adjustable.** The SPA shows a read-only "Idle timeout" pill that counts down in whole minutes and refreshes every 30 seconds (`src/apps/web/src/components/app-shell.tsx:164`, `:377`, `:536`). Any authenticated request refreshes the 15-minute server idle TTL ([IA §2.1](./information_architecture.md#21-react-19-spa-vs-core-banking-api-boundary)), but the SPA gives no warning before expiry (no dialog or live-region announcement, no 20-second notice), offers no control to extend the session, and redirects to `/session-expired` only after the API answers `401` (`app-shell.tsx:348`). The 5-minute MFA challenge countdown is rendered with `aria-live="off"` (`src/apps/web/src/features/auth/mfa-verify-page.tsx:203`) and cannot be extended except by signing in again. The 15-minute idle timeout itself is a security requirement (`SR-1.1`) and stays; the missing piece is the warning and the extend action. Raising it needs a security-sensitive decision (AGENTS.md §9).
-2. **2.4.2 Page Titled.** `src/apps/web/index.html:7` holds one static title. A grep of `src/apps/web/src` finds no `document.title` assignment and no title helper, so every route shows the same tab title and screen-reader users hear no page change. The visible header text comes from `resolveHeaderTitle` in `app-shell.tsx`, which is not a document title.
+2. **2.4.2 Page Titled.** Scheduled in S4-02 (#159). `src/apps/web/index.html:7` holds one static title. A grep of `src/apps/web/src` finds no `document.title` assignment and no title helper, so every route shows the same tab title and screen-reader users hear no page change. The visible header text comes from `resolveHeaderTitle` in `app-shell.tsx`, which is not a document title.
 
 3. **4.1.3 Status Messages.**
    - Deposit and withdrawal: on success the dialog replaces the form with a "Deposit confirmed" or "Withdrawal confirmed" receipt view (`src/apps/web/src/features/accounts/components/deposit-dialog.tsx:135`, `src/apps/web/src/features/accounts/components/withdraw-dialog.tsx:188`). Neither file has a `role="status"` or `aria-live` region, and no code moves focus to the receipt.
@@ -522,8 +522,8 @@ The browser is an untrusted presentation layer. These invariants are enforced in
 ## 10. Known v1 limitations and `#138` decisions
 
 - No self-registration and no self-service initial MFA enrolment: onboarding is staff-assisted, and `/onboarding` is an informational guide. Lost-device re-enrolment uses `recoverMfa` ([ADR 0014](../adr/0014-mfa-re-enrolment-after-recovery.md)).
-- Payee resolution: transfers accept `toAccountNumber` (exclusive with `toAccountId`) without exposing names or emails.
-- Staff lookup is exact-match on `accountNumber` or `userId` only, and each lookup is audited.
+- Payee resolution: transfers accept `toAccountNumber` (exclusive with `toAccountId`) without exposing names or emails. [ADR 0017](../adr/0017-masked-payee-resolution-and-beneficiaries.md) (proposed) adds a masked-name resolve step and saved beneficiaries.
+- Staff lookup is exact-match on `accountNumber` or `userId` only, and each lookup is audited. [ADR 0016](../adr/0016-read-model-and-reporting-contract-v1-1.md) (proposed) adds exact email lookup.
 
 Details: [`api_contract.md` §9](./api_contract.md#9-known-v1-limitations-138) and [`wireframes/README.md` §4](./wireframes/README.md#4-contract-gaps--138-resolution).
 

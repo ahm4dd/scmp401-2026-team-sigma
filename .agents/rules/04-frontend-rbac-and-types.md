@@ -42,6 +42,7 @@ src/apps/web/src/
 - One typed `openapi-fetch` client in `lib/api-client.ts` with `credentials: 'include'`, a middleware that adds `X-CSRF-Token` on unsafe methods, and a parser that turns `application/problem+json` into a typed `ApiProblem`.
 - All server state uses TanStack Query. Invalidate the affected query keys after every mutation. Query keys are defined once per feature.
 - Never store balances, tokens, or auth state in `localStorage`, `sessionStorage`, IndexedDB, or a persisted store. Session state is derived from `GET /api/v1/auth/me` (or the S3-13 equivalent).
+- Table and view state (page, page size, sort, filters, search, active tab, date range) lives in URL search params, parsed with a Zod schema per view through the shared `useTableUrlState` hook. It MUST NOT be held only in component state, a global store, or browser storage. Page and sort changes push a history entry; typing in a filter replaces it; a filter change resets the page (ADR 0016).
 
 ## Forms & Money
 

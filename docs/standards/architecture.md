@@ -230,6 +230,7 @@ Constraints:
 - Route paths come from `config/app-paths.ts`.
 - API types come from `@workspace/api-types`.
 - All server state uses TanStack Query.
+- Table and view state (page, page size, sort, filters, search, active tab, date range) lives in URL search params, parsed with a Zod schema per view through the shared `useTableUrlState` hook, so back, refresh and shared links restore it. Never mirror it in a global store or browser storage ([ADR 0016](../adr/0016-read-model-and-reporting-contract-v1-1.md)).
 - RBAC uses a shared `<RoleGate>` / route guard, never hand-written role strings.
 - No tokens, fake balances, or auth state in `localStorage`.
 - WCAG 2.1 AA is a requirement, not a nice-to-have.
