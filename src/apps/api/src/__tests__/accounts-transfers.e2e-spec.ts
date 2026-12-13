@@ -17,16 +17,13 @@ import { ACCOUNT_REPOSITORY_PORT_TOKEN } from '@/modules/accounts/application/po
 import { FIELD_CRYPTO_TOKEN } from '@/modules/auth/application/ports/field-crypto.port.js'
 import { PASSWORD_HASHER_TOKEN } from '@/modules/auth/application/ports/password-hasher.port.js'
 import { TOTP_PORT_TOKEN } from '@/modules/auth/application/ports/totp.port.js'
-import {
-  decodeBase32,
-  generateHotpForStep,
-} from '@/modules/auth/infrastructure/adapters/rfc6238-totp.adapter.js'
 import { RISK_EVALUATION_PORT_TOKEN } from '@/modules/risk/application/ports/risk-evaluation.port.js'
 import { Role } from '@/shared-kernel/domain/enums/role.enum.js'
 import { DomainError } from '@/shared-kernel/domain/errors/domain-error.js'
 import { ErrorCode } from '@/shared-kernel/domain/errors/error-code.js'
 
 import { connectTestDatabase } from './support/database.js'
+import { createTotpCodeIssuer } from './support/totp-codes.js'
 
 import type { AccountLedgerPort } from '@/modules/accounts/application/ports/account-ledger.port.js'
 import type { AccountRepositoryPort } from '@/modules/accounts/application/ports/account.repository.port.js'
@@ -38,6 +35,8 @@ import type { RoleValue } from '@/shared-kernel/domain/enums/role.enum.js'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { Client } from 'pg'
+
+const nextTotpCode = createTotpCodeIssuer()
 
 const TEST_PASSWORD = 'SigmaBankPassword123!'
 
@@ -51,10 +50,6 @@ interface SeededAuthUser {
 interface AuthSession {
   readonly cookieHeader: string
   readonly csrfToken: string
-}
-
-function generateTotpAt(base32Secret: string, timestampMs: number): string {
-  return generateHotpForStep(decodeBase32(base32Secret), Math.floor(timestampMs / 30_000))
 }
 
 function requireTotpSecret(user: SeededAuthUser): string {
@@ -164,7 +159,7 @@ async function loginTestUser(
       : {
           email: user.email,
           password: TEST_PASSWORD,
-          totpCode: generateTotpAt(user.totpSecret, Date.now() - 30_000),
+          totpCode: await nextTotpCode(user.userId, user.totpSecret),
         }
   const res = await request(app.getHttpServer()).post('/api/v1/auth/login').send(body).expect(200)
   return parseAuthCookies(res.headers['set-cookie'])
@@ -731,7 +726,7 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
       .set(withCsrf(sessionA))
       .send({
         action: 'TRANSFER',
-        totpCode: generateTotpAt(requireTotpSecret(lowRiskUserA), Date.now()),
+        totpCode: await nextTotpCode(lowRiskUserA.userId, requireTotpSecret(lowRiskUserA)),
         fromAccountId: accountA,
         toAccountId: accountB,
         amount: '2500.01',
@@ -768,7 +763,7 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
       .set(withCsrf(sessionA))
       .send({
         action: 'TRANSFER',
-        totpCode: generateTotpAt(requireTotpSecret(lowRiskUserA), Date.now() + 30_000),
+        totpCode: await nextTotpCode(lowRiskUserA.userId, requireTotpSecret(lowRiskUserA)),
         fromAccountId: accountA,
         toAccountId: accountB,
         amount: '2500.01',
@@ -965,7 +960,7 @@ describe('accounts & transfers HTTP + PostgreSQL 18 E2E (UR-2..6, SR-2.1..2.3, S
       .set(withCsrf(senderSession))
       .send({
         action: 'TRANSFER',
-        totpCode: generateTotpAt(requireTotpSecret(senderUser), Date.now()),
+        totpCode: await nextTotpCode(senderUser.userId, requireTotpSecret(senderUser)),
         fromAccountId: senderId,
         toAccountNumber: receiverNumber,
         amount: '2600.00',
